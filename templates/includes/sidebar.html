@@ -17,7 +17,7 @@
 
     <!-- Mobile & Tablet Sidebar Header -->
     <div class="sidebar-brand d-flex d-lg-none align-items-center justify-content-between {% if RESTAURANT_LOGO_URL %}has-logo{% endif %}">
-        <a href="{% url 'dashboard:index' %}" class="d-flex align-items-center gap-2 text-decoration-none overflow-hidden flex-grow-1 min-w-0" title="{{ RESTAURANT_NAME }}">
+        <a href="{% url 'dashboard:index' %}" class="d-flex align-items-center justify-content-center gap-2 text-decoration-none overflow-hidden flex-grow-1 min-w-0 h-100" title="{{ RESTAURANT_NAME }}">
             {% if RESTAURANT_LOGO_URL %}
                 <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" class="brand-logo-img" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
             {% else %}
@@ -30,7 +30,7 @@
                 </div>
             {% endif %}
         </a>
-        <button type="button" class="btn btn-sm btn-link p-1 flex-shrink-0 ms-2" style="color: var(--ma-text-secondary);" id="sidebarCloseBtn" aria-label="Close navigation menu">
+        <button type="button" class="btn btn-sm btn-link p-1 flex-shrink-0 ms-1 me-2 sidebar-close-btn" style="color: var(--ma-text-secondary);" id="sidebarCloseBtn" aria-label="Close navigation menu">
             <i data-lucide="x" style="width:18px;height:18px;"></i>
         </button>
     </div>

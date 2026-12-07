@@ -9,7 +9,7 @@
         <!-- Mobile & Tablet Brand -->
         <a href="{% url 'dashboard:index' %}" class="d-flex align-items-center gap-2 text-decoration-none d-lg-none min-w-0" title="{{ RESTAURANT_NAME }}">
             {% if RESTAURANT_LOGO_URL %}
-                <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }}" style="max-height: 34px; max-width: 140px; width: auto; object-fit: contain; border-radius: 8px; background: rgba(246,240,232,0.96); padding: 2px 6px;" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
+                <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }}" style="max-height: 38px; max-width: 160px; width: auto; object-fit: contain; border-radius: 8px; background: #ffffff; padding: 2px 8px;" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
             {% else %}
                 <div class="brand-logo-placeholder" style="width: 32px !important; height: 32px !important; font-size: 1rem !important;">
                     <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }}"></i>

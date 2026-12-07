@@ -87,11 +87,16 @@ iframe {
 }
 
 /* Brand logos and QR codes keep their natural proportions */
-.brand-logo-img,
 .table-qr-image,
 .qr-preview-img {
     max-width: 100% !important;
     height: auto !important;
+    object-fit: contain !important;
+}
+
+.brand-logo-img,
+.chef-brand-logo-img {
+    max-width: 100% !important;
     object-fit: contain !important;
 }
 

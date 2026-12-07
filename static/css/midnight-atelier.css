@@ -294,11 +294,18 @@ a:hover {
         justify-content: center !important;
         padding: 12px 8px !important;
     }
+    body.ma-sidebar-collapsed .sidebar-brand.has-logo,
+    body.ma-sidebar-collapsed .chef-brand.has-logo {
+        padding: 0 !important;
+        background-color: #ffffff !important;
+    }
     body.ma-sidebar-collapsed .sidebar-brand .brand-logo-img,
     body.ma-sidebar-collapsed .chef-brand .chef-brand-logo-img {
-        max-width: 50px !important;
-        max-height: 36px !important;
-        padding: 2px 4px !important;
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        padding: 4px 6px !important;
     }
     body.ma-sidebar-collapsed .sidebar-menu li a,
     body.ma-sidebar-collapsed .chef-nav-link {
@@ -353,13 +360,23 @@ a:hover {
     color: var(--ma-porcelain) !important;
 }
 
-.sidebar-brand.has-logo {
-    background-color: var(--ma-bg-sidebar) !important;
+.sidebar-brand.has-logo,
+.chef-brand.has-logo {
+    background-color: #ffffff !important;
     border-bottom: 1px solid var(--ma-border) !important;
-    padding: 10px 16px !important;
-    justify-content: center;
-    height: auto;
+    padding: 0 !important;
+    width: 100%;
+    height: var(--ma-topbar-height);
     min-height: var(--ma-topbar-height);
+    justify-content: center;
+    align-items: center;
+    gap: 0 !important;
+    overflow: hidden;
+}
+
+.sidebar-brand.has-logo .sidebar-close-btn,
+.chef-brand.has-logo .chef-close-btn {
+    color: #191520 !important;
 }
 
 .ma-logo-frame {
@@ -376,15 +393,18 @@ a:hover {
 }
 
 .sidebar-brand .brand-logo-img,
-.chef-brand .chef-brand-logo-img {
-    max-height: 44px;
-    max-width: 196px;
-    width: auto;
-    object-fit: contain;
-    border-radius: 8px;
-    background: rgba(246, 240, 232, 0.96);
-    padding: 4px 10px;
-    border: 1px solid var(--ma-border);
+.chef-brand .chef-brand-logo-img,
+.sidebar-brand.has-logo .brand-logo-img,
+.chef-brand.has-logo .chef-brand-logo-img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    object-fit: contain !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    padding: 3px 10px !important;
+    border: none !important;
     display: block;
 }
 

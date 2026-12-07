@@ -58,7 +58,7 @@
     <div class="chef-sidebar-backdrop d-lg-none" id="chefSidebarBackdrop" onclick="toggleChefSidebar()"></div>
 
     <aside class="chef-sidebar" id="chefSidebar" aria-label="Kitchen Navigation">
-        <div class="chef-brand">
+        <div class="chef-brand {% if RESTAURANT_LOGO_URL or restaurant and restaurant.logo_url or restaurant and restaurant.logo or user.restaurant and user.restaurant.logo_url %}has-logo{% endif %}">
             {% if RESTAURANT_LOGO_URL %}
                 <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ restaurant.name|default:RESTAURANT_NAME }} Logo" class="chef-brand-logo-img" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
             {% elif restaurant and restaurant.logo_url %}
@@ -76,7 +76,7 @@
                     <div class="chef-brand-sub">Culinary Brigade</div>
                 </div>
             {% endif %}
-            <button class="btn btn-sm d-lg-none ms-auto flex-shrink-0" style="color: var(--ma-text-secondary);" onclick="toggleChefSidebar()" aria-label="Close menu">
+            <button class="btn btn-sm d-lg-none ms-auto me-2 flex-shrink-0 chef-close-btn" style="color: var(--ma-text-secondary);" onclick="toggleChefSidebar()" aria-label="Close menu">
                 <i data-lucide="x" style="width:18px;height:18px;"></i>
             </button>
         </div>
