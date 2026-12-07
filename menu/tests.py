@@ -167,3 +167,45 @@ class MenuActiveDeactiveTests(TestCase):
         # Deactivate / Activate action buttons exist
         self.assertIn('Deactivate', content)
         self.assertIn('Activate', content)
+
+    def test_category_icon_class_functionality_removed(self):
+        from menu.forms import CategoryForm
+        form = CategoryForm(restaurant=self.restaurant)
+        self.assertNotIn('icon', form.fields)
+
+        self.client.force_login(self.admin)
+
+        # Create page does not render Icon Class field
+        list_resp = self.client.get(reverse('menu:categories'))
+        self.assertEqual(list_resp.status_code, 200)
+        list_html = list_resp.content.decode('utf-8')
+        self.assertNotIn('Icon Class', list_html)
+        self.assertNotIn('name="icon"', list_html)
+
+        # Creating a category succeeds without icon
+        create_resp = self.client.post(reverse('menu:categories'), {
+            'name': 'Chef Specials',
+            'description': 'Daily curated specials',
+            'display_order': 3,
+            'is_active': 'on',
+        }, follow=True)
+        self.assertEqual(create_resp.status_code, 200)
+        self.assertTrue(Category.objects.filter(restaurant=self.restaurant, name='Chef Specials').exists())
+
+        # Edit page does not render Icon Class field and saves cleanly
+        edit_url = reverse('menu:category_edit', args=[self.cat_active.id])
+        edit_get = self.client.get(edit_url)
+        self.assertEqual(edit_get.status_code, 200)
+        edit_html = edit_get.content.decode('utf-8')
+        self.assertNotIn('Icon Class', edit_html)
+        self.assertNotIn('name="icon"', edit_html)
+
+        edit_post = self.client.post(edit_url, {
+            'name': 'Italian Mains Updated',
+            'description': 'Classic pasta and risotto',
+            'display_order': 1,
+            'is_active': 'on',
+        }, follow=True)
+        self.assertEqual(edit_post.status_code, 200)
+        self.cat_active.refresh_from_db()
+        self.assertEqual(self.cat_active.name, 'Italian Mains Updated')

@@ -30,16 +30,9 @@
                         <label class="form-label fw-semibold">Description</label>
                         {{ form.description }}
                     </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label class="form-label fw-semibold">Icon Class</label>
-                            {{ form.icon }}
-                            <div class="form-text small">e.g. <code>bi-cup-hot</code>, <code>bi-egg-fried</code></div>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label fw-semibold">Display Order</label>
-                            {{ form.display_order }}
-                        </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Display Order</label>
+                        {{ form.display_order }}
                     </div>
                     <div class="form-check form-switch mb-4 p-3 bg-light rounded border">
                         {{ form.is_active }}
