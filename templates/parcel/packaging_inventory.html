@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}Packaging Inventory | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Packaging Inventory &amp; Stock Audit{% endblock %}
+{% block page_subtitle %}Track containers, bags, seals, cutlery, purchase costs, and idempotent per-order stock deductions.{% endblock %}
+
+{% block content %}
+{% if low_stock_items %}
+<div class="alert alert-warning rounded-4 mb-4">
+    <strong>Low Packaging Stock Alert:</strong>
+    {% for li in low_stock_items %}<span class="badge bg-danger ms-1">{{ li.name }} ({{ li.available_quantity }} {{ li.unit }})</span>{% endfor %}
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <div class="col-12 col-lg-8">
+        <div class="card border-0 rounded-4 shadow-sm">
+            <div class="card-header border-bottom py-3"><h6 class="ma-display fw-bold mb-0">Packaging Materials</h6></div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead><tr><th class="ps-3">Item / SKU</th><th>Available</th><th>Min</th><th>Cost</th><th>Charge</th><th class="text-end pe-3">Restock</th></tr></thead>
+                    <tbody>
+                        {% for item in items %}
+                        <tr>
+                            <td class="ps-3"><strong>{{ item.name }}</strong> <div class="text-muted ma-mono" style="font-size:0.72rem;">{{ item.sku }}</div></td>
+                            <td class="ma-mono {% if item.is_low_stock %}text-danger fw-bold{% else %}text-success{% endif %}">{{ item.available_quantity }} {{ item.unit }}</td>
+                            <td class="ma-mono text-muted">{{ item.minimum_stock }}</td>
+                            <td class="ma-mono">{{ RESTAURANT_CURRENCY }}{{ item.purchase_cost|floatformat:2 }}</td>
+                            <td class="ma-mono">{{ RESTAURANT_CURRENCY }}{{ item.customer_charge|floatformat:2 }}</td>
+                            <td class="text-end pe-3">
+                                <form method="post" class="d-inline-flex gap-1">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="restock">
+                                    <input type="hidden" name="item_id" value="{{ item.id }}">
+                                    <input type="number" name="add_quantity" value="25" min="1" class="form-control form-control-sm" style="width:70px;">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">+Add</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="text-center py-4 text-muted">No packaging items configured yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-4">
+        <div class="card border-0 rounded-4 shadow-sm p-4 mb-4">
+            <h6 class="ma-display fw-bold mb-3">Add Packaging Supply</h6>
+            <form method="post" class="row g-2">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create">
+                <div class="col-12"><input type="text" name="name" class="form-control form-control-sm" placeholder="e.g. 750ml Kraft Container" required></div>
+                <div class="col-6"><input type="text" name="sku" class="form-control form-control-sm" placeholder="SKU-750ML" required></div>
+                <div class="col-6"><select name="unit" class="form-select form-select-sm">{% for u, lbl in units %}<option value="{{ u }}">{{ lbl }}</option>{% endfor %}</select></div>
+                <div class="col-6"><input type="number" name="available_quantity" class="form-control form-control-sm" placeholder="Opening qty" value="100" required></div>
+                <div class="col-6"><input type="number" name="minimum_stock" class="form-control form-control-sm" placeholder="Min stock" value="20" required></div>
+                <div class="col-6"><input type="number" step="0.01" name="purchase_cost" class="form-control form-control-sm" placeholder="Purchase cost" value="2.50"></div>
+                <div class="col-6"><input type="number" step="0.01" name="customer_charge" class="form-control form-control-sm" placeholder="Customer fee" value="0.00"></div>
+                <div class="col-12"><button type="submit" class="btn btn-primary btn-sm rounded-pill w-100 mt-1 fw-bold">Create Packaging Item</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

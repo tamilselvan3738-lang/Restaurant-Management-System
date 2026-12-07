@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% block title %}Pickup Verification | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Pickup Counter &amp; Handover Verification{% endblock %}
+{% block page_subtitle %}Validate single-use customer pickup codes, verify payment settlement, and confirm physical parcel handover.{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card border-0 rounded-4 shadow-sm p-4 mb-4">
+            <h6 class="ma-display fw-bold mb-3">1. Lookup by Pickup Code or Order #</h6>
+            <form method="get" class="input-group">
+                <input type="text" name="q" value="{{ lookup_q }}" class="form-control ma-mono" placeholder="Enter 8-char pickup code or ORD-..." required>
+                <button type="submit" class="btn btn-primary fw-bold px-4">Verify &amp; Load</button>
+            </form>
+        </div>
+
+        {% if matched_order %}
+        <div class="card border border-success rounded-4 shadow-sm p-4">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <h5 class="ma-mono fw-bold mb-0">#{{ matched_order.order_number }}</h5>
+                    <div class="small text-muted">{{ matched_order.customer_name }} &bull; {{ matched_order.customer_phone }}</div>
+                </div>
+                <span class="badge bg-{{ matched_order.badge_class }} rounded-pill">{{ matched_order.get_status_display }}</span>
+            </div>
+
+            <div class="p-2.5 rounded-3 bg-body-tertiary border small mb-3">
+                {% for it in matched_order.items.all %}
+                <div><strong>{{ it.quantity }}x</strong> {{ it.menu_item.name }} {% if it.size_name %}({{ it.size_name }}){% endif %}</div>
+                {% endfor %}
+            </div>
+
+            {% with inv=matched_order.invoices.first %}
+            {% if inv %}
+            <div class="d-flex justify-content-between align-items-center p-2.5 rounded-3 border mb-3 small">
+                <span>Payment: <strong>{{ inv.get_status_display }}</strong> &bull; Total {{ RESTAURANT_CURRENCY }}{{ inv.total_amount|floatformat:2 }}</span>
+                {% if inv.balance_due > 0 %}
+                <form method="post" class="d-inline-flex gap-1">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="collect_payment">
+                    <input type="hidden" name="order_id" value="{{ matched_order.id }}">
+                    <select name="payment_method" class="form-select form-select-sm"><option value="CASH">Cash</option><option value="UPI">UPI</option></select>
+                    <button type="submit" class="btn btn-sm btn-warning fw-bold">Collect {{ RESTAURANT_CURRENCY }}{{ inv.balance_due }}</button>
+                </form>
+                {% endif %}
+            </div>
+            {% endif %}
+            {% endwith %}
+
+            {% if matched_order.status in 'READY_FOR_PICKUP,PICKUP_VERIFICATION' %}
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="verify_handover">
+                <input type="hidden" name="order_id" value="{{ matched_order.id }}">
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Confirm Customer Pickup Code</label>
+                    <input type="text" name="pickup_code" value="{{ lookup_q }}" class="form-control ma-mono" placeholder="e.g. ABCD-EFGH">
+                </div>
+                {% if can_override %}
+                <div class="mb-2"><input type="text" name="override_reason" class="form-control form-control-sm" placeholder="Admin override reason (only if customer lost code)"></div>
+                {% endif %}
+                <button type="submit" class="btn btn-success w-100 rounded-pill py-2 fw-bold">Confirm Physical Handover</button>
+            </form>
+            {% endif %}
+        </div>
+        {% elif lookup_q %}
+        <div class="alert alert-danger rounded-4">No matching parcel order found for "{{ lookup_q }}".</div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card border-0 rounded-4 shadow-sm p-4">
+            <h6 class="ma-display fw-bold mb-3">Ready Pickup &amp; Recent Handovers</h6>
+            <div class="d-flex flex-column gap-2">
+                {% for o in ready_queue %}
+                <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex justify-content-between align-items-center small">
+                    <div>
+                        <strong class="ma-mono">{{ o.order_number }}</strong> &bull; {{ o.customer_name }}
+                        <div class="text-muted">{{ o.customer_phone }} &bull; {{ o.get_status_display }}</div>
+                    </div>
+                    <a href="?q={{ o.order_number }}" class="btn btn-sm btn-outline-primary rounded-pill">Open</a>
+                </div>
+                {% empty %}
+                <div class="text-center py-4 text-muted small">No parcels ready at pickup counter right now.</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

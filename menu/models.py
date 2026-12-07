@@ -65,7 +65,17 @@ class MenuItem(models.Model):
     calories = models.PositiveIntegerField(null=True, blank=True, help_text="Calorie count")
     image = models.ImageField(upload_to='menu_items/', blank=True, null=True)
     dietary_tags = models.ManyToManyField(DietaryTag, blank=True)
+    diet_type = models.CharField(
+        max_length=15,
+        choices=[('UNSPECIFIED', 'Unspecified'), ('VEG', 'Vegetarian'), ('NON_VEG', 'Non-Vegetarian'), ('EGG', 'Contains Egg')],
+        default='UNSPECIFIED',
+        help_text="Explicit Veg / Non-Veg / Egg indicator"
+    )
     is_available = models.BooleanField(default=True, help_text="Whether currently available to order")
+    is_available_for_parcel = models.BooleanField(
+        default=True,
+        help_text="Whether this item can be ordered via Parcel QR without affecting Dine-In availability"
+    )
     is_special = models.BooleanField(default=False, help_text="Chef recommendation or daily special")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -274,3 +284,39 @@ class FoodComboItem(models.Model):
         if not self.unit_price_snapshot and self.menu_item_id:
             self.unit_price_snapshot = self.menu_item.price
         super().save(*args, **kwargs)
+
+
+class MenuItemCustomization(models.Model):
+    """Per-dish selectable Size variants and Add-ons shared cleanly across ordering channels."""
+    class OptionType(models.TextChoices):
+        SIZE = 'SIZE', 'Portion Size'
+        ADDON = 'ADDON', 'Add-On / Extra'
+
+    restaurant = models.ForeignKey(
+        'accounts.Restaurant',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='menu_customizations',
+    )
+    menu_item = models.ForeignKey(MenuItem, on_delete=models.CASCADE, related_name='customizations')
+    option_type = models.CharField(max_length=12, choices=OptionType.choices, default=OptionType.ADDON)
+    name = models.CharField(max_length=80)
+    price_delta = models.DecimalField(max_digits=8, decimal_places=2, default=0.00)
+    is_active = models.BooleanField(default=True)
+    display_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['option_type', 'display_order', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['menu_item', 'option_type', 'name'], name='unique_customization_per_item')
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.restaurant and self.menu_item_id and self.menu_item.restaurant_id:
+            self.restaurant = self.menu_item.restaurant
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        prefix = '+' if self.price_delta >= 0 else ''
+        return f"{self.menu_item.name} - {self.name} ({prefix}{self.price_delta})"

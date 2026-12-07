@@ -30,6 +30,7 @@ urlpatterns = [
     path('billing/', include('billing.urls')),
     path('kitchen/', include('kitchen.urls')),
     path('chef/', include('kitchen.urls_chef', namespace='chef')),
+    path('parcel/', include('parcel.urls')),
 ]
 
 # Ensure media files (uploaded logos, profiles, dishes) are served across dev and production environments,

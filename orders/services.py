@@ -696,10 +696,16 @@ def recalculate_order_and_batch_status(order, actor=None, note="", emit_notifica
         prev_status = locked_order.status
         derived = derive_status_from_items(all_items, prev_status)
 
+        if derived == Order.Status.READY and locked_order.is_parcel:
+            derived = Order.Status.READY_FOR_PACKING
+
         if derived != prev_status:
             locked_order.status = derived
             if derived == Order.Status.PARTIALLY_READY and not locked_order.partially_ready_at:
                 locked_order.partially_ready_at = now
+            elif derived == Order.Status.READY_FOR_PACKING and not locked_order.ready_for_packing_at:
+                locked_order.ready_for_packing_at = now
+                locked_order.ready_at = locked_order.ready_at or now
             elif derived == Order.Status.READY and not locked_order.ready_at:
                 locked_order.ready_at = now
             elif derived == Order.Status.SERVED and not locked_order.served_at:
@@ -716,23 +722,44 @@ def recalculate_order_and_batch_status(order, actor=None, note="", emit_notifica
                 changed_by=actor if actor and getattr(actor, 'is_authenticated', False) else None,
                 actor_role=get_actor_role(actor),
                 assigned_chef=locked_order.accepted_by,
-                assigned_waiter=locked_order.assigned_waiter,
+                assigned_waiter=None if locked_order.is_parcel else locked_order.assigned_waiter,
                 notes=note or f"Order status derived from item progress: {prev_status} -> {derived}",
             )
 
-        if derived in [Order.Status.READY, Order.Status.PARTIALLY_READY]:
-            create_or_update_serving_task_for_order(locked_order)
+        if locked_order.is_parcel:
+            if derived == Order.Status.READY_FOR_PACKING:
+                KitchenNotification.objects.create(
+                    restaurant=locked_order.restaurant,
+                    notification_type=KitchenNotification.NotificationType.READY_FOR_PACKING,
+                    title=f"Parcel Ready for Packing: #{locked_order.order_number}",
+                    message=f"All dishes cooked for {locked_order.customer_name}. Ready at packing counter.",
+                    related_order=locked_order,
+                )
+                create_order_notification(
+                    order=locked_order,
+                    target_role=OrderNotification.TargetRole.PACKING,
+                    event_type='READY_FOR_PACKING',
+                    title=f"Ready to Pack: #{locked_order.order_number}",
+                    message=f"Kitchen completed {locked_order.total_items} item(s) for parcel packing.",
+                    dedup_key=f"parcel-pack-ready-{locked_order.id}",
+                )
+            if emit_notifications and derived != prev_status:
+                from parcel.services import broadcast_parcel_event
+                broadcast_parcel_event(locked_order, event_type=f"parcel_{derived.lower()}")
+        else:
+            if derived in [Order.Status.READY, Order.Status.PARTIALLY_READY]:
+                create_or_update_serving_task_for_order(locked_order)
 
-        if emit_notifications and derived != prev_status:
-            create_order_notification(
-                order=locked_order,
-                target_role=OrderNotification.TargetRole.CUSTOMER,
-                event_type=f"ORDER_{derived}",
-                title=f"Order #{locked_order.order_number}: {locked_order.get_status_display()}",
-                message=f"Your order status updated to {locked_order.get_status_display()}.",
-                dedup_key=f"notif-cust-state-{locked_order.id}-{derived}-{len(all_items)}",
-            )
-            broadcast_order_tracking_event(locked_order, event_type=f"order_{derived.lower()}")
+            if emit_notifications and derived != prev_status:
+                create_order_notification(
+                    order=locked_order,
+                    target_role=OrderNotification.TargetRole.CUSTOMER,
+                    event_type=f"ORDER_{derived}",
+                    title=f"Order #{locked_order.order_number}: {locked_order.get_status_display()}",
+                    message=f"Your order status updated to {locked_order.get_status_display()}.",
+                    dedup_key=f"notif-cust-state-{locked_order.id}-{derived}-{len(all_items)}",
+                )
+                broadcast_order_tracking_event(locked_order, event_type=f"order_{derived.lower()}")
 
     return locked_order.status
 
@@ -744,6 +771,24 @@ def accept_order_atomically(order_id, chef_user, mode='accept_and_start', idempo
     """
     if mode not in ('accept_only', 'accept_and_start'):
         mode = 'accept_and_start'
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id).first()
+        if not order:
+            raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
+
+    if order.is_parcel:
+        from parcel.services import transition_parcel_order_status
+        mapped = Order.Status.READY_FOR_PACKING if to_status == Order.Status.READY else to_status
+        return transition_parcel_order_status(
+            order_id=order_id,
+            to_status=mapped,
+            actor=actor,
+            reason=reason,
+            notes=notes,
+            is_manual_override=is_manual_override,
+            idempotency_key=idempotency_key,
+        )
 
     with transaction.atomic():
         order = Order.objects.select_for_update().filter(id=order_id).first()
@@ -787,7 +832,12 @@ def accept_order_atomically(order_id, chef_user, mode='accept_and_start', idempo
                 accepted_at=now,
                 assigned_cook=chef_user,
             )
-            order.batches.filter(status__in=[Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]).update(
+            order.batches.filter(
+                status__in=[
+                    Order.Status.PENDING, Order.Status.PLACED, Order.Status.ORDER_PLACED,
+                    Order.Status.CONFIRMED, Order.Status.RECEIVED, Order.Status.RECEIVED_BY_KITCHEN,
+                ]
+            ).update(
                 status=Order.Status.ACCEPTED,
                 accepted_by=chef_user,
                 accepted_at=now,
@@ -823,7 +873,13 @@ def accept_order_atomically(order_id, chef_user, mode='accept_and_start', idempo
                 cooking_started_at=now,
                 assigned_cook=chef_user,
             )
-            order.batches.filter(status__in=[Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED, Order.Status.ACCEPTED]).update(
+            order.batches.filter(
+                status__in=[
+                    Order.Status.PENDING, Order.Status.PLACED, Order.Status.ORDER_PLACED,
+                    Order.Status.CONFIRMED, Order.Status.RECEIVED, Order.Status.RECEIVED_BY_KITCHEN,
+                    Order.Status.ACCEPTED,
+                ]
+            ).update(
                 status=Order.Status.PREPARING,
                 accepted_by=chef_user,
                 accepted_at=now,
@@ -858,7 +914,11 @@ def accept_order_atomically(order_id, chef_user, mode='accept_and_start', idempo
             message=f"Order #{order.order_number} (Table {order.table.table_number if order.table else 'Takeaway'}) accepted by {staff_name}.",
             related_order=order,
         )
-        broadcast_order_tracking_event(order, event_type='order_accepted' if mode == 'accept_only' else 'cooking_started')
+        if order.is_parcel:
+            from parcel.services import broadcast_parcel_event
+            broadcast_parcel_event(order, event_type='parcel_accepted' if mode == 'accept_only' else 'parcel_preparing')
+        else:
+            broadcast_order_tracking_event(order, event_type='order_accepted' if mode == 'accept_only' else 'cooking_started')
         return order, True
 
 
@@ -877,6 +937,24 @@ def transition_order_status(
     Rejects invalid transitions, enforces tenant/role/waiter-collection rules,
     and requires mandatory reason on emergency Admin manual overrides.
     """
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id).first()
+        if not order:
+            raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
+
+    if order.is_parcel:
+        from parcel.services import transition_parcel_order_status
+        mapped = Order.Status.READY_FOR_PACKING if to_status == Order.Status.READY else to_status
+        return transition_parcel_order_status(
+            order_id=order_id,
+            to_status=mapped,
+            actor=actor,
+            reason=reason,
+            notes=notes,
+            is_manual_override=is_manual_override,
+            idempotency_key=idempotency_key,
+        )
+
     with transaction.atomic():
         order = Order.objects.select_for_update().filter(id=order_id).first()
         if not order:
@@ -1451,6 +1529,24 @@ def transition_serving_task(task_id, action, actor, confirm_group_name='', notes
 
 def report_order_preparation_delay(order_id, actor, reason, additional_minutes=10, impersonated_restaurant=None):
     """Chef/Kitchen reports preparation delay; extends ETA and notifies Customer and Admin."""
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id).first()
+        if not order:
+            raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
+
+    if order.is_parcel:
+        from parcel.services import transition_parcel_order_status
+        mapped = Order.Status.READY_FOR_PACKING if to_status == Order.Status.READY else to_status
+        return transition_parcel_order_status(
+            order_id=order_id,
+            to_status=mapped,
+            actor=actor,
+            reason=reason,
+            notes=notes,
+            is_manual_override=is_manual_override,
+            idempotency_key=idempotency_key,
+        )
+
     with transaction.atomic():
         order = Order.objects.select_for_update().filter(id=order_id).first()
         if not order:

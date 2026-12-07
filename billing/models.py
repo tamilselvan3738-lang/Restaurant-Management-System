@@ -15,6 +15,7 @@ class Invoice(models.Model):
     class InvoiceType(models.TextChoices):
         SESSION_BILL = 'SESSION_BILL', 'Table Session Bill'
         SINGLE_ORDER = 'SINGLE_ORDER', 'Single Order POS / Takeaway'
+        PARCEL_ORDER = 'PARCEL_ORDER', 'Parcel Pickup Order'
 
     invoice_number = models.CharField(max_length=30, unique=True, editable=False)
     restaurant = models.ForeignKey(
@@ -39,6 +40,7 @@ class Invoice(models.Model):
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     service_charge_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.05'))
     service_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    packaging_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     discount_notes = models.CharField(max_length=150, blank=True)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
@@ -88,11 +90,21 @@ class Invoice(models.Model):
             sub = self.order.subtotal
             self.subtotal = sub
             self.tax_amount = round(sub * self.tax_rate, 2)
-            self.service_charge_amount = round(sub * self.service_charge_rate, 2)
-            self.total_amount = self.subtotal + self.tax_amount + self.service_charge_amount - self.discount_amount
+            if self.order.is_parcel or self.invoice_type == self.InvoiceType.PARCEL_ORDER:
+                self.service_charge_rate = Decimal('0.00')
+                self.service_charge_amount = Decimal('0.00')
+                self.packaging_charge_amount = self.order.packaging_charge_amount
+                self.table = None
+            else:
+                self.service_charge_amount = round(sub * self.service_charge_rate, 2)
+                self.packaging_charge_amount = Decimal('0.00')
+                self.table = self.order.table
+            self.total_amount = max(
+                Decimal('0.00'),
+                self.subtotal + self.tax_amount + self.service_charge_amount + self.packaging_charge_amount - self.discount_amount
+            )
             self.customer_name = self.order.customer_name
             self.customer_phone = self.order.customer_phone
-            self.table = self.order.table
 
         # Check payment & refund status
         if self.total_paid > self.total_amount and self.total_amount >= Decimal('0.00'):
@@ -122,7 +134,8 @@ class Invoice(models.Model):
 
         if save and self.pk:
             self.save(update_fields=[
-                'subtotal', 'tax_amount', 'service_charge_amount', 'total_amount',
+                'subtotal', 'tax_amount', 'service_charge_rate', 'service_charge_amount',
+                'packaging_charge_amount', 'total_amount',
                 'customer_name', 'customer_phone', 'table', 'status', 'paid_at',
                 'refund_amount', 'refund_status'
             ])
@@ -193,6 +206,11 @@ class Payment(models.Model):
     paid_by_name = models.CharField(max_length=100, blank=True, help_text="Group member or customer name who paid")
     split_type = models.CharField(max_length=30, blank=True, default='FULL', help_text="Payment split type: FULL, MY_ITEMS, EQUAL, CUSTOM")
     allocated_member = models.ForeignKey('tables.GroupMember', on_delete=models.SET_NULL, null=True, blank=True, related_name='payments')
+    gateway_provider = models.CharField(max_length=30, blank=True, default='')
+    gateway_order_id = models.CharField(max_length=120, blank=True, default='')
+    gateway_payment_id = models.CharField(max_length=120, blank=True, default='')
+    gateway_signature_verified = models.BooleanField(default=False)
+    webhook_event_id = models.CharField(max_length=120, null=True, blank=True, unique=True)
     notes = models.CharField(max_length=255, blank=True)
     payment_date = models.DateTimeField(auto_now_add=True)
 
@@ -225,6 +243,10 @@ class Payment(models.Model):
             if self.invoice.session and self.invoice.status == Invoice.Status.PAID:
                 # Only mark food orders COMPLETED if they have actually been physically SERVED
                 self.invoice.session.orders.filter(status=Order.Status.SERVED).update(status=Order.Status.COMPLETED)
+            elif self.invoice.order and self.invoice.status == Invoice.Status.PAID:
+                if self.invoice.order.status in [Order.Status.SERVED, Order.Status.HANDED_OVER]:
+                    self.invoice.order.status = Order.Status.COMPLETED
+                    self.invoice.order.save(update_fields=['status'])
             
             # Synchronize linked BillRequest status
             for br in self.invoice.bill_requests.filter(status__in=[

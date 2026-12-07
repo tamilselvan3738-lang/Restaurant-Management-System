@@ -10,20 +10,30 @@ class Order(models.Model):
         DINE_IN = 'DINE_IN', 'Dine-In'
         TAKEAWAY = 'TAKEAWAY', 'Takeaway'
         DELIVERY = 'DELIVERY', 'Delivery'
+        PARCEL_PICKUP = 'PARCEL_PICKUP', 'Parcel Pickup'
 
     class Status(models.TextChoices):
         PENDING = 'PENDING', 'Pending'
         PLACED = 'PLACED', 'Order Placed'
+        ORDER_PLACED = 'ORDER_PLACED', 'Order Placed'
+        CONFIRMED = 'CONFIRMED', 'Confirmed'
         RECEIVED = 'RECEIVED', 'Received by Kitchen'
+        RECEIVED_BY_KITCHEN = 'RECEIVED_BY_KITCHEN', 'Received by Kitchen'
         ACCEPTED = 'ACCEPTED', 'Accepted by Chef'
         PREPARING = 'PREPARING', 'Cooking Started'
         PARTIALLY_READY = 'PARTIALLY_READY', 'Partially Ready'
         READY = 'READY', 'Food Ready'
+        READY_FOR_PACKING = 'READY_FOR_PACKING', 'Ready for Packing'
+        PACKING = 'PACKING', 'Packing in Progress'
+        PACKED = 'PACKED', 'Parcel Packed'
         PICKUP_ACCEPTED = 'PICKUP_ACCEPTED', 'Waiter Pickup Accepted'
         COLLECTED = 'COLLECTED', 'Collected from Kitchen'
         OUT_FOR_SERVING = 'OUT_FOR_SERVING', 'Out for Serving'
         PARTIALLY_SERVED = 'PARTIALLY_SERVED', 'Partially Served'
         SERVED = 'SERVED', 'Served'
+        READY_FOR_PICKUP = 'READY_FOR_PICKUP', 'Ready for Pickup'
+        PICKUP_VERIFICATION = 'PICKUP_VERIFICATION', 'Pickup Verification'
+        HANDED_OVER = 'HANDED_OVER', 'Handed Over'
         COMPLETED = 'COMPLETED', 'Completed & Paid'
         CANCELLED = 'CANCELLED', 'Cancelled'
         REJECTED = 'REJECTED', 'Rejected'
@@ -46,14 +56,19 @@ class Order(models.Model):
     server = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='orders_taken')
     customer_name = models.CharField(max_length=100, default='Guest')
     customer_phone = models.CharField(max_length=20, blank=True)
+    customer_email = models.EmailField(blank=True, default='')
     status = models.CharField(max_length=25, choices=Status.choices, default=Status.PENDING)
     special_instructions = models.TextField(blank=True)
     idempotency_key = models.CharField(max_length=64, blank=True, null=True, unique=True)
     subtotal_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     service_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    packaging_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    qr_source = models.CharField(max_length=30, blank=True, default='')
+    customer_tracking_token = models.CharField(max_length=64, unique=True, null=True, blank=True, db_index=True)
+    scheduled_pickup_slot = models.ForeignKey('parcel.PickupSlot', on_delete=models.SET_NULL, null=True, blank=True, related_name='orders')
     has_unseen_extra = models.BooleanField(default=False, help_text="True if extra items were added and not yet viewed by staff/admin")
     has_unseen_cancellation = models.BooleanField(default=False, help_text="True if order or item was cancelled and not yet viewed by staff/admin")
     
@@ -75,6 +90,11 @@ class Order(models.Model):
     collected_at = models.DateTimeField(null=True, blank=True, help_text="Timestamp when food was collected from kitchen pass")
     out_for_serving_at = models.DateTimeField(null=True, blank=True, help_text="Timestamp when waiter walked out for serving")
     served_at = models.DateTimeField(null=True, blank=True, help_text="Timestamp when food was physically served to customer")
+    ready_for_packing_at = models.DateTimeField(null=True, blank=True)
+    packing_started_at = models.DateTimeField(null=True, blank=True)
+    packed_at = models.DateTimeField(null=True, blank=True)
+    ready_for_pickup_at = models.DateTimeField(null=True, blank=True)
+    handed_over_at = models.DateTimeField(null=True, blank=True)
 
     # Waiter Serving Assignment & Preparation Estimation
     assigned_waiter = models.ForeignKey(
@@ -128,7 +148,18 @@ class Order(models.Model):
                 self.restaurant = self.session.restaurant
             elif self.server and hasattr(self.server, 'restaurant') and self.server.restaurant:
                 self.restaurant = self.server.restaurant
+        if self.order_type == self.OrderType.PARCEL_PICKUP and not self.customer_tracking_token:
+            import secrets
+            self.customer_tracking_token = secrets.token_urlsafe(24)
         super().save(*args, **kwargs)
+
+    @property
+    def is_parcel(self):
+        return self.order_type == self.OrderType.PARCEL_PICKUP
+
+    @property
+    def fulfilment_type(self):
+        return self.order_type
 
     def __str__(self):
         session_info = f" • {self.session.session_name}" if self.session else ""
@@ -277,11 +308,20 @@ class Order(models.Model):
         badges = {
             self.Status.PENDING: 'warning',
             self.Status.PLACED: 'warning',
+            self.Status.ORDER_PLACED: 'warning',
+            self.Status.CONFIRMED: 'info',
             self.Status.RECEIVED: 'info',
+            self.Status.RECEIVED_BY_KITCHEN: 'info',
             self.Status.ACCEPTED: 'info',
             self.Status.PREPARING: 'primary',
             self.Status.PARTIALLY_READY: 'warning',
             self.Status.READY: 'success',
+            self.Status.READY_FOR_PACKING: 'info',
+            self.Status.PACKING: 'primary',
+            self.Status.PACKED: 'success',
+            self.Status.READY_FOR_PICKUP: 'success',
+            self.Status.PICKUP_VERIFICATION: 'warning',
+            self.Status.HANDED_OVER: 'success',
             self.Status.PICKUP_ACCEPTED: 'info',
             self.Status.COLLECTED: 'info',
             self.Status.OUT_FOR_SERVING: 'primary',
@@ -296,18 +336,29 @@ class Order(models.Model):
         return badges.get(self.status, 'primary')
 
     def calculate_totals(self, tax_rate=Decimal('0.0825'), service_rate=Decimal('0.05'), save=True):
-        if self.status == self.Status.CANCELLED and not self.items.exclude(status='CANCELLED').exists():
+        if self.status == self.Status.CANCELLED and not self.items.exclude(status__in=['CANCELLED', 'UNAVAILABLE']).exists():
             self.subtotal_amount = Decimal('0.00')
             self.tax_amount = Decimal('0.00')
             self.service_charge_amount = Decimal('0.00')
+            self.packaging_charge_amount = Decimal('0.00')
             self.total_amount = Decimal('0.00')
         else:
-            self.subtotal_amount = sum(item.total_price for item in self.items.exclude(status='CANCELLED'))
+            self.subtotal_amount = sum(item.total_price for item in self.items.exclude(status__in=['CANCELLED', 'UNAVAILABLE']))
             self.tax_amount = round(self.subtotal_amount * tax_rate, 2)
-            self.service_charge_amount = round(self.subtotal_amount * service_rate, 2)
-            self.total_amount = max(Decimal('0.00'), self.subtotal_amount + self.tax_amount + self.service_charge_amount - self.discount_amount)
+            if self.is_parcel:
+                self.service_charge_amount = Decimal('0.00')
+                self.total_amount = max(
+                    Decimal('0.00'),
+                    self.subtotal_amount + self.tax_amount + self.packaging_charge_amount - self.discount_amount
+                )
+            else:
+                self.service_charge_amount = round(self.subtotal_amount * service_rate, 2)
+                self.total_amount = max(
+                    Decimal('0.00'),
+                    self.subtotal_amount + self.tax_amount + self.service_charge_amount - self.discount_amount
+                )
         if save and self.pk:
-            self.save(update_fields=['subtotal_amount', 'tax_amount', 'service_charge_amount', 'total_amount'])
+            self.save(update_fields=['subtotal_amount', 'tax_amount', 'service_charge_amount', 'packaging_charge_amount', 'total_amount'])
         return self.total_amount
 
 
@@ -391,6 +442,9 @@ class OrderItem(models.Model):
     extra_quantity = models.PositiveIntegerField(default=0, help_text="Quantity added as extra in subsequent additions")
     is_extra = models.BooleanField(default=False, help_text="True if this item was added as extra")
     unit_price = models.DecimalField(max_digits=8, decimal_places=2)
+    size_name = models.CharField(max_length=80, blank=True, default='')
+    addons_json = models.JSONField(default=list, blank=True)
+    addons_unit_total = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('0.00'))
     special_notes = models.CharField(max_length=255, blank=True)
     status = models.CharField(max_length=25, choices=ItemStatus.choices, default=ItemStatus.PENDING)
     cancelled_at = models.DateTimeField(null=True, blank=True)
@@ -424,11 +478,11 @@ class OrderItem(models.Model):
     def total_price(self):
         if self.status in [self.ItemStatus.CANCELLED, self.ItemStatus.UNAVAILABLE]:
             return Decimal('0.00')
-        return self.quantity * self.unit_price
+        return self.quantity * (self.unit_price + (self.addons_unit_total or Decimal('0.00')))
 
     @property
     def original_total_price(self):
-        return self.quantity * self.unit_price
+        return self.quantity * (self.unit_price + (self.addons_unit_total or Decimal('0.00')))
 
     @property
     def is_cancelled(self):
@@ -645,6 +699,7 @@ class OrderNotification(models.Model):
         CUSTOMER = 'CUSTOMER', 'Customer'
         CHEF = 'CHEF', 'Chef'
         KITCHEN = 'KITCHEN', 'Kitchen'
+        PACKING = 'PACKING', 'Packing Staff'
         WAITER = 'WAITER', 'Waiter'
         ADMIN = 'ADMIN', 'Admin'
         CASHIER = 'CASHIER', 'Cashier'

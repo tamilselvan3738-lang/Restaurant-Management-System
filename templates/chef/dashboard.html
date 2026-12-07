@@ -128,8 +128,9 @@
                                     <div>
                                         <div class="d-flex align-items-center gap-2 flex-wrap">
                                             <span class="fw-bold ma-mono">{{ order.order_number }}</span>
+                                            {% if order.is_parcel %}<span class="badge bg-info fw-bold">PARCEL</span>{% endif %}
                                             <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
-                                                {{ order.table.display_name|default:"Takeaway" }}
+                                                {% if order.is_parcel %}Parcel Pickup{% else %}{{ order.table.display_name|default:"Takeaway" }}{% endif %}
                                             </span>
                                             {% if order.estimated_prep_minutes %}
                                             <span class="badge bg-secondary-subtle border ma-mono">~{{ order.estimated_prep_minutes }}m est</span>
@@ -251,7 +252,8 @@
                                     <div>
                                         <div class="d-flex align-items-center gap-2 flex-wrap">
                                             <span class="fw-bold ma-mono">{{ order.order_number }}</span>
-                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ order.table.display_name|default:"Takeaway" }}</span>
+                                            {% if order.is_parcel %}<span class="badge bg-info fw-bold">PARCEL</span>{% endif %}
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{% if order.is_parcel %}Parcel Pickup{% else %}{{ order.table.display_name|default:"Takeaway" }}{% endif %}</span>
                                             {% if order.is_delayed %}
                                                 <span class="badge bg-danger"><i class="bi bi-alarm-fill me-1"></i>DELAYED</span>
                                             {% endif %}

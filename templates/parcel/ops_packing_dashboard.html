@@ -1,0 +1,90 @@
+{% extends 'base.html' %}
+{% block title %}Packing Management | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Packing Management{% endblock %}
+{% block page_subtitle %}Inspect food, containers, accessories, deduct packaging stock, seal parcels, and release for pickup.{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md"><div class="ma-stat-card p-3"><div class="small text-info">1. Ready for Packing</div><div class="fs-3 fw-bold ma-mono">{{ counts.awaiting }}</div></div></div>
+    <div class="col-6 col-md"><div class="ma-stat-card p-3"><div class="small text-primary">2. Packing Now</div><div class="fs-3 fw-bold ma-mono">{{ counts.packing }}</div></div></div>
+    <div class="col-6 col-md"><div class="ma-stat-card p-3"><div class="small text-success">3. Packed</div><div class="fs-3 fw-bold ma-mono">{{ counts.packed }}</div></div></div>
+    <div class="col-6 col-md"><div class="ma-stat-card p-3"><div class="small text-success">4. Ready Pickup</div><div class="fs-3 fw-bold ma-mono">{{ counts.ready_pickup }}</div></div></div>
+    <div class="col-6 col-md"><div class="ma-stat-card p-3"><div class="small text-danger">5. Delayed</div><div class="fs-3 fw-bold ma-mono">{{ counts.delayed }}</div></div></div>
+</div>
+
+<ul class="nav nav-pills gap-2 mb-3">
+    <li class="nav-item"><button class="nav-link active rounded-pill" data-bs-toggle="pill" data-bs-target="#pk-awaiting" type="button">Awaiting Packing ({{ counts.awaiting }})</button></li>
+    <li class="nav-item"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#pk-progress" type="button">In Progress ({{ counts.packing }})</button></li>
+    <li class="nav-item"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#pk-packed" type="button">Packed ({{ counts.packed }})</button></li>
+    <li class="nav-item"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#pk-ready" type="button">Ready Pickup ({{ counts.ready_pickup }})</button></li>
+    <li class="nav-item"><button class="nav-link rounded-pill" data-bs-toggle="pill" data-bs-target="#pk-delayed" type="button">Delayed ({{ counts.delayed }})</button></li>
+</ul>
+
+<div class="tab-content">
+    <div class="tab-pane fade show active" id="pk-awaiting">
+        <div class="row g-3">
+            {% for o in awaiting_packing %}
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card border-0 rounded-4 shadow-sm p-3 h-100">
+                    <div class="d-flex justify-content-between mb-2"><strong class="ma-mono">{{ o.order_number }}</strong><span class="badge bg-info">READY FOR PACKING</span></div>
+                    <div class="small text-muted mb-2">{{ o.customer_name }} &bull; {{ o.total_items }} items</div>
+                    <a href="{% url 'parcel:packing_detail' o.id %}" class="btn btn-primary btn-sm rounded-pill w-100 fw-bold mt-auto">Open Packing Checklist</a>
+                </div>
+            </div>
+            {% empty %}<div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No orders awaiting packing.</div></div>{% endfor %}
+        </div>
+    </div>
+    <div class="tab-pane fade" id="pk-progress">
+        <div class="row g-3">
+            {% for o in packing_in_progress %}
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card border-0 rounded-4 shadow-sm p-3 h-100">
+                    <div class="d-flex justify-content-between mb-2"><strong class="ma-mono">{{ o.order_number }}</strong><span class="badge bg-primary">PACKING</span></div>
+                    <a href="{% url 'parcel:packing_detail' o.id %}" class="btn btn-success btn-sm rounded-pill w-100 fw-bold">Resume &amp; Complete Seal</a>
+                </div>
+            </div>
+            {% empty %}<div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No parcels currently packing.</div></div>{% endfor %}
+        </div>
+    </div>
+    <div class="tab-pane fade" id="pk-packed">
+        <div class="row g-3">
+            {% for o in packed_orders %}
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card border-0 rounded-4 shadow-sm p-3 h-100">
+                    <div class="d-flex justify-content-between mb-2"><strong class="ma-mono">{{ o.order_number }}</strong><span class="badge bg-success">PACKED</span></div>
+                    <form method="post" action="{% url 'parcel:packing_detail' o.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="ready_pickup_only">
+                        <button type="submit" class="btn btn-success btn-sm rounded-pill w-100 fw-bold">Mark Ready for Pickup</button>
+                    </form>
+                </div>
+            </div>
+            {% empty %}<div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No packed parcels waiting pickup transfer.</div></div>{% endfor %}
+        </div>
+    </div>
+    <div class="tab-pane fade" id="pk-ready">
+        <div class="row g-3">
+            {% for o in ready_pickup %}
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card border-0 rounded-4 shadow-sm p-3 h-100">
+                    <div class="d-flex justify-content-between mb-2"><strong class="ma-mono">{{ o.order_number }}</strong><span class="badge bg-success">READY PICKUP</span></div>
+                    <a href="{% url 'parcel:pickup_verification' %}?q={{ o.order_number }}" class="btn btn-outline-success btn-sm rounded-pill w-100">Verify Counter Pickup</a>
+                </div>
+            </div>
+            {% empty %}<div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No orders sitting at pickup counter.</div></div>{% endfor %}
+        </div>
+    </div>
+    <div class="tab-pane fade" id="pk-delayed">
+        <div class="row g-3">
+            {% for o in delayed_orders %}
+            <div class="col-12 col-md-6 col-xl-4">
+                <div class="card border border-danger rounded-4 shadow-sm p-3 h-100">
+                    <div class="d-flex justify-content-between mb-2"><strong class="ma-mono">{{ o.order_number }}</strong><span class="badge bg-danger">DELAYED</span></div>
+                    <a href="{% url 'parcel:packing_detail' o.id %}" class="btn btn-danger btn-sm rounded-pill w-100 fw-bold">Prioritize Packing</a>
+                </div>
+            </div>
+            {% empty %}<div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">Zero delayed packing orders.</div></div>{% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

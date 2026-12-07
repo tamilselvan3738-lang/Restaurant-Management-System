@@ -1,0 +1,22 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parcel QR Unavailable | Growwpark</title>
+    {% include 'includes/atelier_head.html' %}
+</head>
+<body class="d-flex align-items-center justify-content-center min-vh-100 p-3">
+    <div class="card border-0 shadow-lg rounded-4 p-4 text-center" style="max-width: 440px; width: 100%;">
+        <div class="rounded-circle bg-warning-subtle text-warning d-inline-flex align-items-center justify-content-center mx-auto mb-3" style="width: 64px; height: 64px;">
+            <i class="bi bi-qr-code fs-2"></i>
+        </div>
+        {% if restaurant %}<div class="small text-muted mb-1">{{ restaurant.name }}</div>{% endif %}
+        <h4 class="ma-display fw-bold mb-2">Parcel Ordering Unavailable</h4>
+        <p class="small text-secondary mb-3">{{ error_message }}</p>
+        <div class="small text-muted">Status code: <span class="ma-mono">{{ status_code }}</span></div>
+    </div>
+    {% include 'includes/atelier_scripts.html' %}
+</body>
+</html>

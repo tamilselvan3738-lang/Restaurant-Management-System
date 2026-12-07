@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% block title %}Parcel QR Management | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel QR Management{% endblock %}
+{% block page_subtitle %}Generate, download, activate, or revoke the standalone Parcel Ordering QR for {{ restaurant.name }}.{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-12 col-lg-5">
+        <div class="card border-0 rounded-4 shadow-sm p-4 text-center">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <span class="badge bg-info-subtle text-info border">PARCEL PICKUP QR</span>
+                {% if qr_cfg.is_active %}
+                    <span class="badge bg-success rounded-pill px-3">ACTIVE</span>
+                {% else %}
+                    <span class="badge bg-danger rounded-pill px-3">DEACTIVATED</span>
+                {% endif %}
+            </div>
+
+            <div class="p-3 rounded-4 bg-body-tertiary border d-inline-block mx-auto mb-3">
+                <img src="{% url 'parcel:qr_preview' %}?t={{ qr_cfg.updated_at.timestamp|floatformat:0 }}" alt="Parcel QR Preview" class="img-fluid rounded-3" style="max-width: 280px;">
+            </div>
+
+            <div class="input-group input-group-sm mb-3">
+                <input type="text" id="parcelQrUrlInput" class="form-control ma-mono" value="{{ public_url }}" readonly>
+                <button type="button" class="btn btn-outline-primary" onclick="copyParcelUrl()"><i data-lucide="copy" style="width:14px;height:14px;"></i> Copy</button>
+            </div>
+
+            <div class="d-flex gap-2 justify-content-center flex-wrap">
+                <a href="{% url 'parcel:qr_download_png' %}" class="btn btn-primary btn-sm rounded-pill px-3"><i data-lucide="download" class="me-1" style="width:14px;height:14px;"></i>Download PNG</a>
+                <a href="{% url 'parcel:qr_download_pdf' %}" class="btn btn-outline-warning btn-sm rounded-pill px-3"><i data-lucide="file-text" class="me-1" style="width:14px;height:14px;"></i>Download PDF Stand</a>
+                <a href="{{ public_url }}" target="_blank" class="btn btn-outline-secondary btn-sm rounded-pill px-3">Open Customer Menu</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-7">
+        <div class="card border-0 rounded-4 shadow-sm p-4 mb-4">
+            <h6 class="ma-display fw-bold mb-3">QR Security &amp; Lifecycle Controls</h6>
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-sm-3"><div class="p-2.5 rounded-3 bg-body-tertiary border"><div class="small text-muted">Total Scans</div><div class="fs-4 fw-bold ma-mono">{{ qr_cfg.total_scans }}</div></div></div>
+                <div class="col-6 col-sm-3"><div class="p-2.5 rounded-3 bg-body-tertiary border"><div class="small text-muted">QR Orders</div><div class="fs-4 fw-bold ma-mono text-success">{{ total_qr_orders }}</div></div></div>
+                <div class="col-6 col-sm-3"><div class="p-2.5 rounded-3 bg-body-tertiary border"><div class="small text-muted">Created On</div><div class="small fw-semibold ma-mono mt-1">{{ qr_cfg.created_at|date:"M d, Y" }}</div></div></div>
+                <div class="col-6 col-sm-3"><div class="p-2.5 rounded-3 bg-body-tertiary border"><div class="small text-muted">Revoked Old QRs</div><div class="fs-4 fw-bold ma-mono text-muted">{{ revoked_count }}</div></div></div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2">
+                <form method="post">
+                    {% csrf_token %}
+                    {% if qr_cfg.is_active %}
+                        <input type="hidden" name="action" value="deactivate">
+                        <button type="submit" class="btn btn-outline-warning rounded-pill px-3">Deactivate Parcel QR</button>
+                    {% else %}
+                        <input type="hidden" name="action" value="activate">
+                        <button type="submit" class="btn btn-success rounded-pill px-3">Activate Parcel QR</button>
+                    {% endif %}
+                </form>
+
+                <form method="post" onsubmit="return confirm('Regenerating will immediately revoke and invalidate all previously printed Parcel QR stands. Continue?');">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="regenerate">
+                    <button type="submit" class="btn btn-danger rounded-pill px-3">Regenerate Secure QR Token</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card border-0 rounded-4 shadow-sm p-4">
+            <h6 class="ma-display fw-bold mb-3">Recent QR Scans</h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead><tr><th>Scanned At</th><th>Client Agent</th></tr></thead>
+                    <tbody>
+                        {% for s in recent_scans %}
+                        <tr><td class="ma-mono text-nowrap">{{ s.scanned_at|date:"M d, Y h:i A" }}</td><td class="text-muted text-truncate" style="max-width:340px;">{{ s.user_agent|default:"Browser" }}</td></tr>
+                        {% empty %}
+                        <tr><td colspan="2" class="text-muted text-center py-3">No scans recorded yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function copyParcelUrl() {
+    const inp = document.getElementById('parcelQrUrlInput');
+    inp.select();
+    navigator.clipboard.writeText(inp.value);
+}
+</script>
+{% endblock %}

@@ -38,6 +38,7 @@ class KitchenStaffProfile(models.Model):
     can_approve_order_cancel = models.BooleanField(default=False, help_text="Approve cancellation of an entire order")
     can_report_unavailable = models.BooleanField(default=True, help_text="Report ingredients/menu items as unavailable")
     can_view_kitchen_reports = models.BooleanField(default=True, help_text="View kitchen performance statistics")
+    can_pack_orders = models.BooleanField(default=True, help_text="Verify and pack ready parcel orders")
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -58,6 +59,12 @@ class KitchenNotification(models.Model):
         CANCEL_RESOLVED = 'CANCEL_RESOLVED', 'Cancellation Request Resolved'
         PRIORITY_ORDER = 'PRIORITY_ORDER', 'Priority Order Alert'
         SERVING_UNASSIGNED = 'SERVING_UNASSIGNED', 'Unassigned Serving Task Alert'
+        PARCEL_ORDER = 'PARCEL_ORDER', 'New Parcel Order'
+        READY_FOR_PACKING = 'READY_FOR_PACKING', 'Ready for Packing'
+        PACKED = 'PACKED', 'Parcel Packed'
+        PACKING_DELAYED = 'PACKING_DELAYED', 'Packing Delay Alert'
+        PICKUP_FAILED = 'PICKUP_FAILED', 'Pickup Verification Failure'
+        CAPACITY_REACHED = 'CAPACITY_REACHED', 'Parcel Capacity Reached'
         GENERAL = 'GENERAL', 'Kitchen Announcement'
 
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, null=True, blank=True, related_name='kitchen_notifications')

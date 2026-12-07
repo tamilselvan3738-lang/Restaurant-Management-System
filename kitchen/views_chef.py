@@ -97,9 +97,16 @@ def chef_dashboard(request):
 
     orders_qs = get_chef_orders_queryset(request)
 
-    new_statuses = [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]
-    ready_statuses = [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED]
-    done_statuses = [Order.Status.SERVED, Order.Status.COMPLETED]
+    new_statuses = [
+        Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED,
+        Order.Status.ORDER_PLACED, Order.Status.CONFIRMED, Order.Status.RECEIVED_BY_KITCHEN,
+    ]
+    ready_statuses = [
+        Order.Status.READY, Order.Status.READY_FOR_PACKING,
+        Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED,
+        Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED,
+    ]
+    done_statuses = [Order.Status.SERVED, Order.Status.HANDED_OVER, Order.Status.COMPLETED]
     cancelled_statuses = [Order.Status.CANCELLED, Order.Status.REJECTED]
 
     # Summary Cards (Live Counts from database across all 7 Kitchen sections)
@@ -176,8 +183,14 @@ def chef_order_list(request, status_filter=None):
 
     # Determine filter from URL param or GET query
     filter_val = (status_filter or request.GET.get('status', 'active')).lower()
+    order_type_filter = request.GET.get('order_type', 'all').lower()
     search_query = request.GET.get('q', '').strip()
     date_filter = request.GET.get('date', '').strip()
+
+    if order_type_filter == 'dinein':
+        qs = qs.filter(order_type=Order.OrderType.DINE_IN)
+    elif order_type_filter == 'parcel':
+        qs = qs.filter(order_type=Order.OrderType.PARCEL_PICKUP)
 
     # Search filter (order ID, table, customer)
     if search_query:
@@ -195,9 +208,16 @@ def chef_order_list(request, status_filter=None):
         except Exception:
             pass
 
-    new_statuses = [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]
-    ready_statuses = [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED]
-    done_statuses = [Order.Status.SERVED, Order.Status.COMPLETED]
+    new_statuses = [
+        Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED,
+        Order.Status.ORDER_PLACED, Order.Status.CONFIRMED, Order.Status.RECEIVED_BY_KITCHEN,
+    ]
+    ready_statuses = [
+        Order.Status.READY, Order.Status.READY_FOR_PACKING,
+        Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED,
+        Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED,
+    ]
+    done_statuses = [Order.Status.SERVED, Order.Status.HANDED_OVER, Order.Status.COMPLETED]
     cancelled_statuses = [Order.Status.CANCELLED, Order.Status.REJECTED]
 
     # Status filter
@@ -219,6 +239,8 @@ def chef_order_list(request, status_filter=None):
         qs = qs.filter(status__in=[Order.Status.PREPARING, Order.Status.IN_KITCHEN])
     elif filter_val == 'partially_ready':
         qs = qs.filter(status=Order.Status.PARTIALLY_READY)
+    elif filter_val == 'ready_for_packing':
+        qs = qs.filter(status=Order.Status.READY_FOR_PACKING)
     elif filter_val == 'ready':
         qs = qs.filter(status__in=ready_statuses)
     elif filter_val == 'today':
@@ -241,7 +263,9 @@ def chef_order_list(request, status_filter=None):
         'accepted': base_qs.filter(status=Order.Status.ACCEPTED).count(),
         'preparing': base_qs.filter(status__in=[Order.Status.PREPARING, Order.Status.IN_KITCHEN]).count(),
         'partially_ready': base_qs.filter(status=Order.Status.PARTIALLY_READY).count(),
+        'ready_for_packing': base_qs.filter(status=Order.Status.READY_FOR_PACKING).count(),
         'ready': base_qs.filter(status__in=ready_statuses).count(),
+        'parcel_active': base_qs.filter(order_type=Order.OrderType.PARCEL_PICKUP).exclude(status__in=done_statuses + cancelled_statuses).count(),
         'completed': base_qs.filter(status__in=done_statuses).count(),
         'cancelled': base_qs.filter(status__in=cancelled_statuses).count(),
         'today': base_qs.filter(created_at__date=today).count(),
@@ -253,6 +277,7 @@ def chef_order_list(request, status_filter=None):
         'restaurant': restaurant,
         'orders': qs,
         'status_filter': filter_val,
+        'order_type_filter': order_type_filter,
         'current_filter': filter_val,
         'counts': counts,
         'search_query': search_query,
@@ -354,6 +379,34 @@ def chef_accept_order(request, order_id):
         if exc.http_status == 404:
             return redirect('chef:orders')
         return redirect('chef:order_detail', order_id=order_id)
+
+
+@chef_required
+@require_POST
+def chef_reject_order(request, order_id):
+    profile = get_chef_profile(request.user)
+    if not profile.can_reject_orders and not request.user.is_admin_or_manager and not request.user.is_superuser:
+        messages.error(request, "Permission denied: you are not authorized to reject orders.")
+        return redirect('chef:order_detail', order_id=order_id)
+
+    reason = request.POST.get('reason', '').strip()
+    if not reason:
+        messages.error(request, "Please specify a mandatory reason when rejecting an order.")
+        return redirect('chef:order_detail', order_id=order_id)
+
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
+    try:
+        order, _ = transition_order_status(
+            order_id=order_id,
+            to_status=Order.Status.REJECTED,
+            actor=request.user,
+            reason=reason,
+            impersonated_restaurant=impersonated,
+        )
+        messages.warning(request, f"Order #{order.order_number} rejected ({reason}).")
+    except OrderTransitionError as exc:
+        messages.error(request, exc.message)
+    return redirect('chef:order_detail', order_id=order_id)
 
 
 @chef_required
@@ -903,9 +956,16 @@ def chef_api_live(request):
     restaurant = get_user_restaurant(request.user, request=request)
     one_minute_ago = timezone.now() - timezone.timedelta(seconds=45)
 
-    new_statuses = [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]
-    ready_statuses = [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED]
-    done_statuses = [Order.Status.SERVED, Order.Status.COMPLETED]
+    new_statuses = [
+        Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED,
+        Order.Status.ORDER_PLACED, Order.Status.CONFIRMED, Order.Status.RECEIVED_BY_KITCHEN,
+    ]
+    ready_statuses = [
+        Order.Status.READY, Order.Status.READY_FOR_PACKING,
+        Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED,
+        Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED,
+    ]
+    done_statuses = [Order.Status.SERVED, Order.Status.HANDED_OVER, Order.Status.COMPLETED]
     cancelled_statuses = [Order.Status.CANCELLED, Order.Status.REJECTED]
 
     has_brand_new_incoming = orders_qs.filter(

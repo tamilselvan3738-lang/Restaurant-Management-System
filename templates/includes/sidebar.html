@@ -77,9 +77,9 @@
                         </a>
                     </li>
                     <li>
-                        <a href="{% url 'orders:list' %}" data-ma-tooltip="Live Order Monitor" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' and request.resolver_match.url_name != 'waiter_serving' %}active{% endif %}">
+                        <a href="{% url 'orders:list' %}" data-ma-tooltip="Order Management (Live)" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' and request.resolver_match.url_name != 'waiter_serving' %}active{% endif %}">
                             <i data-lucide="clipboard-list"></i>
-                            <span class="nav-label-text">Live Order Monitor</span>
+                            <span class="nav-label-text">Order Management</span>
                         </a>
                     </li>
                     <li>
@@ -149,6 +149,63 @@
                         <a href="{% url 'tables:table_qr_print_all' %}" data-ma-tooltip="QR Code Management" class="{% if request.resolver_match.url_name == 'table_qr_print_all' %}active{% endif %}">
                             <i data-lucide="qr-code"></i>
                             <span class="nav-label-text">QR Code Management</span>
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <li>
+                <button class="ma-nav-group-btn" type="button" data-bs-toggle="collapse" data-bs-target="#navGroupParcel" aria-expanded="true">
+                    <span>Parcel Management</span>
+                    <i class="bi bi-chevron-down ma-group-chevron"></i>
+                </button>
+                <ul class="list-unstyled collapse show" id="navGroupParcel">
+                    <li>
+                        <a href="{% url 'parcel:admin_dashboard' %}" data-ma-tooltip="Parcel Dashboard" class="{% if request.resolver_match.app_name == 'parcel' and request.resolver_match.url_name == 'admin_dashboard' %}active{% endif %}">
+                            <i data-lucide="package"></i>
+                            <span class="nav-label-text">Parcel Dashboard</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:qr_manage' %}" data-ma-tooltip="Parcel QR Management" class="{% if request.resolver_match.url_name == 'qr_manage' %}active{% endif %}">
+                            <i data-lucide="qr-code"></i>
+                            <span class="nav-label-text">Parcel QR Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:orders_list' %}" data-ma-tooltip="Parcel Orders" class="{% if request.resolver_match.url_name == 'orders_list' or request.resolver_match.url_name == 'order_detail' %}active{% endif %}">
+                            <i data-lucide="shopping-bag"></i>
+                            <span class="nav-label-text">Parcel Orders</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:packing_dashboard' %}" data-ma-tooltip="Packing Management" class="{% if 'packing' in request.resolver_match.url_name %}active{% endif %}">
+                            <i data-lucide="package-check"></i>
+                            <span class="nav-label-text">Packing Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:pickup_verification' %}" data-ma-tooltip="Pickup Management" class="{% if request.resolver_match.url_name == 'pickup_verification' %}active{% endif %}">
+                            <i data-lucide="scan-line"></i>
+                            <span class="nav-label-text">Pickup Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:packaging_inventory' %}" data-ma-tooltip="Packaging Inventory" class="{% if request.resolver_match.url_name == 'packaging_inventory' %}active{% endif %}">
+                            <i data-lucide="archive"></i>
+                            <span class="nav-label-text">Packaging Inventory</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:reports' %}" data-ma-tooltip="Parcel Reports" class="{% if request.resolver_match.url_name == 'reports' %}active{% endif %}">
+                            <i data-lucide="bar-chart-2"></i>
+                            <span class="nav-label-text">Parcel Reports</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'parcel:settings' %}" data-ma-tooltip="Parcel Settings" class="{% if request.resolver_match.url_name == 'settings' %}active{% endif %}">
+                            <i data-lucide="sliders-horizontal"></i>
+                            <span class="nav-label-text">Parcel Settings</span>
                         </a>
                     </li>
                 </ul>
@@ -388,6 +445,27 @@
                     <span class="nav-label-text">Reservations</span>
                 </a>
             </li>
+            <li class="menu-header">Parcel Management</li>
+            <li>
+                <a href="{% url 'parcel:admin_dashboard' %}" data-ma-tooltip="Parcel Dashboard" class="{% if request.resolver_match.url_name == 'admin_dashboard' %}active{% endif %}">
+                    <i data-lucide="package"></i><span class="nav-label-text">Parcel Dashboard</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:orders_list' %}" data-ma-tooltip="Parcel Orders" class="{% if request.resolver_match.url_name == 'orders_list' %}active{% endif %}">
+                    <i data-lucide="shopping-bag"></i><span class="nav-label-text">Parcel Orders</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:packing_dashboard' %}" data-ma-tooltip="Packing Management" class="{% if 'packing' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="package-check"></i><span class="nav-label-text">Packing Management</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:pickup_verification' %}" data-ma-tooltip="Pickup Management" class="{% if request.resolver_match.url_name == 'pickup_verification' %}active{% endif %}">
+                    <i data-lucide="scan-line"></i><span class="nav-label-text">Pickup Management</span>
+                </a>
+            </li>
             <li class="menu-header">Catalog &amp; Stock</li>
             <li>
                 <a href="{% url 'menu:list' %}" data-ma-tooltip="Food Menu" class="{% if request.resolver_match.app_name == 'menu' and request.resolver_match.url_name != 'inventory' and request.resolver_match.url_name != 'categories' and 'combo' not in request.resolver_match.url_name %}active{% endif %}">
@@ -550,6 +628,12 @@
                     <span class="nav-label-text">Ingredient Stock</span>
                 </a>
             </li>
+            <li>
+                <a href="{% url 'parcel:packing_dashboard' %}" data-ma-tooltip="Parcel Packing" class="{% if 'packing' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="package-check"></i>
+                    <span class="nav-label-text">Parcel Packing</span>
+                </a>
+            </li>
             <li class="menu-header">Account &amp; Alerts</li>
             <li>
                 <a href="{% url 'dashboard:notifications' %}" data-ma-tooltip="Notifications Feed" class="{% if request.resolver_match.url_name == 'notifications' %}active{% endif %}">
@@ -648,6 +732,28 @@
                 </a>
             </li>
 
+            <li class="menu-header">Parcel Pickup &amp; POS</li>
+            <li>
+                <a href="{% url 'parcel:cashier_pos' %}" data-ma-tooltip="Walk-In Parcel POS" class="{% if request.resolver_match.url_name == 'cashier_pos' %}active{% endif %}">
+                    <i data-lucide="shopping-bag"></i><span class="nav-label-text">Walk-In Parcel POS</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:pickup_verification' %}" data-ma-tooltip="Pickup Verification" class="{% if request.resolver_match.url_name == 'pickup_verification' %}active{% endif %}">
+                    <i data-lucide="scan-line"></i><span class="nav-label-text">Pickup Verification</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:packing_dashboard' %}" data-ma-tooltip="Packing Queue" class="{% if 'packing' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="package-check"></i><span class="nav-label-text">Packing Queue</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:orders_list' %}" data-ma-tooltip="Parcel Orders" class="{% if request.resolver_match.url_name == 'orders_list' %}active{% endif %}">
+                    <i data-lucide="package"></i><span class="nav-label-text">Parcel Orders</span>
+                </a>
+            </li>
+
             <li class="menu-header">Billing &amp; Settlement</li>
             <li>
                 <a href="{% url 'billing:bill_request_list' %}" data-ma-tooltip="Bill Requests" class="sidebar-bill-request-btn justify-content-between {% if 'bill_request' in request.resolver_match.url_name %}active{% endif %} {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}has-pending{% endif %}" onclick="document.querySelectorAll('.pending-bill-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); }); document.querySelectorAll('.sidebar-bill-request-btn').forEach(btn => btn.classList.remove('has-pending'));">
@@ -678,6 +784,27 @@
                 <a href="{% url 'tables:reservation_list' %}" data-ma-tooltip="Reservations" class="{% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
                     <i data-lucide="calendar-check"></i>
                     <span class="nav-label-text">Reservations</span>
+                </a>
+            </li>
+            <li class="menu-header">Parcel Management</li>
+            <li>
+                <a href="{% url 'parcel:admin_dashboard' %}" data-ma-tooltip="Parcel Dashboard" class="{% if request.resolver_match.url_name == 'admin_dashboard' %}active{% endif %}">
+                    <i data-lucide="package"></i><span class="nav-label-text">Parcel Dashboard</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:orders_list' %}" data-ma-tooltip="Parcel Orders" class="{% if request.resolver_match.url_name == 'orders_list' %}active{% endif %}">
+                    <i data-lucide="shopping-bag"></i><span class="nav-label-text">Parcel Orders</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:packing_dashboard' %}" data-ma-tooltip="Packing Management" class="{% if 'packing' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="package-check"></i><span class="nav-label-text">Packing Management</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'parcel:pickup_verification' %}" data-ma-tooltip="Pickup Management" class="{% if request.resolver_match.url_name == 'pickup_verification' %}active{% endif %}">
+                    <i data-lucide="scan-line"></i><span class="nav-label-text">Pickup Management</span>
                 </a>
             </li>
 

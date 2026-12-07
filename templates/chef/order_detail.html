@@ -6,8 +6,9 @@
 {% block content %}
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
     <div>
-        <div class="d-flex align-items-center gap-2 mb-1">
+        <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
             <h3 class="ma-display fw-bold mb-0">Order: <span class="ma-mono">{{ order.order_number }}</span></h3>
+            {% if order.is_parcel %}<span class="badge bg-info fw-bold px-2.5">PARCEL</span>{% endif %}
             <span class="badge bg-{{ order.badge_class }} fs-6">{{ order.get_status_display }}</span>
         </div>
         <p class="text-muted small mb-0">
@@ -267,15 +268,20 @@
                 {% endif %}
 
                 <!-- Action Workflow depending on exclusive assignment -->
-                {% if not order.accepted_by and order.status in 'PENDING,PLACED,RECEIVED' %}
+                {% if not order.accepted_by and order.status in 'PENDING,PLACED,RECEIVED,ORDER_PLACED,CONFIRMED,RECEIVED_BY_KITCHEN' %}
                     {% if profile.can_accept_orders %}
-                        <form method="post" action="{% url 'chef:order_accept' order.id %}">
+                        <form method="post" action="{% url 'chef:order_accept' order.id %}" class="mb-2">
                             {% csrf_token %}
                             <input type="hidden" name="stage" value="ACCEPTED">
                             <button type="submit" class="btn btn-warning w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2 shadow-xs">
                                 <i class="bi bi-check-lg fs-5"></i> Accept Order
                             </button>
                         </form>
+                    {% endif %}
+                    {% if profile.can_reject_orders or user.is_admin_or_manager or user.is_superuser %}
+                        <button type="button" class="btn btn-outline-danger w-100 py-2 rounded-pill fw-semibold" data-bs-toggle="modal" data-bs-target="#orderRejectModal">
+                            <i class="bi bi-x-octagon me-1"></i> Reject Order
+                        </button>
                     {% endif %}
                 {% elif order.accepted_by and order.accepted_by != user and not user.is_admin_or_manager and not user.is_superuser %}
                     <div class="alert alert-secondary bg-body border rounded-3 p-3 small mb-0">
@@ -288,7 +294,7 @@
                     </div>
                 {% else %}
                     <!-- User is either the assigned chef or authorized admin -->
-                    {% if order.status in 'PENDING,PLACED,RECEIVED,ACCEPTED' and profile.can_update_status %}
+                    {% if order.status in 'PENDING,PLACED,RECEIVED,ORDER_PLACED,CONFIRMED,RECEIVED_BY_KITCHEN,ACCEPTED' and profile.can_update_status %}
                         <form method="post" action="{% url 'chef:order_status' order.id %}" class="mb-2">
                             {% csrf_token %}
                             <input type="hidden" name="status" value="PREPARING">
@@ -301,16 +307,16 @@
                             {% csrf_token %}
                             <input type="hidden" name="status" value="READY">
                             <button type="submit" class="btn btn-success w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2 shadow-xs">
-                                <i class="bi bi-check2-circle fs-5"></i> COOK COMPLETE &ndash; MARK AS READY
+                                <i class="bi bi-check2-circle fs-5"></i> {% if order.is_parcel %}MARK READY FOR PACKING{% else %}COOK COMPLETE &ndash; MARK AS READY{% endif %}
                             </button>
                         </form>
-                    {% elif order.status in 'READY,PICKUP_ACCEPTED,COLLECTED,OUT_FOR_SERVING' %}
+                    {% elif order.status in 'READY,READY_FOR_PACKING,PACKING,PACKED,READY_FOR_PICKUP,PICKUP_ACCEPTED,COLLECTED,OUT_FOR_SERVING' %}
                         <div class="alert alert-success bg-success-subtle border-success-subtle text-success-emphasis p-3 rounded-3 small mb-2">
                             <div class="fw-bold d-flex align-items-center gap-1.5 mb-1">
-                                <i class="bi bi-bell-fill"></i> Food Ready &amp; Handed to Service
+                                <i class="bi bi-bell-fill"></i> {% if order.is_parcel %}Food Ready at Packing Pass{% else %}Food Ready &amp; Handed to Service{% endif %}
                             </div>
                             <div class="small">
-                                Current Stage: <strong>{{ order.get_status_display }}</strong>{% if order.assigned_waiter_name %} &bull; Waiter: <strong>{{ order.assigned_waiter_name }}</strong>{% endif %}.
+                                Current Stage: <strong>{{ order.get_status_display }}</strong>{% if not order.is_parcel and order.assigned_waiter_name %} &bull; Waiter: <strong>{{ order.assigned_waiter_name }}</strong>{% endif %}.
                             </div>
                         </div>
                     {% endif %}
@@ -513,6 +519,29 @@
                 <div class="modal-footer border-top py-2.5">
                     <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Close</button>
                     <button type="submit" class="btn btn-warning btn-sm rounded-pill px-4 fw-bold">Confirm Unavailable</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: REJECT ORDER WITH REASON -->
+<div class="modal fade" id="orderRejectModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form method="post" action="{% url 'chef:order_reject' order.id %}">
+                {% csrf_token %}
+                <div class="modal-header border-bottom py-3">
+                    <h6 class="modal-title fw-bold text-danger"><i class="bi bi-x-octagon me-1"></i> Reject Order #{{ order.order_number }}</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <label class="form-label small fw-semibold">Rejection Reason <span class="text-danger">*</span></label>
+                    <textarea name="reason" class="form-control" rows="2" required placeholder="e.g. Key kitchen equipment down / item sold out"></textarea>
+                </div>
+                <div class="modal-footer border-top py-2.5">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-danger btn-sm rounded-pill px-4 fw-bold">Confirm Reject</button>
                 </div>
             </form>
         </div>

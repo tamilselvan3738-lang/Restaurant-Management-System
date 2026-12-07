@@ -1,0 +1,83 @@
+{% extends 'base.html' %}
+{% block title %}Pack #{{ order.order_number }} | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Packing Checklist • #{{ order.order_number }}{% endblock %}
+{% block page_subtitle %}{{ order.customer_name }} ({{ order.customer_phone }}) &bull; Status: {{ order.get_status_display }}{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'parcel:packing_label' order.id %}" target="_blank" class="btn btn-sm btn-outline-warning rounded-pill">Print Bag Label</a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card border-0 rounded-4 shadow-sm p-3 mb-3">
+            <h6 class="ma-display fw-bold mb-2.5">Items to Verify &amp; Pack</h6>
+            {% for it in order.items.all %}
+            <div class="p-2 rounded-3 bg-body-tertiary border mb-2 small">
+                <div class="d-flex justify-content-between"><strong>{{ it.quantity }}x {{ it.menu_item.name }}</strong><span class="badge bg-success">{{ it.get_status_display }}</span></div>
+                {% if it.size_name %}<div class="text-muted">Size: {{ it.size_name }}</div>{% endif %}
+                {% if it.addons_json %}<div class="text-info">Add-ons: {% for a in it.addons_json %}{{ a.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+                {% if it.special_notes %}<div class="text-warning fst-italic">Note: {{ it.special_notes }}</div>{% endif %}
+            </div>
+            {% endfor %}
+            {% if order.special_instructions %}
+            <div class="alert alert-warning py-2 px-3 small mb-0"><strong>Order Note:</strong> {{ order.special_instructions }}</div>
+            {% endif %}
+        </div>
+
+        {% if order.status == 'READY_FOR_PACKING' %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="start_packing">
+            <button type="submit" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">Begin Packing Session</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-7">
+        <form method="post" class="card border-0 rounded-4 shadow-sm p-4">
+            {% csrf_token %}
+            <h6 class="ma-display fw-bold mb-3">Packing Verification Checklist</h6>
+            <div class="row g-2 small mb-3">
+                <div class="col-sm-6"><label><input type="checkbox" name="items_verified" class="form-check-input me-1" {% if packing_sess.items_verified %}checked{% endif %}> Verify food names *</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="quantities_verified" class="form-check-input me-1" {% if packing_sess.quantities_verified %}checked{% endif %}> Verify quantities *</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="customizations_verified" class="form-check-input me-1" {% if packing_sess.customizations_verified %}checked{% endif %}> Customizations &amp; sizes</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="sauces_verified" class="form-check-input me-1" {% if packing_sess.sauces_verified %}checked{% endif %}> Sauces &amp; accompaniments</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="containers_verified" class="form-check-input me-1" {% if packing_sess.containers_verified %}checked{% endif %}> Containers &amp; spill lids *</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="accessories_added" class="form-check-input me-1" {% if packing_sess.accessories_added %}checked{% endif %}> Cutlery, tissues &amp; bags</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="instructions_verified" class="form-check-input me-1" {% if packing_sess.instructions_verified %}checked{% endif %}> Special instructions checked</label></div>
+                <div class="col-sm-6"><label><input type="checkbox" name="seal_applied" class="form-check-input me-1" {% if packing_sess.seal_applied %}checked{% endif %}> Tamper-proof seal applied *</label></div>
+                <div class="col-12 mt-2"><label class="fw-bold text-success"><input type="checkbox" name="final_inspection_passed" class="form-check-input me-1" {% if packing_sess.final_inspection_passed %}checked{% endif %}> Final packing inspection passed *</label></div>
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-sm-4"><label class="form-label small fw-semibold">Packages Count</label><input type="number" name="package_count" min="1" max="20" value="{{ packing_sess.package_count }}" class="form-control form-control-sm"></div>
+                <div class="col-sm-8"><label class="form-label small fw-semibold">Packing Notes</label><input type="text" name="notes" value="{{ packing_sess.notes }}" class="form-control form-control-sm"></div>
+            </div>
+
+            {% if packaging_items %}
+            <h6 class="small fw-bold text-uppercase text-muted mb-2">Deduct Packaging Supplies (Idempotent Atomic Stock)</h6>
+            <div class="row g-2 mb-3">
+                {% for pi in packaging_items %}
+                <div class="col-sm-6">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text text-truncate" style="max-width:65%;">{{ pi.name }} ({{ pi.available_quantity }})</span>
+                        <input type="number" name="pkg_qty_{{ pi.id }}" min="0" max="{{ pi.available_quantity }}" value="0" class="form-control">
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if can_override %}
+            <div class="mb-3"><input type="text" name="override_reason" class="form-control form-control-sm" placeholder="Admin override reason (only if bypassing mandatory checks)"></div>
+            {% endif %}
+
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" name="action" value="mark_packed" class="btn btn-outline-success rounded-pill px-4 fw-semibold">Mark PACKED</button>
+                <button type="submit" name="action" value="mark_ready_for_pickup" class="btn btn-success rounded-pill px-4 fw-bold flex-grow-1">Seal &amp; Mark READY FOR PICKUP</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

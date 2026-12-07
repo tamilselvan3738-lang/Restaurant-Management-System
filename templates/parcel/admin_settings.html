@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block title %}Parcel Settings &amp; Menu Rules | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Settings &amp; Menu Rules{% endblock %}
+{% block page_subtitle %}Configure independent takeaway hours, capacity, packaging fees, cancellation rules, and item parcel visibility.{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-12 col-lg-7">
+        <div class="card border-0 rounded-4 shadow-sm p-4">
+            <h6 class="ma-display fw-bold mb-3">General Parcel Configuration</h6>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save_settings">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="is_parcel_enabled" id="swParcel" {% if parcel_settings.is_parcel_enabled %}checked{% endif %}>
+                            <label class="form-check-label small fw-semibold" for="swParcel">Enable Parcel Ordering</label>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="is_parcel_qr_enabled" id="swQr" {% if parcel_settings.is_parcel_qr_enabled %}checked{% endif %}>
+                            <label class="form-check-label small fw-semibold" for="swQr">Enable Public Parcel QR</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" name="enforce_operating_hours" id="swHours" {% if parcel_settings.enforce_operating_hours %}checked{% endif %}>
+                            <label class="form-check-label small" for="swHours">Enforce Parcel Operating Hours</label>
+                        </div>
+                    </div>
+                    <div class="col-6"><label class="form-label small">Opening Time</label><input type="time" name="opening_time" value="{{ parcel_settings.opening_time|time:'H:i' }}" class="form-control form-control-sm"></div>
+                    <div class="col-6"><label class="form-label small">Closing Time</label><input type="time" name="closing_time" value="{{ parcel_settings.closing_time|time:'H:i' }}" class="form-control form-control-sm"></div>
+                    <div class="col-6"><label class="form-label small">Min Order Amount</label><input type="number" step="0.01" name="min_order_amount" value="{{ parcel_settings.min_order_amount }}" class="form-control form-control-sm"></div>
+                    <div class="col-6"><label class="form-label small">Max Order Amount</label><input type="number" step="0.01" name="max_order_amount" value="{{ parcel_settings.max_order_amount }}" class="form-control form-control-sm"></div>
+                    <div class="col-4"><label class="form-label small">Prep Buffer (mins)</label><input type="number" name="prep_buffer_minutes" value="{{ parcel_settings.prep_buffer_minutes }}" class="form-control form-control-sm"></div>
+                    <div class="col-4"><label class="form-label small">Max Concurrent</label><input type="number" name="max_concurrent_parcel_orders" value="{{ parcel_settings.max_concurrent_parcel_orders }}" class="form-control form-control-sm"></div>
+                    <div class="col-4"><label class="form-label small">Code Expiry (mins)</label><input type="number" name="pickup_code_expiry_minutes" value="{{ parcel_settings.pickup_code_expiry_minutes }}" class="form-control form-control-sm"></div>
+                    <div class="col-6">
+                        <label class="form-label small">Packaging Fee Mode</label>
+                        <select name="packaging_charge_mode" class="form-select form-select-sm">
+                            <option value="FREE" {% if parcel_settings.packaging_charge_mode == 'FREE' %}selected{% endif %}>Free Packaging</option>
+                            <option value="PER_ORDER" {% if parcel_settings.packaging_charge_mode == 'PER_ORDER' %}selected{% endif %}>Flat Per Order</option>
+                            <option value="PER_ITEM" {% if parcel_settings.packaging_charge_mode == 'PER_ITEM' %}selected{% endif %}>Per Food Item</option>
+                        </select>
+                    </div>
+                    <div class="col-6"><label class="form-label small">Packaging Fee Amount</label><input type="number" step="0.01" name="packaging_fee" value="{{ parcel_settings.packaging_fee }}" class="form-control form-control-sm"></div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Accepted Payment Methods</label>
+                        <div class="d-flex flex-wrap gap-3">
+                            {% for pm in all_payment_methods %}
+                            <label class="small"><input type="checkbox" name="accepted_payment_methods" value="{{ pm }}" {% if pm in parcel_settings.accepted_payment_methods %}checked{% endif %} class="form-check-input me-1">{{ pm }}</label>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Customer Cancellation Allowed Stages</label>
+                        <div class="d-flex flex-wrap gap-3 small">
+                            <label><input type="checkbox" name="allow_cancel_before_accept" {% if parcel_settings.allow_cancel_before_accept %}checked{% endif %} class="form-check-input me-1">Before Acceptance</label>
+                            <label><input type="checkbox" name="allow_cancel_during_prep" {% if parcel_settings.allow_cancel_during_prep %}checked{% endif %} class="form-check-input me-1">During Prep</label>
+                            <label><input type="checkbox" name="allow_cancel_before_packing" {% if parcel_settings.allow_cancel_before_packing %}checked{% endif %} class="form-check-input me-1">Before Packing</label>
+                            <label><input type="checkbox" name="allow_cancel_after_packing" {% if parcel_settings.allow_cancel_after_packing %}checked{% endif %} class="form-check-input me-1">After Packing</label>
+                            <label><input type="checkbox" name="allow_cancel_ready_pickup" {% if parcel_settings.allow_cancel_ready_pickup %}checked{% endif %} class="form-check-input me-1">Ready Pickup</label>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" name="enable_scheduled_pickup" id="swSlots" {% if parcel_settings.enable_scheduled_pickup %}checked{% endif %}>
+                            <label class="form-check-label small fw-semibold" for="swSlots">Enable Scheduled Pickup Time Slots</label>
+                        </div>
+                    </div>
+                    <div class="col-12"><label class="form-label small">Pickup Instructions</label><textarea name="pickup_instructions" rows="2" class="form-control form-control-sm">{{ parcel_settings.pickup_instructions }}</textarea></div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Save Parcel Settings</button></div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-5">
+        <div class="card border-0 rounded-4 shadow-sm p-4 mb-4">
+            <h6 class="ma-display fw-bold mb-3">Parcel-Only Menu Item Toggles</h6>
+            <div style="max-height: 280px; overflow-y: auto;" class="d-flex flex-column gap-2">
+                {% for mi in menu_items %}
+                <form method="post" class="d-flex justify-content-between align-items-center p-2 rounded-3 bg-body-tertiary border">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="toggle_parcel_item">
+                    <input type="hidden" name="menu_item_id" value="{{ mi.id }}">
+                    <div class="small">
+                        <strong>{{ mi.name }}</strong>
+                        <div class="text-muted" style="font-size:0.7rem;">{{ mi.category.name }} &bull; Dine-In: {{ mi.is_available|yesno:"On,Off" }}</div>
+                    </div>
+                    <button type="submit" class="btn btn-sm rounded-pill {% if mi.is_available_for_parcel %}btn-success{% else %}btn-outline-danger{% endif %}">
+                        {% if mi.is_available_for_parcel %}Parcel ON{% else %}Parcel OFF{% endif %}
+                    </button>
+                </form>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="card border-0 rounded-4 shadow-sm p-4 mb-4">
+            <h6 class="ma-display fw-bold mb-3">Add Dish Size / Add-on Option</h6>
+            <form method="post" class="row g-2">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_customization">
+                <div class="col-12">
+                    <select name="menu_item_id" class="form-select form-select-sm" required>
+                        {% for mi in menu_items %}<option value="{{ mi.id }}">{{ mi.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-4">
+                    <select name="option_type" class="form-select form-select-sm"><option value="SIZE">Size</option><option value="ADDON">Add-On</option></select>
+                </div>
+                <div class="col-5"><input type="text" name="name" class="form-control form-control-sm" placeholder="e.g. Large / Extra Cheese" required></div>
+                <div class="col-3"><input type="number" step="0.01" name="price_delta" class="form-control form-control-sm" value="0.00" required></div>
+                <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-primary rounded-pill w-100">Add Option</button></div>
+            </form>
+        </div>
+
+        <div class="card border-0 rounded-4 shadow-sm p-4">
+            <h6 class="ma-display fw-bold mb-3">Create Scheduled Pickup Slot</h6>
+            <form method="post" class="row g-2">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_slot">
+                <div class="col-6"><input type="date" name="slot_date" class="form-control form-control-sm" required></div>
+                <div class="col-6"><input type="number" name="max_orders" class="form-control form-control-sm" value="{{ parcel_settings.max_orders_per_slot }}" placeholder="Max orders"></div>
+                <div class="col-6"><input type="time" name="start_time" class="form-control form-control-sm" required></div>
+                <div class="col-6"><input type="time" name="end_time" class="form-control form-control-sm" required></div>
+                <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-warning rounded-pill w-100">Create Pickup Slot</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -19,8 +19,10 @@ urlpatterns = [
     path('orders/cancelled/', views_chef.chef_order_list, {'status_filter': 'cancelled'}, name='orders_cancelled'),
 
     # Order details & actions
+    path('orders/ready-for-packing/', views_chef.chef_order_list, {'status_filter': 'ready_for_packing'}, name='orders_ready_for_packing'),
     path('orders/<int:order_id>/', views_chef.chef_order_detail, name='order_detail'),
     path('orders/<int:order_id>/accept/', views_chef.chef_accept_order, name='order_accept'),
+    path('orders/<int:order_id>/reject/', views_chef.chef_reject_order, name='order_reject'),
     path('orders/<int:order_id>/status/', views_chef.chef_update_order_status, name='order_status'),
     path('orders/<int:order_id>/delay/', views_chef.chef_report_delay, name='order_delay'),
     path('orders/<int:order_id>/request-cancel/', views_chef.chef_request_order_cancel, name='order_request_cancel'),

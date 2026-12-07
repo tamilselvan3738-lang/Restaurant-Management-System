@@ -157,6 +157,12 @@
                 <div class="d-flex align-items-center gap-2"><i data-lucide="check-circle-2" style="color: var(--ma-success-text);"></i><span>7. Ready Orders</span></div>
                 <span class="badge bg-success rounded-pill ma-tabular" id="navReadyBadge">0</span>
             </a>
+            <a href="{% url 'chef:orders' %}?order_type=parcel" data-ma-tooltip="Parcel Queue" class="chef-nav-link justify-content-between {% if request.GET.order_type == 'parcel' %}active{% endif %}">
+                <div class="d-flex align-items-center gap-2"><i data-lucide="shopping-bag" style="color: var(--ma-info-text);"></i><span>Parcel Orders</span></div>
+            </a>
+            <a href="{% url 'parcel:packing_dashboard' %}" data-ma-tooltip="Packing Dashboard" class="chef-nav-link justify-content-between">
+                <div class="d-flex align-items-center gap-2"><i data-lucide="package-check" style="color: var(--ma-sage);"></i><span>Packing Counter</span></div>
+            </a>
             <a href="{% url 'chef:orders_completed' %}" data-ma-tooltip="Completed Orders" class="chef-nav-link {% if request.resolver_match.url_name == 'orders_completed' or request.GET.status == 'completed' %}active{% endif %}">
                 <i data-lucide="award" style="color: var(--ma-info-text);"></i>
                 <span>6. Completed Orders</span>

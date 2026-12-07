@@ -1,0 +1,136 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parcel Checkout • {{ restaurant.name }}</title>
+    {% include 'includes/atelier_head.html' %}
+</head>
+<body class="py-3 px-2" style="padding-bottom: 60px;">
+    <div class="container" style="max-width: 720px;">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h4 class="ma-display fw-bold mb-0">{{ restaurant.name }}</h4>
+                <div class="small text-secondary">Parcel Pickup Checkout &bull; No Table Required</div>
+            </div>
+            <a href="{% url 'parcel:qr_entry' qr_config.token %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                <i class="bi bi-arrow-left me-1"></i>Back to Menu
+            </a>
+        </div>
+
+        {% if messages %}
+            {% for msg in messages %}
+            <div class="alert alert-{{ msg.tags }} py-2 small rounded-3">{{ msg }}</div>
+            {% endfor %}
+        {% endif %}
+
+        <form method="post" action="{% url 'parcel:checkout' qr_config.token %}" id="parcelCheckoutForm" onsubmit="return lockCheckoutSubmit();">
+            {% csrf_token %}
+            <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+
+            <!-- Order Review Summary -->
+            <div class="card border-0 shadow-sm rounded-4 p-3 mb-3">
+                <h6 class="ma-display fw-bold mb-3">1. Review Selected Food Items</h6>
+                <div class="d-flex flex-column gap-2 mb-3">
+                    {% for it in cart_totals.items %}
+                    <div class="d-flex justify-content-between align-items-start py-1.5 border-bottom small">
+                        <div>
+                            <strong>{{ it.quantity }}x</strong> {{ it.name }}
+                            {% if it.size_name %}<span class="badge bg-secondary-subtle border ms-1">{{ it.size_name }}</span>{% endif %}
+                            {% for ad in it.addons %}<span class="badge bg-info-subtle text-info border ms-1">+{{ ad.name }}</span>{% endfor %}
+                            {% if it.special_instructions %}<div class="text-muted fst-italic" style="font-size:0.74rem;">{{ it.special_instructions }}</div>{% endif %}
+                        </div>
+                        <span class="ma-mono">{{ currency }}{{ it.line_total|floatformat:2 }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+
+                <div class="p-2.5 rounded-3 bg-body-tertiary border small">
+                    <div class="d-flex justify-content-between text-muted py-0.5"><span>Food Subtotal</span><span class="ma-mono">{{ currency }}{{ cart_totals.subtotal|floatformat:2 }}</span></div>
+                    <div class="d-flex justify-content-between text-muted py-0.5"><span>Packaging Charge</span><span class="ma-mono">{{ currency }}{{ cart_totals.packaging_charge|floatformat:2 }}</span></div>
+                    <div class="d-flex justify-content-between text-muted py-0.5"><span>Applicable Taxes</span><span class="ma-mono">{{ currency }}{{ cart_totals.tax_amount|floatformat:2 }}</span></div>
+                    <div class="d-flex justify-content-between fw-bold fs-6 border-top pt-2 mt-1.5">
+                        <span>Grand Total</span>
+                        <span class="ma-mono text-warning">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Customer Details -->
+            <div class="card border-0 shadow-sm rounded-4 p-3 mb-3">
+                <h6 class="ma-display fw-bold mb-3">2. Your Pickup Contact Details</h6>
+                <div class="row g-3">
+                    <div class="col-12 col-sm-6">
+                        <label class="form-label small fw-semibold">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" name="customer_name" class="form-control" required placeholder="e.g. Priya Sharma">
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <label class="form-label small fw-semibold">Mobile Number <span class="text-danger">*</span></label>
+                        <input type="tel" name="customer_phone" class="form-control" required minlength="7" maxlength="18" placeholder="e.g. +91 9876543210">
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <label class="form-label small fw-semibold">Email (Optional)</label>
+                        <input type="email" name="customer_email" class="form-control" placeholder="you@example.com">
+                    </div>
+                    <div class="col-12 col-sm-6">
+                        <label class="form-label small fw-semibold">Special Instructions (Optional)</label>
+                        <input type="text" name="special_instructions" class="form-control" placeholder="Cutlery preferences or pickup note">
+                    </div>
+                    {% if pickup_slots %}
+                    <div class="col-12">
+                        <label class="form-label small fw-semibold">Preferred Pickup Time Slot</label>
+                        <select name="pickup_slot_id" class="form-select">
+                            <option value="">ASAP (Standard Preparation Queue)</option>
+                            {% for s in pickup_slots %}
+                            <option value="{{ s.id }}" {% if s.remaining_capacity == 0 %}disabled{% endif %}>
+                                {{ s.slot_date }} &bull; {{ s.start_time|time:"h:i A" }} - {{ s.end_time|time:"h:i A" }} ({{ s.remaining_capacity }} slots left)
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Payment Method -->
+            <div class="card border-0 shadow-sm rounded-4 p-3 mb-4">
+                <h6 class="ma-display fw-bold mb-2.5">3. Select Payment Method</h6>
+                <div class="d-flex flex-column gap-2">
+                    {% for m in accepted_methods %}
+                    <label class="p-2.5 rounded-3 bg-body-tertiary border d-flex align-items-center gap-2 small">
+                        <input type="radio" name="payment_method" value="{{ m }}" {% if forloop.first %}checked{% endif %} class="form-check-input mt-0">
+                        <span class="fw-semibold">{{ m }}</span>
+                        <span class="text-muted ms-auto">{% if m == 'CASH' %}Pay at Counter on Pickup{% else %}Verified Server Settlement{% endif %}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+                {% if parcel_settings.pickup_instructions %}
+                <div class="alert alert-info py-2 px-3 small rounded-3 mt-3 mb-0">
+                    <i class="bi bi-info-circle me-1"></i>{{ parcel_settings.pickup_instructions }}
+                </div>
+                {% endif %}
+            </div>
+
+            <button type="submit" id="placeParcelOrderBtn" class="btn btn-primary w-100 py-3 rounded-pill fw-bold fs-6 shadow-sm">
+                <i class="bi bi-bag-check-fill me-1"></i> Place Parcel Order ({{ currency }}{{ cart_totals.grand_total|floatformat:2 }})
+            </button>
+        </form>
+    </div>
+
+    {% include 'includes/atelier_scripts.html' %}
+    <script>
+        let checkoutLocked = false;
+        function lockCheckoutSubmit() {
+            if (checkoutLocked) return false;
+            checkoutLocked = true;
+            const btn = document.getElementById('placeParcelOrderBtn');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Sending Order to Kitchen...';
+            }
+            return true;
+        }
+    </script>
+</body>
+</html>

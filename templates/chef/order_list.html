@@ -84,9 +84,16 @@
                 <a href="{% url 'chef:orders_partially_ready' %}" class="btn btn-sm {% if status_filter == 'partially_ready' %}btn-warning fw-bold{% else %}btn-outline-warning{% endif %}">
                     <i class="bi bi-hourglass-split me-1"></i> Partial Ready ({{ counts.partially_ready }})
                 </a>
+                <a href="{% url 'chef:orders_ready_for_packing' %}" class="btn btn-sm {% if status_filter == 'ready_for_packing' %}btn-info fw-bold{% else %}btn-outline-info{% endif %}">
+                    <i class="bi bi-box-seam me-1"></i> Ready for Packing ({{ counts.ready_for_packing }})
+                </a>
                 <a href="{% url 'chef:orders_ready' %}" class="btn btn-sm {% if status_filter == 'ready' %}btn-success fw-bold{% else %}btn-outline-success{% endif %}">
                     <i class="bi bi-bell me-1"></i> Ready ({{ counts.ready }})
                 </a>
+                <span class="vr mx-1"></span>
+                <a href="{% url 'chef:orders' %}?status={{ status_filter }}&order_type=all" class="btn btn-sm {% if order_type_filter == 'all' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">All Types</a>
+                <a href="{% url 'chef:orders' %}?status={{ status_filter }}&order_type=dinein" class="btn btn-sm {% if order_type_filter == 'dinein' %}btn-primary{% else %}btn-outline-primary{% endif %}">Dine-In</a>
+                <a href="{% url 'chef:orders' %}?status={{ status_filter }}&order_type=parcel" class="btn btn-sm {% if order_type_filter == 'parcel' %}btn-info fw-bold{% else %}btn-outline-info{% endif %}">Parcel ({{ counts.parcel_active }})</a>
                 <a href="{% url 'chef:orders_completed' %}" class="btn btn-sm {% if status_filter == 'completed' %}btn-success{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-check-circle me-1"></i> Completed
                 </a>

@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block title %}Parcel Orders Queue | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Orders Monitor{% endblock %}
+{% block page_subtitle %}Live tracking of QR and Cashier Walk-In Parcel Pickup orders.{% endblock %}
+
+{% block page_actions %}
+<a href="{% url 'parcel:cashier_pos' %}" class="btn btn-sm btn-primary rounded-pill px-3">+ New Walk-In Parcel</a>
+{% endblock %}
+
+{% block content %}
+<div class="card border-0 rounded-4 shadow-sm p-3 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap gap-1.5">
+            <a href="?stage=active" class="btn btn-sm {% if stage == 'active' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Active</a>
+            <a href="?stage=kitchen" class="btn btn-sm {% if stage == 'kitchen' %}btn-warning fw-bold{% else %}btn-outline-secondary{% endif %}">Kitchen</a>
+            <a href="?stage=ready_for_packing" class="btn btn-sm {% if stage == 'ready_for_packing' %}btn-info fw-bold{% else %}btn-outline-secondary{% endif %}">Ready for Packing</a>
+            <a href="?stage=packing" class="btn btn-sm {% if stage == 'packing' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Packing</a>
+            <a href="?stage=ready_for_pickup" class="btn btn-sm {% if stage == 'ready_for_pickup' %}btn-success fw-bold{% else %}btn-outline-secondary{% endif %}">Ready Pickup</a>
+            <a href="?stage=completed" class="btn btn-sm {% if stage == 'completed' %}btn-success{% else %}btn-outline-secondary{% endif %}">Completed</a>
+            <a href="?stage=cancelled" class="btn btn-sm {% if stage == 'cancelled' %}btn-danger{% else %}btn-outline-secondary{% endif %}">Cancelled</a>
+            <a href="?stage=all" class="btn btn-sm {% if stage == 'all' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">All</a>
+        </div>
+        <form method="get" class="d-flex gap-2">
+            <input type="hidden" name="stage" value="{{ stage }}">
+            <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Order # / Name / Mobile">
+            <button type="submit" class="btn btn-sm btn-primary">Search</button>
+        </form>
+    </div>
+</div>
+
+<div class="row g-3">
+    {% for o in orders %}
+    <div class="col-12 col-md-6 col-xl-4">
+        <div class="card border-0 rounded-4 shadow-sm p-3 h-100">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <a href="{% url 'parcel:order_detail' o.id %}" class="fw-bold ma-mono fs-6">{{ o.order_number }}</a>
+                    <span class="badge bg-info-subtle text-info border ms-1" style="font-size:0.65rem;">PARCEL</span>
+                    <div class="small text-muted">{{ o.customer_name }} &bull; {{ o.customer_phone }}</div>
+                </div>
+                <span class="badge bg-{{ o.badge_class }} rounded-pill">{{ o.get_status_display }}</span>
+            </div>
+            <div class="small bg-body-tertiary p-2 rounded-3 border mb-3 flex-grow-1">
+                {% for it in o.items.all %}
+                <div class="d-flex justify-content-between"><span>{{ it.quantity }}x {{ it.menu_item.name }}</span><span class="ma-mono text-muted">{{ it.get_status_display }}</span></div>
+                {% endfor %}
+            </div>
+            <div class="d-flex justify-content-between align-items-center">
+                <strong class="ma-mono text-warning">{{ RESTAURANT_CURRENCY }}{{ o.total_amount|floatformat:2 }}</strong>
+                <div class="d-flex gap-1.5">
+                    {% if o.status in 'READY_FOR_PACKING,PACKING' %}
+                    <a href="{% url 'parcel:packing_detail' o.id %}" class="btn btn-sm btn-info rounded-pill">Pack</a>
+                    {% elif o.status in 'READY_FOR_PICKUP,PICKUP_VERIFICATION' %}
+                    <a href="{% url 'parcel:pickup_verification' %}?q={{ o.order_number }}" class="btn btn-sm btn-success rounded-pill">Verify Pickup</a>
+                    {% endif %}
+                    <a href="{% url 'parcel:order_detail' o.id %}" class="btn btn-sm btn-outline-secondary rounded-pill">Details</a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% empty %}
+    <div class="col-12"><div class="card border-0 rounded-4 p-5 text-center text-muted">No parcel orders match this filter.</div></div>
+    {% endfor %}
+</div>
+{% endblock %}

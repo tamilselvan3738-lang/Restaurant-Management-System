@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Parcel Bag Label #{{ order.order_number }}</title>
+    <style>
+        body { font-family: monospace; max-width: 340px; margin: 16px auto; border: 2px dashed #222; padding: 14px; }
+        h2, p { margin: 4px 0; }
+        hr { border: none; border-top: 1px dashed #333; margin: 10px 0; }
+        @media print { .no-print { display: none; } }
+    </style>
+</head>
+<body>
+    <button class="no-print" onclick="window.print()">Print Label</button>
+    <h2>PARCEL PICKUP</h2>
+    <p><strong>{{ order.restaurant.name }}</strong></p>
+    <p>Order: <strong>#{{ order.order_number }}</strong></p>
+    <p>Customer: <strong>{{ order.customer_name }}</strong> ({{ order.customer_phone }})</p>
+    <p>Packages: <strong>{{ order.packing_session.package_count|default:1 }} bag(s)</strong></p>
+    <hr>
+    {% for it in order.items.all %}
+    <p>[ ] {{ it.quantity }}x {{ it.menu_item.name }} {% if it.size_name %}({{ it.size_name }}){% endif %}</p>
+    {% endfor %}
+    {% if order.special_instructions %}
+    <hr>
+    <p><strong>NOTE:</strong> {{ order.special_instructions }}</p>
+    {% endif %}
+</body>
+</html>

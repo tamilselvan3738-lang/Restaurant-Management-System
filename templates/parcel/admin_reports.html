@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% block title %}Parcel Reports &amp; Analytics | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Performance &amp; Revenue Reports{% endblock %}
+{% block page_subtitle %}Tenant-scoped analytics across kitchen prep, packing speed, pickup wait time, packaging cost, and payment methods.{% endblock %}
+
+{% block content %}
+<form method="get" class="card border-0 rounded-4 shadow-sm p-3 mb-4">
+    <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-2">
+            <label class="form-label small">Period</label>
+            <select name="period" class="form-select form-select-sm">
+                <option value="today" {% if period == 'today' %}selected{% endif %}>Today</option>
+                <option value="yesterday" {% if period == 'yesterday' %}selected{% endif %}>Yesterday</option>
+                <option value="week" {% if period == 'week' %}selected{% endif %}>Last 7 Days</option>
+                <option value="month" {% if period == 'month' %}selected{% endif %}>Last 30 Days</option>
+                <option value="custom" {% if period == 'custom' %}selected{% endif %}>Custom Range</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-2"><label class="form-label small">From</label><input type="date" name="start_date" value="{{ start_date }}" class="form-control form-control-sm"></div>
+        <div class="col-6 col-md-2"><label class="form-label small">To</label><input type="date" name="end_date" value="{{ end_date }}" class="form-control form-control-sm"></div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small">Payment</label>
+            <select name="payment_method" class="form-select form-select-sm">
+                <option value="">All Methods</option>
+                <option value="CASH" {% if method_filter == 'CASH' %}selected{% endif %}>Cash</option>
+                <option value="UPI" {% if method_filter == 'UPI' %}selected{% endif %}>UPI</option>
+                <option value="ONLINE" {% if method_filter == 'ONLINE' %}selected{% endif %}>Online</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-2">
+            <label class="form-label small">Employee</label>
+            <select name="employee" class="form-select form-select-sm">
+                <option value="">All Staff</option>
+                {% for e in employees %}<option value="{{ e.id }}" {% if employee_filter == e.id|stringformat:'s' %}selected{% endif %}>{{ e.get_full_name|default:e.username }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-md-2 d-grid"><button type="submit" class="btn btn-primary btn-sm">Apply Filters</button></div>
+    </div>
+</form>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Total Parcels</div><div class="fs-3 fw-bold ma-mono">{{ report.total_orders }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-success">Completed</div><div class="fs-3 fw-bold ma-mono text-success">{{ report.completed_orders }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-danger">Cancelled / Rejected</div><div class="fs-3 fw-bold ma-mono text-danger">{{ report.cancelled_orders }} / {{ report.rejected_orders }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-warning">Pending Active</div><div class="fs-3 fw-bold ma-mono text-warning">{{ report.pending_orders }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Collected Sales</div><div class="fs-4 fw-bold ma-mono text-success">{{ RESTAURANT_CURRENCY }}{{ report.total_sales|floatformat:2 }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Cash / UPI / Online</div><div class="small fw-bold ma-mono mt-1">{{ RESTAURANT_CURRENCY }}{{ report.cash_sales|floatformat:0 }} / {{ RESTAURANT_CURRENCY }}{{ report.upi_sales|floatformat:0 }} / {{ RESTAURANT_CURRENCY }}{{ report.online_sales|floatformat:0 }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Pkg Revenue / Cost</div><div class="small fw-bold ma-mono mt-1 text-info">{{ RESTAURANT_CURRENCY }}{{ report.packaging_revenue|floatformat:2 }} / {{ RESTAURANT_CURRENCY }}{{ report.packaging_cost|floatformat:2 }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Avg Prep / Pack / Wait</div><div class="small fw-bold ma-mono mt-1">{{ report.avg_prep_minutes }}m / {{ report.avg_pack_minutes }}m / {{ report.avg_pickup_wait_minutes }}m</div></div></div>
+</div>
+
+<div class="card border-0 rounded-4 shadow-sm">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead><tr><th class="ps-3">Order #</th><th>Customer</th><th>Chef</th><th>Packer</th><th>Status</th><th class="text-end pe-3">Total</th></tr></thead>
+            <tbody>
+                {% for o in orders %}
+                <tr>
+                    <td class="ps-3"><a href="{% url 'parcel:order_detail' o.id %}" class="fw-bold ma-mono">{{ o.order_number }}</a></td>
+                    <td>{{ o.customer_name }}</td>
+                    <td>{{ o.accepted_by_name|default:"-" }}</td>
+                    <td>{% if o.packing_session and o.packing_session.packed_by %}{{ o.packing_session.packed_by.get_full_name|default:o.packing_session.packed_by.username }}{% else %}-{% endif %}</td>
+                    <td><span class="badge bg-{{ o.badge_class }} rounded-pill">{{ o.get_status_display }}</span></td>
+                    <td class="text-end pe-3 ma-mono">{{ RESTAURANT_CURRENCY }}{{ o.total_amount|floatformat:2 }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center py-4 text-muted">No parcel records for selected filters.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

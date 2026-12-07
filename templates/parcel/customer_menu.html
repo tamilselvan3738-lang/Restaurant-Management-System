@@ -1,0 +1,383 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ restaurant.name }} • Parcel &amp; Pickup Menu</title>
+    {% include 'includes/atelier_head.html' %}
+    <style>
+        body { background-color: var(--ma-bg-primary); color: var(--ma-text-primary); padding-bottom: 96px; }
+        .parcel-hero {
+            background: linear-gradient(160deg, var(--ma-bg-sidebar) 0%, #243b37 100%);
+            border-bottom: 1px solid rgba(183, 123, 96, 0.35);
+            padding: 16px;
+        }
+        .parcel-logo {
+            height: 36px; width: auto; max-width: 120px; object-fit: contain;
+            border-radius: 8px; background: rgba(246, 240, 232, 0.94); padding: 2px 6px;
+        }
+        .cat-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+        .cat-scroll::-webkit-scrollbar { display: none; }
+        .menu-dish-card {
+            background: var(--ma-bg-card);
+            border: 1px solid var(--ma-border);
+            border-radius: 16px;
+            transition: transform 0.15s ease, border-color 0.15s ease;
+        }
+        .menu-dish-card:hover { border-color: var(--ma-copper); }
+        .dish-img {
+            width: 84px; height: 84px; object-fit: cover; border-radius: 12px;
+            border: 1px solid var(--ma-border); flex-shrink: 0;
+        }
+        .sticky-cart-bar {
+            position: fixed; bottom: 0; left: 0; right: 0; z-index: 1030;
+            background: rgba(25, 21, 32, 0.96);
+            backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(183, 123, 96, 0.45);
+            padding: 12px 16px;
+        }
+    </style>
+</head>
+<body>
+    <header class="parcel-hero sticky-top">
+        <div class="container" style="max-width: 960px;">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2.5 min-w-0">
+                    {% if restaurant.logo_url %}
+                        <img src="{{ restaurant.logo_url }}" alt="{{ restaurant.name }}" class="parcel-logo flex-shrink-0">
+                    {% endif %}
+                    <div class="min-w-0">
+                        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                            <h5 class="ma-display fw-bold mb-0 text-truncate">{{ restaurant.name }}</h5>
+                            <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill" style="font-size: 0.68rem;">
+                                PARCEL PICKUP
+                            </span>
+                        </div>
+                        {% if rest_config.phone %}
+                        <div class="small text-secondary text-truncate" style="font-size: 0.74rem;">
+                            <i class="bi bi-telephone me-1"></i>{{ rest_config.phone }}{% if rest_config.address %} &bull; {{ rest_config.address|truncatechars:40 }}{% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3 flex-shrink-0 position-relative" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer">
+                    <i class="bi bi-bag-check-fill me-1"></i>
+                    <span>Cart</span>
+                    <span class="badge bg-warning ms-1 ma-mono" id="headerCartCount">{{ cart_totals.total_quantity }}</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container my-3" style="max-width: 960px;">
+        {% if messages %}
+            {% for msg in messages %}
+            <div class="alert alert-{{ msg.tags }} alert-dismissible fade show py-2 small rounded-3">
+                {{ msg }}
+                <button type="button" class="btn-close py-2" data-bs-dismiss="alert"></button>
+            </div>
+            {% endfor %}
+        {% endif %}
+
+        <!-- Search & Diet Filters -->
+        <form method="get" class="row g-2 mb-3">
+            {% if category_slug %}<input type="hidden" name="category" value="{{ category_slug }}">{% endif %}
+            <div class="col-8 col-sm-6">
+                <input type="search" name="q" value="{{ search_q }}" class="form-control form-control-sm rounded-pill px-3" placeholder="Search parcel dishes...">
+            </div>
+            <div class="col-4 col-sm-3">
+                <select name="diet" class="form-select form-select-sm rounded-pill" onchange="this.form.submit()">
+                    <option value="">All Diets</option>
+                    <option value="VEG" {% if diet_filter == 'VEG' %}selected{% endif %}>Veg Only</option>
+                    <option value="NON_VEG" {% if diet_filter == 'NON_VEG' %}selected{% endif %}>Non-Veg</option>
+                    <option value="EGG" {% if diet_filter == 'EGG' %}selected{% endif %}>Egg</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-3 d-grid">
+                <button type="submit" class="btn btn-sm btn-primary rounded-pill">Search</button>
+            </div>
+        </form>
+
+        <!-- Category Filter Chips -->
+        <div class="cat-scroll mb-3">
+            <a href="{% url 'parcel:qr_entry' qr_config.token %}" class="btn btn-sm rounded-pill text-nowrap {% if not category_slug %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                All Items
+            </a>
+            {% for cat in categories %}
+            <a href="{% url 'parcel:qr_entry' qr_config.token %}?category={{ cat.slug }}{% if diet_filter %}&diet={{ diet_filter }}{% endif %}" class="btn btn-sm rounded-pill text-nowrap {% if category_slug == cat.slug %}btn-primary{% else %}btn-outline-secondary{% endif %}">
+                {{ cat.name }}
+            </a>
+            {% endfor %}
+        </div>
+
+        <!-- Menu Grid -->
+        <div class="row g-3">
+            {% for item in items %}
+            <div class="col-12 col-md-6">
+                <div class="menu-dish-card p-3 h-100 d-flex gap-3 align-items-start">
+                    <img src="{{ item.image_url }}" alt="{{ item.name }}" class="dish-img" onerror="this.onerror=null; this.src='/media/fallback?name={{ item.name|urlencode }}&category={{ item.category.slug|default:'' }}';">
+                    <div class="min-w-0 flex-grow-1 d-flex flex-column h-100">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="min-w-0">
+                                <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                                    {% if item.diet_type == 'VEG' %}
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size:0.62rem;">VEG</span>
+                                    {% elif item.diet_type == 'NON_VEG' %}
+                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size:0.62rem;">NON-VEG</span>
+                                    {% elif item.diet_type == 'EGG' %}
+                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle" style="font-size:0.62rem;">EGG</span>
+                                    {% endif %}
+                                    <h6 class="fw-bold mb-0 text-truncate">{{ item.name }}</h6>
+                                </div>
+                                <div class="small text-muted" style="font-size:0.74rem;">{{ item.category.name }} &bull; ~{{ item.preparation_time }}m prep</div>
+                            </div>
+                            <strong class="ma-mono text-warning text-nowrap">{{ currency }}{{ item.price|floatformat:2 }}</strong>
+                        </div>
+
+                        {% if item.description %}
+                        <p class="small text-secondary mt-1.5 mb-2" style="font-size:0.78rem; line-height:1.35;">{{ item.description|truncatechars:100 }}</p>
+                        {% endif %}
+
+                        <div class="mt-auto pt-2 d-flex justify-content-between align-items-center gap-2">
+                            <div class="small text-muted" style="font-size:0.7rem;">
+                                {% if item.customizations.all %}Customizable{% else %}Standard portion{% endif %}
+                            </div>
+                            <button type="button"
+                                    class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold add-parcel-btn"
+                                    data-item-id="{{ item.id }}"
+                                    data-item-name="{{ item.name|escapejs }}"
+                                    data-item-price="{{ item.price }}"
+                                    data-has-options="{% if item.customizations.all %}1{% else %}0{% endif %}"
+                                    onclick="handleAddClick(this)">
+                                <i class="bi bi-plus-lg me-1"></i>Add
+                            </button>
+                            <script type="application/json" id="opts-{{ item.id }}">[{% for opt in item.customizations.all %}{"id":{{ opt.id }},"type":"{{ opt.option_type }}","name":"{{ opt.name|escapejs }}","delta":"{{ opt.price_delta }}"}{% if not forloop.last %},{% endif %}{% endfor %}]</script>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <div class="col-12">
+                <div class="card border-0 rounded-4 p-5 text-center text-muted">
+                    No food items currently available for parcel ordering in this filter.
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </main>
+
+    <!-- Sticky Bottom Cart Summary Bar -->
+    <div class="sticky-cart-bar {% if cart_totals.total_quantity == 0 %}d-none{% endif %}" id="stickyCartBar">
+        <div class="container d-flex justify-content-between align-items-center gap-2" style="max-width: 960px;">
+            <div>
+                <div class="small text-secondary"><span id="barCartQty">{{ cart_totals.total_quantity }}</span> item(s) in Parcel Cart</div>
+                <strong class="ma-mono fs-5 text-warning" id="barCartTotal">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</strong>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer">
+                    Review Cart
+                </button>
+                <a href="{% url 'parcel:checkout' qr_config.token %}" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold d-inline-flex align-items-center">
+                    Checkout <i class="bi bi-arrow-right ms-1"></i>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Customization & Instructions Modal -->
+    <div class="modal fade" id="customizeModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 border-0 shadow-lg">
+                <div class="modal-header border-bottom">
+                    <h6 class="modal-title fw-bold" id="custModalTitle">Customize Dish</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="custSizesWrap" class="mb-3 d-none">
+                        <label class="form-label small fw-bold">Portion Size</label>
+                        <div id="custSizesList" class="d-flex flex-column gap-1.5"></div>
+                    </div>
+                    <div id="custAddonsWrap" class="mb-3 d-none">
+                        <label class="form-label small fw-bold">Add-Ons</label>
+                        <div id="custAddonsList" class="d-flex flex-column gap-1.5"></div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Special Cooking Instructions (Optional)</label>
+                        <input type="text" id="custNotesInput" class="form-control form-control-sm" placeholder="e.g. Less spicy, pack gravy separately">
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between">
+                        <span class="small fw-semibold">Quantity</span>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary" onclick="adjustModalQty(-1)">-</button>
+                            <span class="btn btn-outline-secondary disabled ma-mono" id="custQtyVal">1</span>
+                            <button type="button" class="btn btn-outline-secondary" onclick="adjustModalQty(1)">+</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" onclick="submitCustomizedAdd()">Add to Parcel Cart</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cart Offcanvas Drawer -->
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="parcelCartDrawer">
+        <div class="offcanvas-header border-bottom">
+            <h5 class="offcanvas-title ma-display fw-bold">Your Parcel Cart</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column">
+            <div id="drawerItemsList" class="flex-grow-1 d-flex flex-column gap-2.5 overflow-auto mb-3">
+                {% for it in cart_totals.items %}
+                <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="fw-semibold small text-truncate">{{ it.name }}</div>
+                        {% if it.size_name %}<div class="text-muted" style="font-size:0.7rem;">Size: {{ it.size_name }}</div>{% endif %}
+                        {% if it.special_instructions %}<div class="text-muted fst-italic" style="font-size:0.7rem;">"{{ it.special_instructions }}"</div>{% endif %}
+                        <div class="ma-mono text-warning small">{{ currency }}{{ it.line_total|floatformat:2 }}</div>
+                    </div>
+                    <div class="btn-group btn-group-sm flex-shrink-0">
+                        <button type="button" class="btn btn-outline-secondary" onclick="cartMutation({action:'update_qty', cart_item_id:{{ it.cart_item_id }}, quantity:{{ it.quantity|add:'-1' }}})">-</button>
+                        <span class="btn btn-outline-secondary disabled ma-mono">{{ it.quantity }}</span>
+                        <button type="button" class="btn btn-outline-secondary" onclick="cartMutation({action:'update_qty', cart_item_id:{{ it.cart_item_id }}, quantity:{{ it.quantity|add:'1' }}})">+</button>
+                    </div>
+                </div>
+                {% empty %}
+                <div class="text-center text-muted py-5 small">Your parcel cart is empty.</div>
+                {% endfor %}
+            </div>
+            <div class="border-top pt-3">
+                <div class="d-flex justify-content-between small text-muted mb-1"><span>Food Subtotal</span><span class="ma-mono" id="drawerSubtotal">{{ currency }}{{ cart_totals.subtotal|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between small text-muted mb-1"><span>Packaging Fee</span><span class="ma-mono" id="drawerPkg">{{ currency }}{{ cart_totals.packaging_charge|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between small text-muted mb-2"><span>Est. Taxes</span><span class="ma-mono" id="drawerTax">{{ currency }}{{ cart_totals.tax_amount|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between fw-bold fs-6 mb-3"><span>Total</span><span class="ma-mono text-warning" id="drawerGrand">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</span></div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-danger btn-sm rounded-pill" onclick="cartMutation({action:'clear'})">Clear</button>
+                    <a href="{% url 'parcel:checkout' qr_config.token %}" class="btn btn-primary rounded-pill flex-grow-1 fw-bold">Proceed to Checkout</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% include 'includes/atelier_scripts.html' %}
+    <script>
+        const cartApiUrl = "{% url 'parcel:cart_api' qr_config.token %}";
+        const currencySym = "{{ currency|escapejs }}";
+        const csrfToken = "{{ csrf_token }}";
+        let activeItemId = null;
+        let modalQty = 1;
+
+        function handleAddClick(btn) {
+            activeItemId = parseInt(btn.dataset.itemId, 10);
+            const hasOptions = btn.dataset.hasOptions === '1';
+            const optsEl = document.getElementById(`opts-${activeItemId}`);
+            const opts = optsEl ? JSON.parse(optsEl.textContent) : [];
+
+            if (!hasOptions) {
+                cartMutation({ action: 'add', menu_item_id: activeItemId, quantity: 1 });
+                return;
+            }
+            modalQty = 1;
+            document.getElementById('custQtyVal').textContent = '1';
+            document.getElementById('custNotesInput').value = '';
+            document.getElementById('custModalTitle').textContent = btn.dataset.itemName;
+
+            const sizes = opts.filter(o => o.type === 'SIZE');
+            const addons = opts.filter(o => o.type === 'ADDON');
+            const szWrap = document.getElementById('custSizesWrap');
+            const szList = document.getElementById('custSizesList');
+            if (sizes.length) {
+                szWrap.classList.remove('d-none');
+                szList.innerHTML = sizes.map((s, idx) => `
+                    <label class="d-flex justify-content-between align-items-center p-2 rounded border bg-body-tertiary small">
+                        <span><input type="radio" name="custSizeRadio" value="${s.id}" ${idx===0?'checked':''} class="form-check-input me-2">${s.name}</span>
+                        <span class="ma-mono">+${currencySym}${parseFloat(s.delta).toFixed(2)}</span>
+                    </label>
+                `).join('');
+            } else { szWrap.classList.add('d-none'); szList.innerHTML = ''; }
+
+            const adWrap = document.getElementById('custAddonsWrap');
+            const adList = document.getElementById('custAddonsList');
+            if (addons.length) {
+                adWrap.classList.remove('d-none');
+                adList.innerHTML = addons.map(a => `
+                    <label class="d-flex justify-content-between align-items-center p-2 rounded border bg-body-tertiary small">
+                        <span><input type="checkbox" name="custAddonCb" value="${a.id}" class="form-check-input me-2">${a.name}</span>
+                        <span class="ma-mono">+${currencySym}${parseFloat(a.delta).toFixed(2)}</span>
+                    </label>
+                `).join('');
+            } else { adWrap.classList.add('d-none'); adList.innerHTML = ''; }
+
+            new bootstrap.Modal(document.getElementById('customizeModal')).show();
+        }
+
+        function adjustModalQty(delta) {
+            modalQty = Math.max(1, Math.min(50, modalQty + delta));
+            document.getElementById('custQtyVal').textContent = String(modalQty);
+        }
+
+        function submitCustomizedAdd() {
+            const sizeRadio = document.querySelector('input[name="custSizeRadio"]:checked');
+            const addonIds = Array.from(document.querySelectorAll('input[name="custAddonCb"]:checked')).map(el => parseInt(el.value, 10));
+            const notes = document.getElementById('custNotesInput').value.trim();
+            cartMutation({
+                action: 'add',
+                menu_item_id: activeItemId,
+                quantity: modalQty,
+                size_option_id: sizeRadio ? parseInt(sizeRadio.value, 10) : null,
+                addon_ids: addonIds,
+                special_instructions: notes,
+            });
+            const m = bootstrap.Modal.getInstance(document.getElementById('customizeModal'));
+            if (m) m.hide();
+        }
+
+        async function cartMutation(payload) {
+            try {
+                const resp = await fetch(cartApiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                    body: JSON.stringify(payload),
+                });
+                const data = await resp.json();
+                if (!resp.ok || !data.success) {
+                    alert(data.error || 'Could not update parcel cart.');
+                    return;
+                }
+                document.getElementById('headerCartCount').textContent = data.total_quantity;
+                document.getElementById('barCartQty').textContent = data.total_quantity;
+                document.getElementById('barCartTotal').textContent = `${currencySym}${parseFloat(data.grand_total).toFixed(2)}`;
+                document.getElementById('drawerSubtotal').textContent = `${currencySym}${parseFloat(data.subtotal).toFixed(2)}`;
+                document.getElementById('drawerPkg').textContent = `${currencySym}${parseFloat(data.packaging_charge).toFixed(2)}`;
+                document.getElementById('drawerTax').textContent = `${currencySym}${parseFloat(data.tax_amount).toFixed(2)}`;
+                document.getElementById('drawerGrand').textContent = `${currencySym}${parseFloat(data.grand_total).toFixed(2)}`;
+                document.getElementById('stickyCartBar').classList.toggle('d-none', data.total_quantity === 0);
+
+                const list = document.getElementById('drawerItemsList');
+                if (!data.items.length) {
+                    list.innerHTML = '<div class="text-center text-muted py-5 small">Your parcel cart is empty.</div>';
+                } else {
+                    list.innerHTML = data.items.map(it => `
+                        <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex justify-content-between align-items-center gap-2">
+                            <div class="min-w-0">
+                                <div class="fw-semibold small text-truncate">${it.name}</div>
+                                ${it.size_name ? `<div class="text-muted" style="font-size:0.7rem;">Size: ${it.size_name}</div>` : ''}
+                                ${it.special_instructions ? `<div class="text-muted fst-italic" style="font-size:0.7rem;">"${it.special_instructions}"</div>` : ''}
+                                <div class="ma-mono text-warning small">${currencySym}${parseFloat(it.line_total).toFixed(2)}</div>
+                            </div>
+                            <div class="btn-group btn-group-sm flex-shrink-0">
+                                <button type="button" class="btn btn-outline-secondary" onclick="cartMutation({action:'update_qty', cart_item_id:${it.cart_item_id}, quantity:${it.quantity - 1}})">-</button>
+                                <span class="btn btn-outline-secondary disabled ma-mono">${it.quantity}</span>
+                                <button type="button" class="btn btn-outline-secondary" onclick="cartMutation({action:'update_qty', cart_item_id:${it.cart_item_id}, quantity:${it.quantity + 1}})">+</button>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            } catch (e) { console.error(e); }
+        }
+    </script>
+</body>
+</html>

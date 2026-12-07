@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block title %}Parcel Dashboard | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Operations Dashboard{% endblock %}
+{% block page_subtitle %}Independent takeaway &amp; pickup workflow for {{ restaurant.name }}{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'parcel:qr_manage' %}" class="btn btn-sm btn-outline-warning"><i data-lucide="qr-code" class="me-1" style="width:14px;height:14px;"></i>Parcel QR</a>
+    <a href="{% url 'parcel:cashier_pos' %}" class="btn btn-sm btn-primary"><i data-lucide="plus" class="me-1" style="width:14px;height:14px;"></i>New Walk-In Parcel</a>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Active Parcels</div><div class="fs-3 fw-bold ma-mono">{{ metrics.active_total }} / {{ metrics.capacity_limit }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-warning">In Kitchen</div><div class="fs-3 fw-bold ma-mono text-warning">{{ metrics.kitchen_pending }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-info">Ready for Packing</div><div class="fs-3 fw-bold ma-mono text-info">{{ metrics.ready_for_packing }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-success">Ready for Pickup</div><div class="fs-3 fw-bold ma-mono text-success">{{ metrics.ready_for_pickup }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-success">Completed Today</div><div class="fs-3 fw-bold ma-mono">{{ metrics.completed_today }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-danger">Delayed Parcels</div><div class="fs-3 fw-bold ma-mono text-danger">{{ metrics.delayed_orders }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-warning">Low Packaging Stock</div><div class="fs-3 fw-bold ma-mono">{{ metrics.low_stock_packaging }}</div></div></div>
+    <div class="col-6 col-md-3"><div class="ma-stat-card p-3"><div class="small text-muted">Parcel QR Status</div><div class="fs-5 fw-bold mt-1">{% if qr_cfg.is_active and parcel_settings.is_parcel_enabled %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-danger">Paused</span>{% endif %}</div></div></div>
+</div>
+
+<div class="card border-0 rounded-4 shadow-sm">
+    <div class="card-header border-bottom d-flex justify-content-between align-items-center py-3">
+        <h6 class="ma-display fw-bold mb-0">Recent Parcel Orders</h6>
+        <a href="{% url 'parcel:orders_list' %}" class="btn btn-sm btn-outline-secondary rounded-pill">View All Parcels</a>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead>
+                    <tr>
+                        <th class="ps-3">Order #</th>
+                        <th>Customer</th>
+                        <th>Source</th>
+                        <th>Items</th>
+                        <th>Status</th>
+                        <th class="text-end pe-3">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for o in recent_orders %}
+                    <tr>
+                        <td class="ps-3"><a href="{% url 'parcel:order_detail' o.id %}" class="fw-bold ma-mono">{{ o.order_number }}</a></td>
+                        <td>{{ o.customer_name }} <div class="text-muted" style="font-size:0.72rem;">{{ o.customer_phone }}</div></td>
+                        <td><span class="badge bg-secondary-subtle border ma-mono">{{ o.qr_source|default:"PARCEL" }}</span></td>
+                        <td class="ma-mono">{{ o.total_items }}</td>
+                        <td><span class="badge bg-{{ o.badge_class }} rounded-pill">{{ o.get_status_display }}</span></td>
+                        <td class="text-end pe-3 ma-mono fw-semibold">{{ RESTAURANT_CURRENCY }}{{ o.total_amount|floatformat:2 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6" class="text-center py-4 text-muted">No parcel orders placed yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

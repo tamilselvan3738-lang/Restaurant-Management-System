@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+{% block title %}Parcel #{{ order.order_number }} | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Parcel Order #{{ order.order_number }}{% endblock %}
+{% block page_subtitle %}{{ order.customer_name }} ({{ order.customer_phone }}) &bull; Placed {{ order.created_at|date:"M d, h:i A" }}{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex gap-2">
+    <a href="{% url 'parcel:packing_label' order.id %}" target="_blank" class="btn btn-sm btn-outline-warning rounded-pill">Print Bag Label</a>
+    {% if invoice %}<a href="{% url 'billing:invoice_detail' invoice.id %}" class="btn btn-sm btn-success rounded-pill">Invoice / Billing</a>{% endif %}
+    <a href="{% url 'parcel:orders_list' %}" class="btn btn-sm btn-outline-secondary rounded-pill">Back to Queue</a>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card border-0 rounded-4 shadow-sm p-3 mb-4">
+            <h6 class="ma-display fw-bold mb-3">Ordered Food Items</h6>
+            {% for it in order.items.all %}
+            <div class="d-flex justify-content-between align-items-center py-2 border-bottom small">
+                <div>
+                    <strong>{{ it.quantity }}x {{ it.menu_item.name }}</strong>
+                    {% if it.size_name %}<span class="badge bg-secondary-subtle border ms-1">{{ it.size_name }}</span>{% endif %}
+                    {% if it.special_notes %}<div class="text-muted fst-italic">{{ it.special_notes }}</div>{% endif %}
+                </div>
+                <div class="text-end">
+                    <span class="badge bg-secondary me-2">{{ it.get_status_display }}</span>
+                    <strong class="ma-mono">{{ RESTAURANT_CURRENCY }}{{ it.total_price|floatformat:2 }}</strong>
+                </div>
+            </div>
+            {% endfor %}
+            <div class="pt-3 small">
+                <div class="d-flex justify-content-between text-muted"><span>Subtotal</span><span class="ma-mono">{{ RESTAURANT_CURRENCY }}{{ order.subtotal_amount|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between text-muted"><span>Packaging Fee</span><span class="ma-mono">{{ RESTAURANT_CURRENCY }}{{ order.packaging_charge_amount|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between text-muted"><span>Taxes</span><span class="ma-mono">{{ RESTAURANT_CURRENCY }}{{ order.tax_amount|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between fw-bold fs-6 border-top pt-2 mt-2"><span>Total</span><span class="ma-mono text-warning">{{ RESTAURANT_CURRENCY }}{{ order.total_amount|floatformat:2 }}</span></div>
+            </div>
+        </div>
+
+        <div class="card border-0 rounded-4 shadow-sm p-3">
+            <h6 class="ma-display fw-bold mb-3">Full Parcel Audit Timeline</h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead><tr><th>From</th><th>To</th><th>Actor</th><th>Reason / Notes</th><th class="text-end">Time</th></tr></thead>
+                    <tbody>
+                        {% for h in status_history %}
+                        <tr>
+                            <td><span class="badge bg-secondary ma-mono">{{ h.from_status }}</span></td>
+                            <td><span class="badge bg-primary ma-mono">{{ h.to_status }}</span> {% if h.is_manual_override %}<span class="badge bg-danger">OVERRIDE</span>{% endif %}</td>
+                            <td>{% if h.changed_by %}{{ h.changed_by.get_full_name|default:h.changed_by.username }}{% else %}{{ h.actor_role|default:"System" }}{% endif %}</td>
+                            <td class="text-muted">{{ h.reason|default:h.notes }}</td>
+                            <td class="text-end ma-mono text-muted">{{ h.created_at|date:"M d, h:i A" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card border-0 rounded-4 shadow-sm p-3 mb-4">
+            <h6 class="ma-display fw-bold mb-2">Current Parcel State</h6>
+            <div class="mb-3"><span class="badge bg-{{ order.badge_class }} fs-6 rounded-pill">{{ order.get_status_display }}</span></div>
+            {% if invoice %}
+            <div class="small text-muted mb-3">Payment: <strong class="text-body">{{ invoice.get_status_display }}</strong> &bull; Paid: {{ RESTAURANT_CURRENCY }}{{ invoice.total_paid|floatformat:2 }}</div>
+            {% endif %}
+            {% if order.status in 'READY_FOR_PACKING,PACKING' %}
+            <a href="{% url 'parcel:packing_detail' order.id %}" class="btn btn-info w-100 rounded-pill fw-bold mb-2">Open Packing Checklist</a>
+            {% elif order.status in 'READY_FOR_PICKUP,PICKUP_VERIFICATION' %}
+            <a href="{% url 'parcel:pickup_verification' %}?q={{ order.order_number }}" class="btn btn-success w-100 rounded-pill fw-bold mb-2">Open Pickup Verification</a>
+            {% endif %}
+        </div>
+
+        {% if can_override %}
+        <div class="card border border-danger-subtle rounded-4 shadow-sm p-3">
+            <h6 class="fw-bold text-danger mb-2">Admin Emergency Override</h6>
+            <form method="post" action="{% url 'parcel:manual_override' order.id %}">
+                {% csrf_token %}
+                <div class="mb-2">
+                    <select name="status" class="form-select form-select-sm">
+                        {% for val, lbl in parcel_statuses %}<option value="{{ val }}" {% if order.status == val %}selected{% endif %}>{{ lbl }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2"><textarea name="reason" class="form-control form-control-sm" rows="2" required placeholder="Mandatory audit reason..."></textarea></div>
+                <button type="submit" class="btn btn-danger btn-sm w-100 rounded-pill fw-bold">Apply Audited Override</button>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

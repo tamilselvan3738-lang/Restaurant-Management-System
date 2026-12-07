@@ -11,8 +11,8 @@ class MenuItemForm(forms.ModelForm):
         model = MenuItem
         fields = [
             'category', 'name', 'description', 'price', 'cost_price',
-            'preparation_time', 'calories', 'image', 'dietary_tags',
-            'is_available', 'is_special'
+            'preparation_time', 'calories', 'image', 'dietary_tags', 'diet_type',
+            'is_available', 'is_available_for_parcel', 'is_special'
         ]
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select'}),
@@ -24,7 +24,9 @@ class MenuItemForm(forms.ModelForm):
             'calories': forms.NumberInput(attrs={'class': 'form-control'}),
             'image': forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*', 'id': 'id_dish_image'}),
             'dietary_tags': forms.SelectMultiple(attrs={'class': 'form-select', 'size': '4'}),
+            'diet_type': forms.Select(attrs={'class': 'form-select'}),
             'is_available': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'is_available_for_parcel': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'is_special': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 

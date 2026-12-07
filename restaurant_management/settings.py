@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     'orders.apps.OrdersConfig',
     'billing.apps.BillingConfig',
     'kitchen.apps.KitchenConfig',
+    'parcel.apps.ParcelConfig',
     'dashboard.apps.DashboardConfig',
 ]
 
@@ -457,6 +458,11 @@ LOGGING = {
             'propagate': False,
         },
         'kitchen': {
+            'handlers': ['console', 'app_file'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+        'parcel': {
             'handlers': ['console', 'app_file'],
             'level': 'INFO',
             'propagate': False,
