@@ -931,6 +931,18 @@ textarea.form-control {
     transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
+.form-select {
+    padding-right: 2.25rem !important;
+    background-position: right 0.75rem center;
+}
+
+.form-select-sm {
+    padding-top: 0.32rem !important;
+    padding-bottom: 0.32rem !important;
+    padding-left: 0.65rem !important;
+    padding-right: 2rem !important;
+}
+
 .form-control::placeholder,
 textarea::placeholder {
     color: var(--ma-text-muted) !important;
