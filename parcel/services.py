@@ -1184,12 +1184,19 @@ def verify_and_complete_parcel_pickup(order_id, raw_code, actor, override_reason
                 raise OrderTransitionError("Invalid pickup verification code.", code='invalid_pickup_code', http_status=400)
 
         now = timezone.now()
-        verification.is_used = True
-        verification.used_at = now
-        verification.verified_by = actor
-        verification.handed_over_by = actor
-        verification.handed_over_at = now
-        verification.save()
+        updated_rows = ParcelPickupVerification.objects.filter(
+            pk=verification.pk,
+            is_used=False,
+        ).update(
+            is_used=True,
+            used_at=now,
+            verified_by=actor,
+            handed_over_by=actor,
+            handed_over_at=now,
+            override_reason=verification.override_reason,
+        )
+        if updated_rows != 1:
+            raise OrderTransitionError("This pickup code has already been redeemed and invalidated.", code='code_already_used', http_status=409)
         cache.delete(rl_key)
 
     order, _ = transition_parcel_order_status(

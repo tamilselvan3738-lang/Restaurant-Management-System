@@ -496,8 +496,10 @@ class ParcelConcurrencyAndWebSocketTests(TransactionTestCase):
                 close_old_connections()
                 verify_and_complete_parcel_pickup(order.id, code, self.cashier)
                 results.append('ok')
+            except OrderTransitionError as exc:
+                results.append(exc.code)
             except Exception as exc:
-                results.append(type(exc).__name__)
+                results.append(f"{type(exc).__name__}:{exc}")
             finally:
                 close_old_connections()
 
@@ -508,5 +510,5 @@ class ParcelConcurrencyAndWebSocketTests(TransactionTestCase):
         t1.join()
         t2.join()
 
-        self.assertEqual(results.count('ok'), 1)
+        self.assertEqual(results.count('ok'), 1, f"Concurrent pickup results: {results}")
         self.assertEqual(len(results), 2)
