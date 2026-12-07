@@ -1,0 +1,14 @@
+<div class="ma-empty-state">
+    <div class="ma-empty-state-icon">
+        <i class="bi {{ icon|default:'bi-inbox' }}"></i>
+    </div>
+    <h6 class="fw-semibold mb-1" style="color: var(--ma-text-primary);">{{ title|default:"No Records Found" }}</h6>
+    {% if subtitle %}
+        <p class="small mb-3 mx-auto" style="color: var(--ma-text-muted); max-width: 420px;">{{ subtitle }}</p>
+    {% endif %}
+    {% if action_url and action_label %}
+        <a href="{{ action_url }}" class="btn btn-primary btn-sm rounded-pill px-3">
+            {% if action_icon %}<i class="bi {{ action_icon }} me-1"></i>{% endif %}{{ action_label }}
+        </a>
+    {% endif %}
+</div>

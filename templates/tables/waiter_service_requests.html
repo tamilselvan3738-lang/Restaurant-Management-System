@@ -29,55 +29,55 @@
     font-size: 0.82rem !important;
     font-weight: 700 !important;
     line-height: 1;
-    border: 2px solid #ffffff !important;
-    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.5) !important;
+    border: 2px solid var(--ma-bg-card) !important;
+    box-shadow: 0 4px 12px rgba(216, 121, 121, 0.45) !important;
     cursor: pointer;
 }
 [data-bs-theme="dark"] .renotice-badge-btn {
-    border-color: #151921 !important;
+    border-color: var(--ma-bg-card) !important;
 }
 .service-req-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.07);
+    box-shadow: var(--ma-shadow-md);
 }
 .service-req-card.is-pending {
-    border-left: 5px solid #f59e0b !important;
+    border-left: 5px solid var(--ma-warning) !important;
 }
 .service-req-card.is-accepted {
-    border-left: 5px solid #06b6d4 !important;
+    border-left: 5px solid var(--ma-info) !important;
 }
 .service-req-card.is-in-progress {
-    border-left: 5px solid #8b5cf6 !important;
+    border-left: 5px solid var(--ma-copper) !important;
 }
 .service-req-card.is-completed {
-    border-left: 5px solid #10b981 !important;
+    border-left: 5px solid var(--ma-success) !important;
     opacity: 0.85;
 }
 .service-req-card.is-cancelled {
-    border-left: 5px solid #6b7280 !important;
+    border-left: 5px solid var(--ma-text-muted) !important;
     opacity: 0.7;
 }
 .urgent-pulse {
     animation: urgentPulseAnim 1.8s infinite;
 }
 @keyframes urgentPulseAnim {
-    0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5); }
-    70% { box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+    0% { box-shadow: 0 0 0 0 rgba(217, 164, 91, 0.5); }
+    70% { box-shadow: 0 0 0 10px rgba(217, 164, 91, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(217, 164, 91, 0); }
 }
 .req-meta-box {
-    background-color: var(--bs-tertiary-bg, #f8fafc);
-    border: 1px solid var(--bs-border-color-translucent, #e2e8f0);
+    background-color: var(--ma-bg-secondary);
+    border: 1px solid var(--ma-border);
     border-radius: 12px;
     padding: 10px 14px;
 }
 [data-bs-theme="dark"] .service-req-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
+    background-color: var(--ma-bg-card) !important;
+    border-color: var(--ma-border) !important;
 }
 [data-bs-theme="dark"] .req-meta-box {
-    background-color: rgba(255, 255, 255, 0.04) !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
+    background-color: var(--ma-bg-secondary) !important;
+    border-color: var(--ma-border) !important;
 }
 .filter-pill-btn {
     border-radius: 9999px;
@@ -136,18 +136,18 @@
         <!-- Waiter Availability Toggle -->
         <div class="dropdown">
             <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1.5" type="button" id="availabilityDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                <span id="availabilityDot" class="rounded-circle d-inline-block" style="width: 9px; height: 9px; background: {% if user_availability == 'AVAILABLE' %}#10b981{% elif user_availability == 'BUSY' %}#f59e0b{% elif user_availability == 'ON_BREAK' %}#f97316{% else %}#6b7280{% endif %};"></span>
+                <span id="availabilityDot" class="rounded-circle d-inline-block" style="width: 9px; height: 9px; background: {% if user_availability == 'AVAILABLE' %}#A5B5A2{% elif user_availability == 'BUSY' %}#D9A45B{% elif user_availability == 'ON_BREAK' %}#B77B60{% else %}#D87979{% endif %};"></span>
                 <span id="availabilityCurrentLabel">
                     {% if user_availability == 'AVAILABLE' %}Available{% elif user_availability == 'BUSY' %}Busy{% elif user_availability == 'ON_BREAK' %}On Break{% else %}Off Duty{% endif %}
                 </span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow border-0" aria-labelledby="availabilityDropdown">
                 <li><h6 class="dropdown-header small text-uppercase">My Duty &amp; Availability</h6></li>
-                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold" href="#" onclick="changeAvailability('AVAILABLE', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #10b981;"></span> Available for Service</a></li>
-                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold" href="#" onclick="changeAvailability('BUSY', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #f59e0b;"></span> Busy with Tables</a></li>
-                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold" href="#" onclick="changeAvailability('ON_BREAK', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #f97316;"></span> On Break</a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold" href="#" onclick="changeAvailability('AVAILABLE', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #A5B5A2;"></span> Available for Service</a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold" href="#" onclick="changeAvailability('BUSY', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #D9A45B;"></span> Busy with Tables</a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold" href="#" onclick="changeAvailability('ON_BREAK', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #B77B60;"></span> On Break</a></li>
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold text-danger" href="#" onclick="changeAvailability('OFF_DUTY', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #ef4444;"></span> Off Duty (Shift Handover)</a></li>
+                <li><a class="dropdown-item d-flex align-items-center gap-2 small fw-semibold text-danger" href="#" onclick="changeAvailability('OFF_DUTY', event)"><span class="rounded-circle" style="width: 8px; height: 8px; background: #D87979;"></span> Off Duty (Shift Handover)</a></li>
             </ul>
         </div>
 
@@ -179,29 +179,29 @@
             <div class="d-flex flex-wrap gap-2">
                 <a href="?status=ACTIVE&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'ACTIVE' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-lightning-charge me-1"></i> Active
-                    <span class="badge bg-white text-primary ms-1 rounded-pill">{{ pending_count|add:accepted_count|add:in_progress_count }}</span>
+                    <span class="badge bg-primary-subtle border border-primary-subtle ms-1 rounded-pill ma-mono">{{ pending_count|add:accepted_count|add:in_progress_count }}</span>
                 </a>
-                <a href="?status=PENDING&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'PENDING' %}btn-warning text-dark{% else %}btn-outline-warning text-warning{% endif %}">
+                <a href="?status=PENDING&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'PENDING' %}btn-warning{% else %}btn-outline-warning{% endif %}">
                     <i class="bi bi-bell-fill me-1"></i> New Requests
-                    <span class="badge bg-warning bg-opacity-25 text-dark ms-1 rounded-pill">{{ pending_count }}</span>
+                    <span class="badge bg-warning bg-opacity-25 ms-1 rounded-pill ma-mono">{{ pending_count }}</span>
                 </a>
-                <a href="?status=ACCEPTED&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'ACCEPTED' %}btn-info text-white{% else %}btn-outline-info text-info{% endif %}">
+                <a href="?status=ACCEPTED&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'ACCEPTED' %}btn-info{% else %}btn-outline-info{% endif %}">
                     <i class="bi bi-check-circle me-1"></i> Accepted Requests
-                    <span class="badge bg-info bg-opacity-25 text-info ms-1 rounded-pill">{{ accepted_count }}</span>
+                    <span class="badge bg-info bg-opacity-25 ms-1 rounded-pill ma-mono">{{ accepted_count }}</span>
                 </a>
-                <a href="?status=IN_PROGRESS&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'IN_PROGRESS' %}btn-purple text-white{% else %}btn-outline-secondary{% endif %}" style="{% if status_filter == 'IN_PROGRESS' %}background-color: #8b5cf6; border-color: #8b5cf6;{% endif %}">
+                <a href="?status=IN_PROGRESS&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'IN_PROGRESS' %}btn-accent{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-person-walking me-1"></i> In Progress
-                    <span class="badge bg-secondary ms-1 rounded-pill">{{ in_progress_count }}</span>
+                    <span class="badge bg-secondary ms-1 rounded-pill ma-mono">{{ in_progress_count }}</span>
                 </a>
                 <a href="?status=COMPLETED&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'COMPLETED' %}btn-success{% else %}btn-outline-success{% endif %}">
                     <i class="bi bi-check-all me-1"></i> Completed
-                    <span class="badge bg-success bg-opacity-25 text-success ms-1 rounded-pill">{{ completed_count }}</span>
+                    <span class="badge bg-success bg-opacity-25 ms-1 rounded-pill ma-mono">{{ completed_count }}</span>
                 </a>
-                <a href="?status=UNABLE_TO_FULFIL&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'UNABLE_TO_FULFIL' %}btn-danger text-white{% else %}btn-outline-danger{% endif %}">
+                <a href="?status=UNABLE_TO_FULFIL&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'UNABLE_TO_FULFIL' %}btn-danger{% else %}btn-outline-danger{% endif %}">
                     <i class="bi bi-slash-circle me-1"></i> Unable to Fulfil
-                    <span class="badge bg-danger bg-opacity-25 text-danger ms-1 rounded-pill">{{ unable_count }}</span>
+                    <span class="badge bg-danger bg-opacity-25 ms-1 rounded-pill ma-mono">{{ unable_count }}</span>
                 </a>
-                <a href="?status=CANCELLED&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'CANCELLED' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                <a href="?status=CANCELLED&view={{ view_mode }}" class="btn filter-pill-btn {% if status_filter == 'CANCELLED' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-x-circle me-1"></i> Cancelled
                 </a>
             </div>
@@ -242,11 +242,11 @@
                             <i class="bi bi-exclamation-triangle-fill me-0.5"></i>URGENT
                         </span>
                         {% elif req.priority == 'HIGH' %}
-                        <span class="badge bg-warning text-dark rounded-pill px-2 py-1 text-uppercase fs-8 fw-bold">
+                        <span class="badge bg-warning rounded-pill px-2 py-1 text-uppercase fs-8 fw-bold">
                             HIGH
                         </span>
                         {% endif %}
-                        <span class="badge bg-{{ req.badge_class }} {% if req.badge_class == 'warning' %}text-dark{% else %}text-white{% endif %} rounded-pill px-2.5 py-1 text-uppercase fs-8">
+                        <span class="badge bg-{{ req.badge_class }} rounded-pill px-2.5 py-1 text-uppercase fs-8">
                             {{ req.get_status_display }}
                         </span>
                     </div>
@@ -265,7 +265,7 @@
 
             <!-- Service Request Body -->
             <div class="d-flex align-items-center gap-2.5 mb-2.5">
-                <div class="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0" style="width: 44px; height: 44px; background: rgba(245, 158, 11, 0.12); color: #f59e0b; font-size: 1.25rem;">
+                <div class="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0" style="width: 44px; height: 44px; background: rgba(183, 123, 96, 0.16); color: var(--ma-copper-hover); font-size: 1.25rem;">
                     <i class="bi {{ req.icon_class }}"></i>
                 </div>
                 <div class="flex-grow-1 min-w-0">
@@ -313,7 +313,7 @@
                 </div>
                 <div class="text-end">
                     {% if req.assigned_waiter %}
-                    <span class="badge bg-light text-dark border rounded-pill">
+                    <span class="badge bg-body-tertiary border rounded-pill">
                         <i class="bi bi-person-fill text-primary me-1"></i>{{ req.assigned_waiter.get_full_name|default:req.assigned_waiter.username }}
                     </span>
                     {% else %}
@@ -341,7 +341,7 @@
                 {% elif req.status == 'ACCEPTED' %}
                 <form method="POST" action="{% url 'tables:waiter_request_start' req.id %}" class="flex-grow-1">
                     {% csrf_token %}
-                    <button type="submit" class="btn btn-info text-white w-100 fw-bold d-flex align-items-center justify-content-center gap-1.5 shadow-sm">
+                    <button type="submit" class="btn btn-info w-100 fw-bold d-flex align-items-center justify-content-center gap-1.5 shadow-sm">
                         <i class="bi bi-person-walking fs-6"></i> Start Service
                     </button>
                 </form>
@@ -369,7 +369,7 @@
                 {% elif req.status == 'COMPLETED' %}
                 <div class="w-100 py-1.5 text-center text-success small fw-semibold bg-success bg-opacity-10 rounded-pill">
                     <i class="bi bi-check-circle-fill me-1"></i> Completed by {{ req.completed_by.get_full_name|default:"Staff" }} ({{ req.waiting_duration_display }})
-                    {% if req.rating %}<span class="ms-2 badge bg-warning text-dark">★ {{ req.rating }}/5</span>{% endif %}
+                    {% if req.rating %}<span class="ms-2 badge bg-warning">★ {{ req.rating }}/5</span>{% endif %}
                 </div>
 
                 {% elif req.status == 'UNABLE_TO_FULFIL' %}
@@ -587,7 +587,7 @@ function changeAvailability(newStatus, e) {
             const dot = document.getElementById('availabilityDot');
             const label = document.getElementById('availabilityCurrentLabel');
             if (dot) {
-                const colors = {'AVAILABLE': '#10b981', 'BUSY': '#f59e0b', 'ON_BREAK': '#f97316', 'OFF_DUTY': '#ef4444'};
+                const colors = {'AVAILABLE': '#A5B5A2', 'BUSY': '#D9A45B', 'ON_BREAK': '#B77B60', 'OFF_DUTY': '#D87979'};
                 dot.style.background = colors[data.status] || '#6b7280';
             }
             if (label) label.innerText = data.status_display;

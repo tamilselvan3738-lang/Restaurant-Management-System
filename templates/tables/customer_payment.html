@@ -1,171 +1,105 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Group Bill Splitting - Table {{ table.table_number }} • {{ session.session_name }}</title>
-    <!-- Favicon & Touch Icons -->
-    {% include 'includes/favicons.html' %}
-    
-    <script>
-        (function() {
-            try {
-                const savedTheme = localStorage.getItem('rms-theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-                document.documentElement.setAttribute('data-bs-theme', savedTheme);
-                const savedCulinary = localStorage.getItem('rms-culinary-theme') || 'saffron';
-                document.documentElement.setAttribute('data-culinary-theme', savedCulinary);
-            } catch (e) {}
-        })();
-    </script>
-
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- Culinary Theme -->
-    <link rel="stylesheet" href="{% static 'css/culinary-theme.css' %}?v=20261124a">
-    <!-- Master Mobile Responsive Engine Stylesheet -->
-    <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261125a">
+    {% include 'includes/atelier_head.html' %}
     <style>
         body {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            background-color: #f8fafc;
-            color: #1e293b;
-            padding-bottom: 40px;
+            background-color: var(--ma-bg-primary);
+            color: var(--ma-text-primary);
+            padding-bottom: 44px;
         }
         .pay-header {
-            background: linear-gradient(135deg, #ff5e14 0%, #ea580c 100%);
-            color: white;
-            padding: 24px 16px 44px;
+            background: linear-gradient(160deg, var(--ma-bg-sidebar) 0%, #263d39 100%);
+            color: var(--ma-porcelain);
+            padding: 28px 16px 48px;
             text-align: center;
-            border-bottom-left-radius: 28px;
-            border-bottom-right-radius: 28px;
+            border-bottom: 1px solid rgba(183, 123, 96, 0.35);
+            border-bottom-left-radius: 26px;
+            border-bottom-right-radius: 26px;
         }
         .pay-card {
             margin-top: -28px;
-            background: white;
-            border-radius: 24px;
-            padding: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.07);
+            background: var(--ma-bg-card);
+            border: 1px solid var(--ma-border);
+            border-radius: 20px;
+            padding: 22px;
+            box-shadow: var(--ma-shadow-lg);
             max-width: 520px;
             margin-left: auto;
             margin-right: auto;
         }
         .split-tab {
-            border: 2px solid #e2e8f0;
+            border: 1.5px solid var(--ma-border);
             border-radius: 14px;
             padding: 12px 14px;
             cursor: pointer;
             transition: all 0.2s ease;
-            background: white;
+            background: var(--ma-bg-secondary);
+            color: var(--ma-text-primary);
             width: 100%;
             text-align: left;
         }
         .split-tab.active {
-            border-color: #ff5e14;
-            background: rgba(255, 94, 20, 0.04);
-            box-shadow: 0 4px 12px rgba(255, 94, 20, 0.1);
+            border-color: var(--ma-copper);
+            background: rgba(183, 123, 96, 0.14);
+            box-shadow: 0 0 0 1px rgba(183, 123, 96, 0.35);
         }
         .method-btn {
-            border: 2px solid #e2e8f0;
+            border: 1.5px solid var(--ma-border);
             border-radius: 12px;
             padding: 10px 14px;
             display: flex;
             align-items: center;
             gap: 12px;
             cursor: pointer;
-            transition: all 0.15s;
-            background: white;
+            transition: all 0.15s ease;
+            background: var(--ma-bg-secondary);
+            color: var(--ma-text-primary);
             width: 100%;
             text-align: left;
         }
         .method-btn.active, .method-btn:hover {
-            border-color: #ff5e14;
-            background: rgba(255, 94, 20, 0.05);
-        }
-
-        /* Dark Mode High-Contrast Rules */
-        [data-bs-theme="dark"] body {
-            background-color: #0b0f19;
-            color: #f1f5f9;
-        }
-        [data-bs-theme="dark"] .pay-card {
-            background: #131a26 !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4) !important;
-        }
-        [data-bs-theme="dark"] .split-tab {
-            background: #1a2230 !important;
-            border-color: #283548 !important;
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .split-tab.active {
-            border-color: #ff5e14 !important;
-            background: rgba(255, 94, 20, 0.12) !important;
-        }
-        [data-bs-theme="dark"] .method-btn {
-            background: #1a2230 !important;
-            border-color: #283548 !important;
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .method-btn.active,
-        [data-bs-theme="dark"] .method-btn:hover {
-            border-color: #ff5e14 !important;
-            background: rgba(255, 94, 20, 0.12) !important;
-        }
-        [data-bs-theme="dark"] .bg-light {
-            background-color: #16202f !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .text-dark:not(.btn-warning):not(.bg-warning):not([class*="btn-warning"]):not([class*="bg-warning"]),
-        [data-bs-theme="dark"] .text-black,
-        [data-bs-theme="dark"] .text-body {
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .text-muted,
-        [data-bs-theme="dark"] .text-secondary {
-            color: #94a3b8 !important;
-        }
-        [data-bs-theme="dark"] .border,
-        [data-bs-theme="dark"] .border-top {
-            border-color: #212c3d !important;
+            border-color: var(--ma-teal);
+            background: rgba(36, 83, 78, 0.22);
         }
     </style>
 </head>
 <body>
 
     <div class="pay-header">
-        <div class="d-inline-flex align-items-center gap-1.5 bg-white bg-opacity-20 px-3 py-1 rounded-pill small mb-2 fw-semibold">
+        <div class="d-inline-flex align-items-center gap-1.5 px-3 py-1 rounded-pill small mb-2 fw-semibold" style="background: rgba(183, 123, 96, 0.18); border: 1px solid rgba(183, 123, 96, 0.4); color: var(--ma-porcelain);">
             <i class="bi bi-pie-chart-fill"></i> Group Bill Splitting & Settlement
         </div>
-        <h3 class="fw-bold mb-1">{{ table.display_name|default:table.table_number }} &bull; {{ session.session_name }}</h3>
-        <p class="mb-0 text-white-50 small">
-            Invoice: #{{ invoice.invoice_number }} &bull; Paying as: <strong class="text-white">{{ member_name }}</strong>
+        <h3 class="ma-display fw-bold mb-1">{{ table.display_name|default:table.table_number }} &bull; {{ session.session_name }}</h3>
+        <p class="mb-0 text-secondary small">
+            Invoice: <span class="ma-mono">#{{ invoice.invoice_number }}</span> &bull; Paying as: <strong class="text-body">{{ member_name }}</strong>
         </p>
     </div>
 
     <div class="container px-3">
         <div class="pay-card">
             <!-- Group Total Summary Box -->
-            <div class="p-3 bg-light rounded-4 mb-3 border">
+            <div class="p-3 bg-body-tertiary rounded-4 mb-3 border">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <span class="text-muted small">Total Group Bill</span>
-                    <span class="fw-bold font-monospace text-dark fs-5">₹{{ invoice.total_amount }}</span>
+                    <span class="fw-bold ma-mono ma-tabular fs-5">₹{{ invoice.total_amount }}</span>
                 </div>
                 <div class="d-flex justify-content-between align-items-center text-muted small mb-1">
                     <span>Already Paid so far</span>
-                    <span class="font-monospace text-success fw-semibold">₹{{ invoice.total_paid }}</span>
+                    <span class="ma-mono ma-tabular text-success fw-semibold">₹{{ invoice.total_paid }}</span>
                 </div>
                 <div class="d-flex justify-content-between align-items-center pt-2 border-top text-danger fw-bold">
                     <span>Remaining Balance Due</span>
-                    <span class="font-monospace fs-5">₹{{ invoice.balance_due }}</span>
+                    <span class="ma-mono ma-tabular fs-5">₹{{ invoice.balance_due }}</span>
                 </div>
             </div>
 
             <!-- 3 BILL SPLITTING OPTIONS -->
-            <label class="form-label small fw-bold text-dark text-uppercase mb-2" style="letter-spacing: 0.5px;">
+            <label class="form-label small fw-bold text-muted text-uppercase mb-2" style="letter-spacing: 0.5px;">
                 <i class="bi bi-sliders me-1 text-primary"></i> Select Payment Allocation
             </label>
 
@@ -182,24 +116,24 @@
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-person-check-fill text-primary fs-5"></i>
                                 <div>
-                                    <div class="fw-bold text-dark">Option A: Pay for My Items</div>
+                                    <div class="fw-bold">Option A: Pay for My Items</div>
                                     <div class="small text-muted">Pay for dishes you personally added</div>
                                 </div>
                             </div>
-                            <span class="fw-bold text-primary font-monospace fs-5">₹{{ my_balance_due|default:"0.00" }}</span>
+                            <span class="fw-bold text-primary ma-mono ma-tabular fs-5">₹{{ my_balance_due|default:"0.00" }}</span>
                         </div>
                         {% if my_items %}
                         <div class="mt-2 pt-2 border-top small text-muted">
-                            <div class="fw-semibold mb-1 text-dark">Your dishes:</div>
+                            <div class="fw-semibold mb-1 text-body">Your dishes:</div>
                             {% for it in my_items %}
                             <div class="d-flex justify-content-between py-0.5">
                                 <span>{{ it.quantity }}x {{ it.menu_item.name }}</span>
-                                <span class="font-monospace">₹{{ it.total_price }}</span>
+                                <span class="ma-mono ma-tabular">₹{{ it.total_price }}</span>
                             </div>
                             {% endfor %}
                             <div class="d-flex justify-content-between pt-1 border-top mt-1 text-muted" style="font-size: 0.72rem;">
                                 <span>Subtotal: ₹{{ my_subtotal }} + Taxes & Service</span>
-                                <span class="fw-bold text-dark font-monospace">₹{{ my_share_total }}</span>
+                                <span class="fw-bold text-body ma-mono ma-tabular">₹{{ my_share_total }}</span>
                             </div>
                         </div>
                         {% else %}
@@ -213,11 +147,11 @@
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-people-fill text-success fs-5"></i>
                                 <div>
-                                    <div class="fw-bold text-dark">Option B: Split Equally</div>
+                                    <div class="fw-bold">Option B: Split Equally</div>
                                     <div class="small text-muted">Divided evenly among {{ active_member_count }} group member{{ active_member_count|pluralize }}</div>
                                 </div>
                             </div>
-                            <span class="fw-bold text-success font-monospace fs-5">₹{{ equal_balance_due|default:"0.00" }}</span>
+                            <span class="fw-bold text-success ma-mono ma-tabular fs-5">₹{{ equal_balance_due|default:"0.00" }}</span>
                         </div>
                     </div>
 
@@ -227,7 +161,7 @@
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-pencil-square text-info fs-5"></i>
                                 <div>
-                                    <div class="fw-bold text-dark">Option C: Custom Contribution</div>
+                                    <div class="fw-bold">Option C: Custom Contribution</div>
                                     <div class="small text-muted">Enter any amount towards the group bill</div>
                                 </div>
                             </div>
@@ -235,8 +169,8 @@
                         <div class="mt-2 pt-2 border-top" id="customInputBox" style="display: none;">
                             <label class="form-label small text-muted mb-1">Enter your contribution amount (₹)</label>
                             <div class="input-group">
-                                <span class="input-group-text bg-white fw-bold">₹</span>
-                                <input type="number" step="0.01" min="1" max="{{ invoice.balance_due }}" class="form-control fw-bold font-monospace" id="customAmountInput" placeholder="Amount" value="{{ my_balance_due|default:invoice.balance_due }}" oninput="updateCustomAmount(this.value)">
+                                <span class="input-group-text fw-bold">₹</span>
+                                <input type="number" step="0.01" min="1" max="{{ invoice.balance_due }}" class="form-control fw-bold ma-mono" id="customAmountInput" placeholder="Amount" value="{{ my_balance_due|default:invoice.balance_due }}" oninput="updateCustomAmount(this.value)">
                             </div>
                             <div class="form-text small text-muted">Maximum remaining balance is ₹{{ invoice.balance_due }}</div>
                         </div>
@@ -246,19 +180,19 @@
                     <div class="split-tab" onclick="selectSplitOption('FULL', {{ invoice.balance_due }}, this)">
                         <div class="d-flex justify-content-between align-items-center">
                             <div class="d-flex align-items-center gap-2">
-                                <i class="bi bi-wallet2 text-dark fs-5"></i>
+                                <i class="bi bi-wallet2 text-warning fs-5"></i>
                                 <div>
-                                    <div class="fw-bold text-dark">Pay Entire Remaining Bill</div>
+                                    <div class="fw-bold">Pay Entire Remaining Bill</div>
                                     <div class="small text-muted">Clear the total outstanding balance</div>
                                 </div>
                             </div>
-                            <span class="fw-bold text-dark font-monospace fs-5">₹{{ invoice.balance_due }}</span>
+                            <span class="fw-bold ma-mono ma-tabular fs-5">₹{{ invoice.balance_due }}</span>
                         </div>
                     </div>
                 </div>
 
                 <!-- PAYMENT METHOD SELECTION -->
-                <label class="form-label small fw-bold text-dark text-uppercase mb-2" style="letter-spacing: 0.5px;">
+                <label class="form-label small fw-bold text-muted text-uppercase mb-2" style="letter-spacing: 0.5px;">
                     Payment Method
                 </label>
                 <div class="d-flex flex-column gap-2 mb-3">
@@ -281,7 +215,7 @@
 
                 <button type="submit" class="btn btn-primary w-100 py-3 rounded-3 fw-bold fs-6 d-flex align-items-center justify-content-center gap-2" id="submitPaymentBtn">
                     <i class="bi bi-check2-circle"></i>
-                    <span>Pay <span id="displayPayAmount">₹{{ my_balance_due|default:invoice.balance_due }}</span></span>
+                    <span>Pay <span id="displayPayAmount" class="ma-mono ma-tabular">₹{{ my_balance_due|default:invoice.balance_due }}</span></span>
                 </button>
             </form>
 
@@ -293,6 +227,7 @@
         </div>
     </div>
 
+    {% include 'includes/atelier_scripts.html' %}
     <script>
         function selectMethod(method, btn) {
             document.querySelectorAll('.method-btn').forEach(b => b.classList.remove('active'));

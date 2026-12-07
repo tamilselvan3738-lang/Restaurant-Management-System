@@ -1,70 +1,46 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="refresh" content="15">
     <title>Order #{{ order.order_number }} • Table {{ table.table_number }} | {{ RESTAURANT_NAME }}</title>
-    <!-- Favicon & Touch Icons -->
-    {% include 'includes/favicons.html' %}
-    
-    <script>
-        (function() {
-            try {
-                const savedTheme = localStorage.getItem('rms-theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-                document.documentElement.setAttribute('data-bs-theme', savedTheme);
-                const savedCulinary = localStorage.getItem('rms-culinary-theme') || 'saffron';
-                document.documentElement.setAttribute('data-culinary-theme', savedCulinary);
-            } catch (e) {}
-        })();
-    </script>
-    <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <!-- Culinary Theme -->
-    <link rel="stylesheet" href="{% static 'css/culinary-theme.css' %}?v=20261124a">
-    <!-- Master Mobile Responsive Engine Stylesheet -->
-    <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261125a">
+    {% include 'includes/atelier_head.html' %}
     <style>
-        :root {
-            --rms-primary: #e65100;
-            --rms-primary-rgb: 230, 81, 0;
-            --rms-gradient-primary: linear-gradient(135deg, #e65100 0%, #ff7043 100%);
-        }
         body {
-            background-color: #f8fafc;
-            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--ma-bg-primary);
+            color: var(--ma-text-primary);
             padding-bottom: 60px;
         }
         .status-header {
-            background: var(--rms-gradient-primary);
-            color: #ffffff;
+            background: linear-gradient(160deg, var(--ma-bg-sidebar) 0%, #263d39 100%);
+            color: var(--ma-porcelain);
             padding: 18px 16px 22px 16px;
-            border-bottom-left-radius: 24px;
-            border-bottom-right-radius: 24px;
-            box-shadow: 0 4px 20px rgba(var(--rms-primary-rgb), 0.25);
+            border-bottom: 1px solid rgba(183, 123, 96, 0.35);
+            border-bottom-left-radius: 22px;
+            border-bottom-right-radius: 22px;
+            box-shadow: var(--ma-shadow-md);
         }
         .shop-btn {
-            background: #ffffff;
-            color: var(--rms-primary);
-            font-weight: 700;
+            background: var(--ma-bg-card);
+            color: var(--ma-porcelain);
+            border: 1px solid var(--ma-copper);
+            font-weight: 600;
             border-radius: 30px;
             padding: 8px 16px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+            box-shadow: var(--ma-shadow-sm);
             transition: all 0.2s;
             text-decoration: none;
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            border: none;
             white-space: nowrap;
             font-size: 0.85rem;
         }
         .shop-btn:hover, .shop-btn:active {
-            background: #fff3e0;
-            color: #bf360c;
+            background: var(--ma-teal);
+            color: var(--ma-porcelain);
             transform: translateY(-1px);
         }
         .step-track {
@@ -80,7 +56,7 @@
             left: 20px;
             right: 20px;
             height: 3px;
-            background: #cbd5e1;
+            background: var(--ma-border);
             z-index: 1;
         }
         .step-node {
@@ -93,59 +69,57 @@
             width: 40px;
             height: 40px;
             border-radius: 50%;
-            background: #f8fafc;
-            border: 2.5px solid #94a3b8;
+            background: var(--ma-bg-secondary);
+            border: 2px solid var(--ma-border);
             display: inline-flex;
             align-items: center;
             justify-content: center;
             font-size: 1rem;
-            color: #475569;
+            color: var(--ma-text-muted);
             margin-bottom: 6px;
             transition: all 0.3s;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
         }
         .step-node.completed .step-circle {
-            background: #16a34a !important;
-            border-color: #16a34a !important;
-            color: #ffffff !important;
-            box-shadow: 0 2px 6px rgba(22, 163, 74, 0.3);
+            background: var(--ma-sage) !important;
+            border-color: var(--ma-sage) !important;
+            color: var(--ma-bg-sidebar) !important;
         }
         .step-node.active .step-circle {
-            background: #ea580c !important;
-            border-color: #ffedd5 !important;
-            color: #ffffff !important;
-            box-shadow: 0 0 0 4px rgba(234, 88, 12, 0.25), 0 2px 6px rgba(234, 88, 12, 0.3);
+            background: var(--ma-copper) !important;
+            border-color: var(--ma-copper-hover) !important;
+            color: var(--ma-porcelain) !important;
+            box-shadow: 0 0 0 4px rgba(183, 123, 96, 0.28);
             animation: pulse-ring 2s infinite;
         }
         .step-label {
             font-size: 0.72rem;
-            font-weight: 700;
-            color: #334155;
+            font-weight: 600;
+            color: var(--ma-text-secondary);
             line-height: 1.25;
         }
         .step-node.active .step-label {
-            color: #c2410c;
-            font-weight: 800;
+            color: var(--ma-copper-hover);
+            font-weight: 700;
         }
         .step-node.completed .step-label {
-            color: #15803d;
+            color: var(--ma-sage);
             font-weight: 700;
         }
         @keyframes pulse-ring {
             0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.08); }
+            50% { transform: scale(1.06); }
         }
         .dish-thumbnail {
             width: 52px;
             height: 52px;
             border-radius: 12px;
             object-fit: cover;
-            border: 1px solid rgba(0,0,0,0.08);
+            border: 1px solid var(--ma-border);
             flex-shrink: 0;
         }
         .dish-item-row {
             padding: 14px 0;
-            border-bottom: 1px solid #f1f5f9;
+            border-bottom: 1px solid var(--ma-border);
         }
         .dish-item-row:last-child {
             border-bottom: none;
@@ -155,64 +129,12 @@
             padding-top: 2px;
         }
         .cancelled-item {
-            opacity: 0.8;
-            background-color: #fff5f5;
+            opacity: 0.85;
+            background-color: rgba(216, 121, 121, 0.12);
             border-radius: 12px;
             padding: 10px 12px;
             margin: 6px 0;
-            border: 1px dashed #fecaca;
-        }
-
-        /* Dark Mode High-Contrast Rules */
-        [data-bs-theme="dark"] body {
-            background-color: #0b0f19;
-            color: #f1f5f9;
-        }
-        [data-bs-theme="dark"] .card {
-            background-color: #131a26 !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .bg-white:not(.badge):not(.shop-btn) {
-            background-color: #131a26 !important;
-            color: #f1f5f9 !important;
-            border-color: #212c3d !important;
-        }
-        [data-bs-theme="dark"] .bg-light {
-            background-color: #16202f !important;
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .dish-item-row {
-            border-bottom-color: #212c3d !important;
-        }
-        [data-bs-theme="dark"] .step-circle {
-            background: #16202f !important;
-            border-color: #3b465a !important;
-            color: #94a3b8 !important;
-        }
-        [data-bs-theme="dark"] .cancelled-item {
-            background-color: rgba(220, 38, 38, 0.15) !important;
-            border-color: rgba(220, 38, 38, 0.35) !important;
-        }
-        [data-bs-theme="dark"] .text-dark:not(.btn-warning):not(.bg-warning):not([class*="btn-warning"]):not([class*="bg-warning"]),
-        [data-bs-theme="dark"] .text-black,
-        [data-bs-theme="dark"] .text-body {
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .text-muted,
-        [data-bs-theme="dark"] .text-secondary {
-            color: #94a3b8 !important;
-        }
-        [data-bs-theme="dark"] .modal-content {
-            background-color: #131a26 !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .badge.bg-light,
-        [data-bs-theme="dark"] .badge.bg-white {
-            background-color: #16202f !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
+            border: 1px dashed rgba(216, 121, 121, 0.35);
         }
     </style>
 </head>
@@ -223,16 +145,16 @@
         <div class="container d-flex justify-content-between align-items-center gap-2" style="max-width: 600px;">
             <div class="min-w-0 flex-grow-1 pe-2">
                 <div class="d-flex align-items-center gap-1.5 mb-1.5 flex-wrap">
-                    <span class="badge bg-white text-dark rounded-pill px-2.5 py-1 fw-bold text-nowrap">
+                    <span class="badge bg-primary-subtle border border-primary-subtle rounded-pill px-2.5 py-1 fw-bold text-nowrap">
                         <i class="bi bi-geo-alt-fill text-primary me-1"></i>{% if "table" in table.table_number|lower %}{{ table.table_number }}{% else %}Table {{ table.table_number }}{% endif %}
                     </span>
                     {% if session %}
-                    <span class="badge bg-white bg-opacity-25 text-white rounded-pill px-2.5 py-1 text-truncate" style="max-width: 170px;">
+                    <span class="badge bg-body-tertiary border rounded-pill px-2.5 py-1 text-truncate" style="max-width: 170px;">
                         {{ session.session_name }} ({{ session.customer_name }})
                     </span>
                     {% endif %}
                 </div>
-                <h5 class="fw-bold mb-0 text-white text-truncate">Order Status & Bill</h5>
+                <h5 class="ma-display fw-bold mb-0 text-truncate">Order Status & Bill</h5>
             </div>
 
             <!-- Shop Button at Top-Right Corner -->
@@ -264,7 +186,7 @@
             <div class="d-flex justify-content-between align-items-center border-bottom pb-2.5 mb-3">
                 <div>
                     <span class="text-muted small">Order Number:</span>
-                    <strong class="d-block font-monospace text-dark fs-6">#{{ order.order_number }}</strong>
+                    <strong class="d-block ma-mono fs-6">#{{ order.order_number }}</strong>
                 </div>
                 <div class="text-end">
                     <span class="badge bg-{{ order.badge_class }} fs-6 px-3 py-1.5 rounded-pill text-nowrap" id="orderStatusBadge">
@@ -318,9 +240,9 @@
             </div>
 
             <!-- Stage 4 Card: Food Ready & 5-Minute Serving Countdown -->
-            <div class="card border-success border-2 shadow-sm rounded-4 p-3 mt-3 mb-1 bg-success-subtle text-success-emphasis {% if order.status != 'READY' %}d-none{% endif %}" id="readyNoticeBox" style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);">
+            <div class="card border-success border-2 shadow-sm rounded-4 p-3 mt-3 mb-1 bg-success-subtle text-success-emphasis {% if order.status != 'READY' %}d-none{% endif %}" id="readyNoticeBox">
                 <div class="d-flex align-items-start gap-3">
-                    <div class="rounded-circle bg-success text-white d-flex align-items-center justify-content-center flex-shrink-0 shadow-sm" style="width: 42px; height: 42px; font-size: 1.25rem;">
+                    <div class="rounded-circle bg-success d-flex align-items-center justify-content-center flex-shrink-0 shadow-sm" style="width: 42px; height: 42px; font-size: 1.25rem;">
                         <i class="bi bi-bell-fill"></i>
                     </div>
                     <div class="flex-grow-1 min-w-0">
@@ -329,19 +251,19 @@
                         
                         <!-- Details Pill Row -->
                         <div class="d-flex flex-wrap gap-2 mb-2.5">
-                            <span class="badge bg-white text-dark border px-2 py-1 font-monospace" style="font-size: 0.74rem;">
+                            <span class="badge bg-body-tertiary border px-2 py-1 ma-mono" style="font-size: 0.74rem;">
                                 <i class="bi bi-receipt me-1 text-primary"></i>Order #{{ order.order_number }}
                             </span>
-                            <span class="badge bg-white text-dark border px-2 py-1" style="font-size: 0.74rem;">
+                            <span class="badge bg-body-tertiary border px-2 py-1" style="font-size: 0.74rem;">
                                 <i class="bi bi-geo-alt-fill me-1 text-danger"></i>{{ table.display_name|default:table.table_number }}
                             </span>
-                            <span class="badge bg-white text-dark border px-2 py-1 font-monospace" id="readyTimestampBadge" style="font-size: 0.74rem;">
+                            <span class="badge bg-body-tertiary border px-2 py-1 ma-mono" id="readyTimestampBadge" style="font-size: 0.74rem;">
                                 <i class="bi bi-clock-history me-1 text-success"></i>Ready at: {{ order.ready_at|date:"h:i A"|default:"Just now" }}
                             </span>
                         </div>
 
                         <!-- 5-Minute Serving Countdown Indicator -->
-                        <div class="bg-white p-3 rounded-3 border border-success-subtle shadow-xs">
+                        <div class="bg-body-tertiary p-3 rounded-3 border border-success-subtle shadow-xs">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <span class="small fw-bold text-success text-uppercase" style="font-size: 0.7rem; letter-spacing: 0.05em;">
                                     <i class="bi bi-hourglass-split me-1"></i> Expected Serving Time
@@ -396,10 +318,10 @@
         <!-- Ordered Food Items Card -->
         <div class="card border-0 shadow-sm rounded-4 p-3 mb-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h6 class="fw-bold text-dark mb-0 d-flex align-items-center gap-2">
+                <h6 class="ma-display fw-bold mb-0 d-flex align-items-center gap-2">
                     <i class="bi bi-basket text-primary"></i> Ordered Food Items
                 </h6>
-                <span class="badge bg-light text-secondary border font-monospace">
+                <span class="badge bg-body-tertiary text-secondary border ma-mono">
                     {{ active_items|length }} active item{{ active_items|length|pluralize }}
                 </span>
             </div>
@@ -419,11 +341,11 @@
                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace fw-bold flex-shrink-0" style="font-size: 0.72rem; padding: 2px 6px;">
                                     {{ item.quantity }}x
                                 </span>
-                                <span class="fw-bold text-dark text-truncate small min-w-0 {% if item.is_cancelled %}text-decoration-line-through text-muted{% endif %}" title="{{ item.menu_item.name }}">
+                                <span class="fw-bold text-truncate small min-w-0 {% if item.is_cancelled %}text-decoration-line-through text-muted{% endif %}" title="{{ item.menu_item.name }}">
                                     {{ item.menu_item.name }}
                                 </span>
                                 {% if item.is_extra %}
-                                    <span class="badge bg-warning text-dark font-monospace flex-shrink-0" style="font-size: 0.65rem;">+Extra</span>
+                                    <span class="badge bg-warning ma-mono flex-shrink-0" style="font-size: 0.65rem;">+Extra</span>
                                 {% endif %}
                             </div>
 
@@ -511,34 +433,34 @@
 
         <!-- Separate Bill & Payment Summary Card -->
         <div class="card border-0 shadow-sm rounded-4 p-3 mb-4">
-            <h6 class="fw-bold text-dark mb-3 d-flex align-items-center gap-2">
+            <h6 class="ma-display fw-bold mb-3 d-flex align-items-center gap-2">
                 <i class="bi bi-receipt-cutoff text-success"></i> Bill & Payment Details
             </h6>
 
-            <div class="bg-light p-3 rounded-3 small mb-3">
+            <div class="bg-body-tertiary p-3 rounded-3 small mb-3 border">
                 <div class="d-flex justify-content-between text-muted py-1">
                     <span>Food Subtotal</span>
-                    <span class="font-monospace fw-semibold text-dark">₹{{ order.subtotal|floatformat:2 }}</span>
+                    <span class="ma-mono ma-tabular fw-semibold text-body">₹{{ order.subtotal|floatformat:2 }}</span>
                 </div>
                 <div class="d-flex justify-content-between text-muted py-1">
                     <span>GST Tax (8.25%)</span>
-                    <span class="font-monospace text-dark">₹{{ order.tax_amount|floatformat:2 }}</span>
+                    <span class="ma-mono ma-tabular text-body">₹{{ order.tax_amount|floatformat:2 }}</span>
                 </div>
                 <div class="d-flex justify-content-between text-muted py-1">
                     <span>Service Charge (5%)</span>
-                    <span class="font-monospace text-dark">₹{{ order.service_charge_amount|floatformat:2 }}</span>
+                    <span class="ma-mono ma-tabular text-body">₹{{ order.service_charge_amount|floatformat:2 }}</span>
                 </div>
 
                 {% if order.discount_amount > 0 %}
                 <div class="d-flex justify-content-between text-success py-1">
                     <span>Discount</span>
-                    <span class="font-monospace">-₹{{ order.discount_amount|floatformat:2 }}</span>
+                    <span class="ma-mono ma-tabular">-₹{{ order.discount_amount|floatformat:2 }}</span>
                 </div>
                 {% endif %}
 
-                <div class="d-flex justify-content-between fw-bold fs-6 text-dark border-top pt-2.5 mt-2">
+                <div class="d-flex justify-content-between fw-bold fs-6 border-top pt-2.5 mt-2">
                     <span>Total Amount</span>
-                    <span class="text-primary font-monospace fs-5">₹{{ order.total_amount|floatformat:2 }}</span>
+                    <span class="text-primary ma-mono ma-tabular fs-5">₹{{ order.total_amount|floatformat:2 }}</span>
                 </div>
 
                 <!-- Session Overall Bill Status -->
@@ -546,15 +468,15 @@
                 <div class="border-top pt-2.5 mt-2.5">
                     <div class="d-flex justify-content-between text-muted py-1">
                         <span>Group Bill Total:</span>
-                        <strong class="text-dark font-monospace">₹{{ session.total_amount|floatformat:2 }}</strong>
+                        <strong class="text-body ma-mono ma-tabular">₹{{ session.total_amount|floatformat:2 }}</strong>
                     </div>
                     <div class="d-flex justify-content-between text-success py-1">
                         <span>Amount Paid:</span>
-                        <span class="font-monospace">₹{{ session.total_paid|floatformat:2 }}</span>
+                        <span class="ma-mono ma-tabular">₹{{ session.total_paid|floatformat:2 }}</span>
                     </div>
                     <div class="d-flex justify-content-between fw-bold py-1 {% if session.balance_due > 0 %}text-danger{% else %}text-success{% endif %}">
                         <span>Balance Due:</span>
-                        <span class="font-monospace">₹{{ session.balance_due|floatformat:2 }}</span>
+                        <span class="ma-mono ma-tabular">₹{{ session.balance_due|floatformat:2 }}</span>
                     </div>
 
                     <!-- Refund Due Alert (if any excess paid before item/order cancellation) -->
@@ -565,7 +487,7 @@
                             <strong>Refund Due:</strong>
                             <span>₹{{ session.refund_due|floatformat:2 }}</span>
                         </div>
-                        <span class="badge bg-warning text-dark">Refund Pending</span>
+                        <span class="badge bg-warning">Refund Pending</span>
                     </div>
                     {% endif %}
                 </div>
@@ -575,7 +497,7 @@
             <!-- Bill Payment Actions -->
             <div class="d-flex flex-column" style="gap: 12px;">
                 {% if session and session.balance_due > 0 %}
-                <a href="{% url 'tables:customer_request_bill' table.table_number session.session_token %}" class="btn btn-outline-warning text-dark rounded-pill w-100 py-2.5 fw-semibold d-flex align-items-center justify-content-center gap-2">
+                <a href="{% url 'tables:customer_request_bill' table.table_number session.session_token %}" class="btn btn-outline-warning rounded-pill w-100 py-2.5 fw-semibold d-flex align-items-center justify-content-center gap-2">
                     <i class="bi bi-bell"></i>
                     <span>Request Bill at Table</span>
                 </a>
@@ -595,7 +517,7 @@
 
                 <!-- Close Session / Leave Table Button -->
                 {% if can_close_session %}
-                <button type="button" class="btn btn-dark rounded-pill w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2" onclick="openCloseSessionModal()">
+                <button type="button" class="btn btn-outline-secondary rounded-pill w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2" onclick="openCloseSessionModal()">
                     <i class="bi bi-box-arrow-right"></i>
                     <span>Leave Table & Free My Seats</span>
                 </button>
@@ -620,8 +542,8 @@
                     <div class="modal-body">
                         <p class="small text-muted mb-2">Are you sure you want to cancel the following item from your order?</p>
                         
-                        <div class="p-3 bg-light rounded-3 border mb-3">
-                            <div class="fw-bold text-dark" id="cancelItemName">Dish Name</div>
+                        <div class="p-3 bg-body-tertiary rounded-3 border mb-3">
+                            <div class="fw-bold" id="cancelItemName">Dish Name</div>
                             <div class="small text-muted d-flex justify-content-between mt-1">
                                 <span>Quantity: <strong id="cancelItemQty">1</strong></span>
                                 <span>Amount: <strong class="text-danger" id="cancelItemPrice">₹0.00</strong></span>
@@ -635,7 +557,7 @@
                         <input type="hidden" name="reason" value="Cancelled by Customer">
                     </div>
                     <div class="modal-footer border-0 pt-0 d-flex gap-2">
-                        <button type="button" class="btn btn-light rounded-pill flex-grow-1" data-bs-dismiss="modal">Keep Item</button>
+                        <button type="button" class="btn btn-outline-secondary rounded-pill flex-grow-1" data-bs-dismiss="modal">Keep Item</button>
                         <button type="submit" class="btn btn-danger rounded-pill flex-grow-1 fw-bold">Confirm Cancel</button>
                     </div>
                 </form>
@@ -667,7 +589,7 @@
                         <input type="hidden" name="reason" value="Cancelled Entire Order by Customer">
                     </div>
                     <div class="modal-footer border-0 pt-0 d-flex gap-2">
-                        <button type="button" class="btn btn-light rounded-pill flex-grow-1" data-bs-dismiss="modal">Go Back</button>
+                        <button type="button" class="btn btn-outline-secondary rounded-pill flex-grow-1" data-bs-dismiss="modal">Go Back</button>
                         <button type="submit" class="btn btn-danger rounded-pill flex-grow-1 fw-bold">Cancel Entire Order</button>
                     </div>
                 </form>
@@ -688,25 +610,24 @@
                         <div class="fs-1 text-primary mb-2">
                             <i class="bi bi-box-arrow-right"></i>
                         </div>
-                        <h5 class="fw-bold text-dark mb-2">Leave {{ table.display_name|default:table.table_number }}?</h5>
+                        <h5 class="fw-bold mb-2">Leave {{ table.display_name|default:table.table_number }}?</h5>
                         <p class="small text-muted mb-3">
                             This will close your ordering session and automatically release your occupied seats at {{ table.display_name|default:table.table_number }}.
                         </p>
-                        <div class="alert alert-light border small text-muted text-start py-2 px-3 rounded-3 mb-0">
+                        <div class="alert alert-info border small text-muted text-start py-2 px-3 rounded-3 mb-0">
                             <i class="bi bi-info-circle text-primary me-1"></i> If other companion groups are sitting at {{ table.display_name|default:table.table_number }}, their separate bills and seats remain active.
                         </div>
                     </div>
                     <div class="modal-footer border-0 pt-0 d-flex gap-2">
-                        <button type="button" class="btn btn-light rounded-pill flex-grow-1" data-bs-dismiss="modal">Stay Seated</button>
-                        <button type="submit" class="btn btn-dark rounded-pill flex-grow-1 fw-bold">Yes, Leave & Free Seats</button>
+                        <button type="button" class="btn btn-outline-secondary rounded-pill flex-grow-1" data-bs-dismiss="modal">Stay Seated</button>
+                        <button type="submit" class="btn btn-danger rounded-pill flex-grow-1 fw-bold">Yes, Leave & Free Seats</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
 
-    <!-- Bootstrap 5 JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    {% include 'includes/atelier_scripts.html' %}
 
     <script>
         function openCancelItemModal(itemId, itemName, qty, price, isCooking) {

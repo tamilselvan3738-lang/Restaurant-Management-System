@@ -6,11 +6,11 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
     <div class="min-w-0">
         <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
-            <h3 class="fw-bold mb-0 text-nowrap" style="font-size: 1.3rem;">Order: {{ order.order_number }}</h3>
+            <h3 class="ma-display fw-bold mb-0 text-nowrap" style="font-size: 1.45rem;">Order: <span class="ma-mono">{{ order.order_number }}</span></h3>
             <div class="d-inline-flex align-items-center gap-1.5 flex-nowrap">
                 <span class="badge bg-{{ order.badge_class }} text-nowrap align-middle" style="font-size: 0.82rem; padding: 0.35em 0.65em;">{{ order.get_status_display }}</span>
                 {% if order.session and order.session.session_name %}
-                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle fw-bold text-nowrap align-middle" style="font-size: 0.82rem; padding: 0.35em 0.65em;">
+                    <span class="badge bg-warning-subtle border border-warning-subtle fw-bold text-nowrap align-middle" style="font-size: 0.82rem; padding: 0.35em 0.65em;">
                         <i class="bi bi-people-fill me-1 text-warning"></i>{{ order.session.session_name }}
                     </span>
                 {% endif %}
@@ -35,7 +35,7 @@
     <!-- Left Column: Order Items Breakdown -->
     <div class="col-lg-8">
         {% if order.has_extra_items %}
-        <div class="card mb-4 border-warning bg-warning-subtle text-dark shadow-xs">
+        <div class="card mb-4 border-warning bg-warning-subtle shadow-xs">
             <div class="card-header bg-warning bg-opacity-25 py-2.5 d-flex justify-content-between align-items-center border-warning-subtle">
                 <h6 class="fw-bold mb-0 text-warning-emphasis"><i class="bi bi-fire me-2 text-warning"></i> Customer Added Extra Dishes (+{{ order.total_extra_quantity }} items)</h6>
                 <span class="badge bg-warning text-dark font-monospace fw-bold">+{{ order.total_extra_quantity }} extra</span>
@@ -45,7 +45,7 @@
                     <table class="table table-sm table-borderless align-middle mb-0">
                         <tbody>
                             {% for extra in order.extra_items %}
-                            <tr class="bg-white rounded-2 mb-1 shadow-2xs">
+                            <tr class="bg-body-tertiary rounded-2 mb-1 shadow-2xs">
                                 <td class="ps-2 py-2">
                                     <div class="d-flex align-items-center gap-2">
                                         <img src="{{ extra.menu_item.image_url }}" alt="{{ extra.menu_item.name }}" class="rounded" style="width: 32px; height: 32px; object-fit: cover;" onerror="this.onerror=null; this.src='/media/fallback?name={{ extra.menu_item.name|urlencode }}&category={{ extra.menu_item.category.slug|default:'' }}';">
@@ -85,7 +85,7 @@
                         Table {{ order.table.table_number|default:"Takeaway" }}
                     </span>
                     {% if order.session and order.session.session_name %}
-                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle fw-bold px-2.5 py-1">
+                    <span class="badge bg-warning-subtle border border-warning-subtle fw-bold px-2.5 py-1">
                         <i class="bi bi-people-fill me-1 text-warning"></i>{{ order.session.session_name }}
                     </span>
                     {% endif %}
@@ -172,8 +172,8 @@
 
         {% if order.special_instructions %}
         <div class="card bg-warning-subtle border-warning p-3 mb-4">
-            <h6 class="fw-bold text-dark mb-1"><i class="bi bi-info-circle me-1"></i> Order Special Instructions</h6>
-            <p class="mb-0 text-dark small">{{ order.special_instructions }}</p>
+            <h6 class="fw-bold text-warning-emphasis mb-1"><i class="bi bi-info-circle me-1"></i> Order Special Instructions</h6>
+            <p class="mb-0 text-body small">{{ order.special_instructions }}</p>
         </div>
         {% endif %}
 
@@ -214,7 +214,7 @@
                                 <td class="text-truncate" style="max-width: 200px;">{{ log.reason }}</td>
                                 <td class="text-danger font-monospace fw-bold text-nowrap text-end">{{ RESTAURANT_CURRENCY }}{{ log.amount_deducted|floatformat:2 }}</td>
                                 <td class="text-center">
-                                    <span class="badge {% if log.status == 'CANCELLED' or log.status == 'APPROVED' %}bg-danger{% elif log.status == 'REQUESTED' %}bg-warning text-dark{% else %}bg-secondary{% endif %} text-nowrap px-2 py-1">
+                                    <span class="badge {% if log.status == 'CANCELLED' or log.status == 'APPROVED' %}bg-danger{% elif log.status == 'REQUESTED' %}bg-warning{% else %}bg-secondary{% endif %} text-nowrap px-2 py-1">
                                         {{ log.get_status_display }}
                                     </span>
                                 </td>
@@ -351,11 +351,11 @@
                             {{ order.accepted_by.first_name|default:order.accepted_by.username|make_list|first|upper }}
                         </div>
                         <div class="min-w-0 flex-grow-1">
-                            <div class="fw-bold text-dark text-truncate" style="font-size: 0.95rem;">
+                            <div class="fw-bold text-body text-truncate" style="font-size: 0.95rem;">
                                 {{ order.accepted_by_name }}
                             </div>
                             <div class="d-flex align-items-center gap-1.5 mt-0.5">
-                                <span class="badge bg-secondary font-monospace" style="font-size: 0.68rem;">{{ order.accepted_by_employee_id }}</span>
+                                <span class="badge bg-secondary ma-mono" style="font-size: 0.68rem;">{{ order.accepted_by_employee_id }}</span>
                                 <span class="text-muted small">&bull; {{ order.accepted_by_designation|default:"Kitchen Staff" }}</span>
                             </div>
                         </div>
@@ -363,24 +363,24 @@
 
                     <div class="d-flex justify-content-between align-items-center mb-2 small">
                         <span class="text-muted"><i class="bi bi-calendar-check me-1"></i>Accepted At:</span>
-                        <strong class="font-monospace text-dark">{{ order.accepted_at|date:"M d, Y h:i A"|default:"-" }}</strong>
+                        <strong class="ma-mono text-body">{{ order.accepted_at|date:"M d, Y h:i A"|default:"-" }}</strong>
                     </div>
                     <div class="d-flex justify-content-between align-items-center mb-2 small">
                         <span class="text-muted"><i class="bi bi-fire me-1"></i>Cooking Started:</span>
-                        <strong class="font-monospace text-dark">{{ order.cooking_started_at|date:"h:i A"|default:"-" }}</strong>
+                        <strong class="ma-mono text-body">{{ order.cooking_started_at|date:"h:i A"|default:"-" }}</strong>
                     </div>
                     <div class="d-flex justify-content-between align-items-center mb-2 small">
                         <span class="text-muted"><i class="bi bi-bell me-1"></i>Food Ready:</span>
-                        <strong class="font-monospace text-dark">{{ order.ready_at|date:"h:i A"|default:"-" }}</strong>
+                        <strong class="ma-mono text-body">{{ order.ready_at|date:"h:i A"|default:"-" }}</strong>
                     </div>
                     <div class="d-flex justify-content-between align-items-center small">
                         <span class="text-muted"><i class="bi bi-check2-all me-1"></i>Served At:</span>
-                        <strong class="font-monospace text-dark">{{ order.served_at|date:"h:i A"|default:"-" }}</strong>
+                        <strong class="ma-mono text-body">{{ order.served_at|date:"h:i A"|default:"-" }}</strong>
                     </div>
                 {% else %}
                     <div class="text-center py-3 text-muted">
                         <i class="bi bi-hourglass-split fs-2 text-warning opacity-75 mb-2 d-block"></i>
-                        <h6 class="fw-bold text-dark mb-1">Waiting for Kitchen Staff Acceptance</h6>
+                        <h6 class="fw-bold text-body mb-1">Waiting for Kitchen Staff Acceptance</h6>
                         <p class="small text-muted mb-0">No kitchen employee has accepted this order yet. Any authorized kitchen staff can accept it.</p>
                     </div>
                 {% endif %}

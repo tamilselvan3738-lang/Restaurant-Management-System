@@ -9,7 +9,7 @@
     <!-- HEADER -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
         <div>
-            <h4 class="fw-bold mb-1 text-dark d-flex align-items-center gap-2">
+            <h4 class="ma-display fw-bold mb-1 d-flex align-items-center gap-2">
                 <i class="bi bi-shield-slash text-danger"></i> Kitchen Cancellation Management
             </h4>
             <p class="text-muted small mb-0">
@@ -24,22 +24,22 @@
     </div>
 
     <!-- FILTER TABS -->
-    <div class="card border-0 shadow-sm rounded-3 mb-4 bg-white">
+    <div class="card rounded-3 mb-4">
         <div class="card-body p-3">
             <div class="d-flex flex-wrap gap-2">
-                <a href="{% url 'chef:cancellations' %}" class="btn btn-sm rounded-pill {% if current_type == 'all' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                <a href="{% url 'chef:cancellations' %}" class="btn btn-sm rounded-pill {% if current_type == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                     All Cancellations
                 </a>
                 <a href="{% url 'chef:cancellations' %}?type=item" class="btn btn-sm rounded-pill {% if current_type == 'item' %}btn-primary{% else %}btn-outline-primary{% endif %}">
                     <i class="bi bi-card-checklist me-1"></i> Individual Items
                 </a>
-                <a href="{% url 'chef:cancellations' %}?type=order" class="btn btn-sm rounded-pill {% if current_type == 'order' %}btn-warning text-dark{% else %}btn-outline-warning text-dark{% endif %}">
+                <a href="{% url 'chef:cancellations' %}?type=order" class="btn btn-sm rounded-pill {% if current_type == 'order' %}btn-warning{% else %}btn-outline-warning{% endif %}">
                     <i class="bi bi-receipt me-1"></i> Entire Orders
                 </a>
                 <a href="{% url 'chef:cancellations' %}?type=pending" class="btn btn-sm rounded-pill {% if current_type == 'pending' %}btn-danger{% else %}btn-outline-danger{% endif %}">
                     <i class="bi bi-hourglass-split me-1"></i> Pending Admin Approval 
                     {% if pending_count > 0 %}
-                        <span class="badge bg-white text-danger ms-1">{{ pending_count }}</span>
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1 ma-mono">{{ pending_count }}</span>
                     {% endif %}
                 </a>
             </div>
@@ -47,7 +47,7 @@
     </div>
 
     <!-- LOGS TABLE -->
-    <div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card rounded-3">
         <div class="table-responsive">
             <table class="table align-middle mb-0">
                 <thead class="table-light small text-uppercase text-muted" style="font-size: 0.72rem;">
@@ -70,12 +70,12 @@
                             <!-- Date & Time -->
                             <td class="small text-muted" style="font-size: 0.74rem;">
                                 {{ log.created_at|date:"M d, Y" }}<br>
-                                <span class="fw-semibold text-dark">{{ log.created_at|date:"h:i A" }}</span>
+                                <span class="fw-semibold text-body ma-mono">{{ log.created_at|date:"h:i A" }}</span>
                             </td>
 
                             <!-- Order ID & Table -->
                             <td>
-                                <a href="{% url 'chef:order_detail' log.order.id %}" class="fw-bold text-decoration-none text-dark small">
+                                <a href="{% url 'chef:order_detail' log.order.id %}" class="fw-bold text-decoration-none text-primary ma-mono small">
                                     {{ log.order.order_number }}
                                 </a>
                                 <div class="small text-muted" style="font-size: 0.72rem;">
@@ -88,19 +88,19 @@
                                 <span class="badge {% if log.cancellation_type == 'ITEM' %}bg-primary-subtle text-primary border border-primary-subtle{% else %}bg-warning-subtle text-warning border border-warning-subtle{% endif %} mb-1" style="font-size: 0.65rem;">
                                     {{ log.get_cancellation_type_display }}
                                 </span>
-                                <div class="fw-semibold text-dark small">
+                                <div class="fw-semibold text-body small">
                                     {{ log.item_name }}
                                 </div>
                             </td>
 
                             <!-- Qty -->
                             <td>
-                                <span class="badge bg-light text-dark border small">{{ log.quantity }}</span>
+                                <span class="badge bg-body-tertiary border ma-mono small">{{ log.quantity }}</span>
                             </td>
 
                             <!-- Reason -->
                             <td>
-                                <div class="small text-dark" style="max-width: 260px;">
+                                <div class="small text-body" style="max-width: 260px;">
                                     {{ log.reason|default:"No reason stated" }}
                                 </div>
                                 {% if log.review_notes %}
@@ -116,13 +116,13 @@
                             </td>
 
                             <!-- Amount Deducted -->
-                            <td class="fw-semibold text-danger small">
+                            <td class="fw-semibold text-danger small ma-mono ma-tabular">
                                 -{{ RESTAURANT_CURRENCY|default:"₹" }}{{ log.amount_deducted }}
                             </td>
 
                             <!-- Status Badge -->
                             <td>
-                                <span class="badge {% if log.status == 'CANCELLED' or log.status == 'APPROVED' %}bg-danger{% elif log.status == 'REQUESTED' %}bg-warning text-dark{% else %}bg-secondary{% endif %} px-2 py-1" style="font-size: 0.72rem;">
+                                <span class="badge {% if log.status == 'CANCELLED' or log.status == 'APPROVED' %}bg-danger{% elif log.status == 'REQUESTED' %}bg-warning{% else %}bg-secondary{% endif %} px-2 py-1" style="font-size: 0.72rem;">
                                     {{ log.get_status_display }}
                                 </span>
                             </td>

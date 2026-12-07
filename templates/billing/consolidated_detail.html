@@ -5,15 +5,16 @@
 {% block extra_css %}
 <style>
 .detail-card {
-    border-radius: 16px;
-    border: 1px solid var(--bs-border-color, #e2e8f0);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background-color: var(--ma-bg-card);
 }
 .balance-pill {
     font-size: 1.1rem;
     font-weight: 700;
 }
 .dish-row:hover {
-    background-color: var(--bs-tertiary-bg, rgba(0,0,0,0.02));
+    background-color: var(--ma-bg-secondary);
 }
 </style>
 {% endblock %}
@@ -56,7 +57,7 @@
         <a href="{% url 'billing:consolidated_list' %}" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center justify-content-center gap-1.5 shadow-xs flex-fill flex-md-grow-0">
             <i class="bi bi-collection"></i> All Consolidated
         </a>
-        <a href="{% url 'billing:consolidated_print' bill.id %}" target="_blank" class="btn btn-outline-dark btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center justify-content-center gap-1.5 shadow-xs flex-fill flex-md-grow-0">
+        <a href="{% url 'billing:consolidated_print' bill.id %}" target="_blank" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center justify-content-center gap-1.5 shadow-xs flex-fill flex-md-grow-0">
             <i class="bi bi-printer"></i> Print Invoice
         </a>
         {% if can_void %}
@@ -112,14 +113,14 @@
                                     </div>
                                 </td>
                                 <td>
-                                    <div class="fw-semibold text-dark">
+                                    <div class="fw-semibold text-body">
                                         <i class="bi bi-grid-3x3-gap text-muted"></i> Table {% if inv.table %}{{ inv.table.table_number }}{% else %}N/A{% endif %}
                                     </div>
                                     <div class="small text-primary">
                                         <i class="bi bi-people"></i> {% if inv.session and inv.session.session_name %}{{ inv.session.session_name }}{% else %}{{ inv.customer_name|default:"Guest Group" }}{% endif %}
                                     </div>
                                 </td>
-                                <td class="text-end font-monospace fw-bold text-dark">
+                                <td class="text-end ma-mono ma-tabular fw-bold text-body">
                                     ₹{{ inv.total_amount|floatformat:2 }}
                                 </td>
                                 <td class="text-end">
@@ -166,20 +167,20 @@
                         <tbody>
                             {% for d in combined_dishes %}
                             <tr class="dish-row">
-                                <td class="fw-semibold text-dark">
+                                <td class="fw-semibold text-body">
                                     {{ d.item_name }}
                                 </td>
                                 <td class="small">
-                                    <span class="badge bg-light text-dark border">T-{{ d.table }}</span>
+                                    <span class="badge bg-body-tertiary border">T-{{ d.table }}</span>
                                     <span class="text-muted">{{ d.session }}</span>
                                 </td>
-                                <td class="text-center font-monospace fw-bold">
+                                <td class="text-center ma-mono fw-bold">
                                     ×{{ d.quantity }}
                                 </td>
-                                <td class="text-end font-monospace text-muted">
+                                <td class="text-end ma-mono ma-tabular text-muted">
                                     ₹{{ d.unit_price|floatformat:2 }}
                                 </td>
-                                <td class="text-end font-monospace fw-bold text-dark">
+                                <td class="text-end ma-mono ma-tabular fw-bold text-body">
                                     ₹{{ d.total_price|floatformat:2 }}
                                 </td>
                             </tr>
@@ -342,7 +343,7 @@
                         {{ payment_form.payment_method }}
                     </div>
 
-                    <div id="cashFields" class="p-3 bg-light rounded-3 border mb-3">
+                    <div id="cashFields" class="p-3 bg-body-tertiary rounded-3 border mb-3">
                         <div class="mb-2">
                             <label class="form-label small fw-bold text-muted">Cash Tendered by Customer (₹)</label>
                             <div class="input-group">
@@ -369,7 +370,7 @@
                         {{ payment_form.notes }}
                     </div>
 
-                    <button type="submit" class="btn btn-warning btn-lg w-100 fw-bold text-dark shadow-sm d-flex align-items-center justify-content-center gap-2">
+                    <button type="submit" class="btn btn-warning btn-lg w-100 fw-bold shadow-sm d-flex align-items-center justify-content-center gap-2">
                         <i class="bi bi-check2-circle"></i> Collect Consolidated Payment
                     </button>
                 </form>

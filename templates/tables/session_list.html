@@ -6,7 +6,7 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
     <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
-            <h3 class="fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
+            <h3 class="ma-display fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
                 <span>Customer Sessions &amp; Separate Bills</span>
             </h3>
             <span class="badge bg-primary rounded-pill px-3 py-1 text-nowrap flex-shrink-0">{{ total_active }} Active Groups</span>
@@ -35,7 +35,7 @@
             <a href="?status=ACTIVE" class="btn btn-sm {% if status_filter == 'ACTIVE' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                 Active Dining
             </a>
-            <a href="?status=BILL_REQUESTED" class="btn btn-sm {% if status_filter == 'BILL_REQUESTED' %}btn-warning text-dark{% else %}btn-outline-warning text-dark{% endif %}">
+            <a href="?status=BILL_REQUESTED" class="btn btn-sm {% if status_filter == 'BILL_REQUESTED' %}btn-warning{% else %}btn-outline-warning{% endif %}">
                 Bill Requested
             </a>
             <a href="?status=COMPLETED" class="btn btn-sm {% if status_filter == 'COMPLETED' %}btn-success{% else %}btn-outline-secondary{% endif %}">
@@ -67,18 +67,18 @@
                 <tr>
                     <td>
                         <div class="fw-bold d-flex align-items-center gap-2">
-                            <span class="badge bg-dark">Table {{ sess.table.table_number }}</span>
+                            <span class="badge bg-primary-subtle border border-primary-subtle">Table {{ sess.table.table_number }}</span>
                             <span>{{ sess.session_name }}</span>
                         </div>
                         <div class="small text-muted">Customer: {{ sess.customer_name }}</div>
                     </td>
                     <td>
-                        <span class="badge bg-light text-primary border font-monospace fs-6 px-2.5 py-1">
+                        <span class="badge bg-body-tertiary text-primary border ma-mono fs-6 px-2.5 py-1">
                             {{ sess.join_code }}
                         </span>
                     </td>
                     <td>
-                        <span class="badge bg-light text-dark border">
+                        <span class="badge bg-body-tertiary border">
                             <i class="bi bi-people-fill me-1"></i>{{ sess.guest_count }}
                         </span>
                     </td>
@@ -87,10 +87,10 @@
                             {{ sess.orders.count }} Orders ({{ sess.total_items_count }} items)
                         </span>
                     </td>
-                    <td class="fw-bold">
+                    <td class="fw-bold ma-mono ma-tabular">
                         ₹{{ sess.total_amount }}
                     </td>
-                    <td class="text-success fw-semibold">
+                    <td class="text-success fw-semibold ma-mono ma-tabular">
                         ₹{{ sess.total_paid }}
                     </td>
                     <td>

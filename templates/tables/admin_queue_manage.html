@@ -5,67 +5,55 @@
 {% block extra_css %}
 <style>
 .queue-kpi-card {
-    border-radius: 16px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08));
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background: var(--ma-bg-card);
     padding: 16px 18px;
     transition: transform 0.18s ease;
 }
 .queue-kpi-card:hover {
     transform: translateY(-2px);
 }
-[data-bs-theme="dark"] .queue-kpi-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
-}
 
 /* Queue Entry Cards */
 .queue-entry-card {
-    border-radius: 18px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08)) !important;
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border) !important;
+    background: var(--ma-bg-card);
     transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
     display: flex;
     flex-direction: column;
 }
 .queue-entry-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.09);
+    transform: translateY(-2px);
+    box-shadow: var(--ma-shadow-md);
 }
 .queue-entry-card.status-waiting {
-    border-left: 5px solid #f59e0b !important;
+    border-left: 5px solid var(--ma-warning) !important;
 }
 .queue-entry-card.status-called {
-    border-left: 5px solid #06b6d4 !important;
+    border-left: 5px solid var(--ma-info) !important;
 }
 .queue-entry-card.status-assigned {
-    border-left: 5px solid #10b981 !important;
+    border-left: 5px solid var(--ma-teal) !important;
 }
 .queue-entry-card.status-seated {
-    border-left: 5px solid #059669 !important;
-    opacity: 0.88;
+    border-left: 5px solid var(--ma-success) !important;
+    opacity: 0.9;
 }
 .queue-entry-card.status-noshow {
-    border-left: 5px solid #ef4444 !important;
-    opacity: 0.8;
+    border-left: 5px solid var(--ma-error) !important;
+    opacity: 0.85;
 }
 .queue-entry-card.status-cancelled {
-    border-left: 5px solid #6b7280 !important;
+    border-left: 5px solid var(--ma-text-muted) !important;
     opacity: 0.75;
 }
-[data-bs-theme="dark"] .queue-entry-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
-}
 .entry-info-box {
-    background-color: var(--bs-tertiary-bg, #f8fafc);
-    border: 1px solid var(--bs-border-color-translucent, #e2e8f0);
+    background-color: var(--ma-bg-secondary);
+    border: 1px solid var(--ma-border);
     border-radius: 12px;
     padding: 10px 14px;
-}
-[data-bs-theme="dark"] .entry-info-box {
-    background-color: rgba(255, 255, 255, 0.04) !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
 }
 .filter-pill-btn {
     border-radius: 9999px;
@@ -105,7 +93,7 @@
             </span>
             <span class="text-body-secondary small"><i class="bi bi-broadcast me-1"></i>Live Queue</span>
         </div>
-        <h2 class="h3 fw-bold mb-1">Digital Waiting List &amp; Live Queue</h2>
+        <h2 class="h3 ma-display fw-bold mb-1">Digital Waiting List &amp; Live Queue</h2>
         <p class="text-body-secondary small mb-0">Manage waiting parties, live table allocations, guest check-ins, and turnover.</p>
     </div>
 
@@ -170,25 +158,25 @@
             <!-- Left: Filter Pills -->
             <div class="col-12 col-xl-8">
                 <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <a href="?status=WAITING{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'WAITING' %}btn-warning text-dark{% else %}btn-outline-warning text-warning{% endif %}">
+                    <a href="?status=WAITING{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'WAITING' %}btn-warning{% else %}btn-outline-warning{% endif %}">
                         <i class="bi bi-hourglass-split me-1"></i> Waiting
-                        <span class="badge bg-warning bg-opacity-25 text-dark ms-1 rounded-pill">{{ total_waiting }}</span>
+                        <span class="badge bg-warning bg-opacity-25 ms-1 rounded-pill ma-mono">{{ total_waiting }}</span>
                     </a>
-                    <a href="?status=ASSIGNED{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'ASSIGNED' %}btn-info text-white{% else %}btn-outline-info text-info{% endif %}">
+                    <a href="?status=ASSIGNED{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'ASSIGNED' %}btn-info{% else %}btn-outline-info{% endif %}">
                         <i class="bi bi-pin-map me-1"></i> Table Assigned
-                        <span class="badge bg-info bg-opacity-25 text-white ms-1 rounded-pill">{{ total_assigned }}</span>
+                        <span class="badge bg-info bg-opacity-25 ms-1 rounded-pill ma-mono">{{ total_assigned }}</span>
                     </a>
                     <a href="?status=SEATED{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'SEATED' %}btn-success{% else %}btn-outline-success{% endif %}">
                         <i class="bi bi-check-all me-1"></i> Seated
-                        <span class="badge bg-success bg-opacity-25 text-success ms-1 rounded-pill">{{ total_seated }}</span>
+                        <span class="badge bg-success bg-opacity-25 ms-1 rounded-pill ma-mono">{{ total_seated }}</span>
                     </a>
                     <a href="?status=NO_SHOW{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'NO_SHOW' %}btn-danger{% else %}btn-outline-danger{% endif %}">
                         <i class="bi bi-person-x me-1"></i> No-Shows
-                        <span class="badge bg-danger bg-opacity-25 text-danger ms-1 rounded-pill">{{ total_noshow }}</span>
+                        <span class="badge bg-danger bg-opacity-25 ms-1 rounded-pill ma-mono">{{ total_noshow }}</span>
                     </a>
                     <a href="?status=CANCELLED{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'CANCELLED' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">
                         <i class="bi bi-x-circle me-1"></i> Cancelled
-                        <span class="badge bg-secondary bg-opacity-25 text-white ms-1 rounded-pill">{{ total_cancelled }}</span>
+                        <span class="badge bg-secondary bg-opacity-25 ms-1 rounded-pill ma-mono">{{ total_cancelled }}</span>
                     </a>
                     <a href="?status=ALL{% if query %}&q={{ query }}{% endif %}" class="btn filter-pill-btn {% if status_filter == 'ALL' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                         <i class="bi bi-list-nested me-1"></i> All
@@ -260,7 +248,7 @@
                     <span class="text-body-secondary small">
                         <i class="bi bi-clock me-1"></i>Joined: <strong>{{ entry.created_at|date:"g:i A" }}</strong>
                     </span>
-                    <span class="badge bg-light text-dark border rounded-pill small">
+                    <span class="badge bg-body-tertiary border rounded-pill small">
                         <i class="bi bi-stopwatch me-1 text-primary"></i>{{ entry.wait_time_display }}
                     </span>
                 </div>

@@ -14,16 +14,12 @@
 .sticky-filter-bar {
     position: -webkit-sticky;
     position: sticky;
-    top: var(--top-navbar-height, 65px);
+    top: var(--top-navbar-height, 64px);
     z-index: 1010;
-    background-color: var(--bs-card-bg, #ffffff) !important;
+    background-color: var(--ma-bg-card) !important;
+    border-color: var(--ma-border) !important;
     transition: top 0.2s ease, box-shadow 0.2s ease;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08) !important;
-}
-[data-bs-theme="dark"] .sticky-filter-bar {
-    background-color: #1e2227 !important;
-    border-color: #2d333b !important;
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4) !important;
+    box-shadow: var(--ma-shadow-md) !important;
 }
 @media (max-width: 576px) {
     .orders-header-actions {
@@ -49,14 +45,14 @@
 <div style="display:none;">{% csrf_token %}</div>
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
     <div>
-        <h3 class="fw-bold mb-1"><i class="bi bi-receipt-cutoff me-2 text-primary"></i> Orders Management</h3>
+        <h3 class="ma-display fw-bold mb-1"><i class="bi bi-receipt-cutoff me-2 text-primary"></i> Orders Management</h3>
         <p class="text-muted small mb-0">Track live orders, kitchen readiness, customer bills, and checkout tickets</p>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap orders-header-actions">
         <a href="javascript:history.back()" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 shadow-xs">
             <i class="bi bi-arrow-left"></i> Back
         </a>
-        <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-warning btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 shadow-xs fw-semibold text-dark">
+        <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-warning btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center gap-1.5 shadow-xs fw-semibold">
             <i class="bi bi-intersect"></i> Merge Customer Bills
         </a>
         <span class="badge bg-success-subtle text-success border border-success-subtle py-2 px-3 rounded-pill d-inline-flex align-items-center gap-2 shadow-xs">
@@ -75,19 +71,19 @@
                 <a href="?status=active{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'active' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-receipt me-1"></i> Active
                 </a>
-                <a href="?status=PENDING{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'PENDING' %}btn-warning text-dark fw-bold{% else %}btn-outline-secondary{% endif %}">
+                <a href="?status=PENDING{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'PENDING' %}btn-warning fw-bold{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-hourglass-split me-1"></i> New
                 </a>
                 <a href="?status=PREPARING{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'PREPARING' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-fire me-1"></i> Preparing
                 </a>
-                <a href="?status=READY{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'READY' %}btn-info text-white fw-bold{% else %}btn-outline-secondary{% endif %}">
+                <a href="?status=READY{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'READY' %}btn-info fw-bold{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-bell-fill me-1"></i> Ready
                 </a>
                 <a href="?status=completed{% if chef_filter %}&chef={{ chef_filter }}{% endif %}" class="btn btn-sm {% if status_filter == 'completed' %}btn-success{% else %}btn-outline-secondary{% endif %}">
                     <i class="bi bi-check-circle me-1"></i> Completed
                 </a>
-                <a href="?delayed=1{% if status_filter %}&status={{ status_filter }}{% endif %}" class="btn btn-sm {% if delayed_filter == '1' %}btn-danger text-white fw-bold{% else %}btn-outline-danger{% endif %}">
+                <a href="?delayed=1{% if status_filter %}&status={{ status_filter }}{% endif %}" class="btn btn-sm {% if delayed_filter == '1' %}btn-danger fw-bold{% else %}btn-outline-danger{% endif %}">
                     <i class="bi bi-exclamation-triangle-fill me-1"></i> Delayed (>5m)
                 </a>
                 <a href="?status=all" class="btn btn-sm {% if status_filter == 'all' and not delayed_filter and not chef_filter %}btn-secondary{% else %}btn-outline-secondary{% endif %}">
@@ -126,7 +122,7 @@
                 <!-- 1. Card Header: Order # + Timestamp + Status Badge -->
                 <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
                     <div>
-                        <a href="{% url 'orders:detail' order.id %}" class="fw-bold fs-5 text-primary text-decoration-none">
+                        <a href="{% url 'orders:detail' order.id %}" class="fw-bold fs-5 text-primary text-decoration-none ma-mono">
                             {{ order.order_number }}
                         </a>
                         <div class="text-muted small mt-1">
@@ -160,18 +156,18 @@
 
                 <!-- 1b. Extra Added Items Alert Notification Banner -->
                 {% if order.has_unseen_extra %}
-                    <div class="alert alert-warning border border-warning py-2 px-3 mb-3 rounded-3 d-flex align-items-center justify-content-between shadow-xs extra-notification-box" id="extra-notice-{{ order.id }}" style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);">
+                    <div class="alert alert-warning bg-warning-subtle border border-warning py-2 px-3 mb-3 rounded-3 d-flex align-items-center justify-content-between shadow-xs extra-notification-box" id="extra-notice-{{ order.id }}">
                         <div class="d-flex align-items-center gap-2 flex-wrap orders-header-actions">
                             <span class="spinner-grow spinner-grow-sm text-warning flex-shrink-0" role="status" style="width: 9px; height: 9px;"></span>
                             <div>
-                                <div class="fw-bold text-dark d-flex align-items-center gap-1" style="font-size: 0.8rem;">
+                                <div class="fw-bold text-warning-emphasis d-flex align-items-center gap-1" style="font-size: 0.8rem;">
                                     <i class="bi bi-bell-fill text-warning"></i> Extra Dishes Added!
                                 </div>
                                 <div class="text-muted" style="font-size: 0.7rem;">Customer added more food to this table</div>
                             </div>
                         </div>
                         <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-2">
-                            <span class="badge bg-warning text-dark font-monospace fw-bold" style="font-size: 0.72rem;">
+                            <span class="badge bg-warning ma-mono fw-bold" style="font-size: 0.72rem;">
                                 +{{ order.total_extra_quantity }} item{{ order.total_extra_quantity|pluralize }}
                             </span>
                             <button type="button" class="btn-close" style="font-size: 0.65rem;" title="Acknowledge notification" onclick="dismissExtraNotice({{ order.id }}, this, event)"></button>
@@ -180,7 +176,7 @@
                 {% endif %}
 
                 <!-- 2. Order Details Box (Stacked One After Another) -->
-                <div class="p-3 rounded-3 bg-light border mb-3">
+                <div class="p-3 rounded-3 bg-body-tertiary border mb-3">
                     <!-- Line A: Type, Table & Item Count -->
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom">
                         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -193,7 +189,7 @@
                                 </span>
                             {% endif %}
                             {% if order.session and order.session.session_name %}
-                                <span class="badge bg-warning-subtle text-dark border border-warning-subtle text-nowrap fw-bold" style="font-size: 0.75rem;">
+                                <span class="badge bg-warning-subtle border border-warning-subtle text-nowrap fw-bold" style="font-size: 0.75rem;">
                                     <i class="bi bi-people-fill me-1 text-warning"></i>{{ order.session.session_name }}
                                 </span>
                             {% endif %}
@@ -328,13 +324,13 @@
                             <span class="fw-bold text-warning-emphasis text-uppercase d-flex align-items-center gap-2" style="font-size: 0.72rem; letter-spacing: 0.05em;">
                                 <i class="bi bi-fire text-warning"></i> Recently Added Dishes
                             </span>
-                            <span class="badge bg-warning text-dark fw-bold font-monospace" style="font-size: 0.68rem;">
+                            <span class="badge bg-warning fw-bold ma-mono" style="font-size: 0.68rem;">
                                 +{{ order.total_extra_quantity }} extra
                             </span>
                         </div>
                         <div class="d-flex flex-column gap-2">
                             {% for extra_item in order.extra_items %}
-                                <div class="d-flex justify-content-between align-items-center bg-white p-2 rounded-2 border border-warning-subtle shadow-xs">
+                                <div class="d-flex justify-content-between align-items-center bg-body-tertiary p-2 rounded-2 border border-warning-subtle shadow-xs">
                                     <div class="d-flex align-items-center gap-2 text-truncate me-2" style="min-width: 0;">
                                         <img src="{{ extra_item.menu_item.image_url }}" alt="{{ extra_item.menu_item.name }}" 
                                              class="rounded-2 shadow-xs flex-shrink-0" 
@@ -342,8 +338,8 @@
                                              onerror="this.onerror=null; this.src='/media/fallback?name={{ item.menu_item.name|urlencode }}&category={{ item.menu_item.category.slug|default:'' }}';">
                                         <div class="text-truncate">
                                             <div class="d-flex align-items-center gap-1">
-                                                <span class="badge bg-warning text-dark fw-bold font-monospace" style="font-size: 0.72rem;">+{{ extra_item.extra_quantity }}x</span>
-                                                <span class="text-dark fw-semibold text-truncate small" title="{{ extra_item.menu_item.name }}">{{ extra_item.menu_item.name }}</span>
+                                                <span class="badge bg-warning fw-bold ma-mono" style="font-size: 0.72rem;">+{{ extra_item.extra_quantity }}x</span>
+                                                <span class="text-body fw-semibold text-truncate small" title="{{ extra_item.menu_item.name }}">{{ extra_item.menu_item.name }}</span>
                                             </div>
                                             {% if extra_item.initial_quantity > 0 %}
                                                 <div class="text-muted ps-1" style="font-size: 0.68rem;">
@@ -380,7 +376,7 @@
                         <span class="text-muted small fw-semibold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.05em;">
                             Total Amount
                         </span>
-                        <div class="fs-4 fw-bold text-primary text-nowrap">
+                        <div class="fs-4 fw-bold text-primary text-nowrap ma-mono ma-tabular">
                             {{ RESTAURANT_CURRENCY }}{{ order.subtotal|floatformat:2 }}
                         </div>
                     </div>

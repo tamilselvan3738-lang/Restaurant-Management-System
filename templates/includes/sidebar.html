@@ -1,0 +1,756 @@
+{% load static %}
+<aside class="sidebar" id="sidebar" aria-label="Primary Navigation">
+    <!-- Desktop Sidebar Brand -->
+    <a href="{% url 'dashboard:index' %}" class="sidebar-brand d-none d-lg-flex {% if RESTAURANT_LOGO_URL %}has-logo{% endif %}" title="{{ RESTAURANT_NAME }}">
+        {% if RESTAURANT_LOGO_URL %}
+            <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" class="brand-logo-img" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
+            <div class="ma-brand-meta min-w-0 ms-1">
+                <div class="brand-text text-truncate">{{ RESTAURANT_NAME }}</div>
+                <div class="ma-brand-sub text-truncate">Growwpark Atelier</div>
+            </div>
+        {% else %}
+            <div class="brand-logo-placeholder">
+                <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }}"></i>
+            </div>
+            <div class="ma-brand-meta min-w-0">
+                <div class="brand-text text-truncate">{{ RESTAURANT_NAME }}</div>
+                <div class="ma-brand-sub text-truncate">Growwpark Atelier</div>
+            </div>
+        {% endif %}
+    </a>
+
+    <!-- Mobile & Tablet Sidebar Header -->
+    <div class="sidebar-brand d-flex d-lg-none align-items-center justify-content-between position-relative {% if RESTAURANT_LOGO_URL %}has-logo{% endif %}">
+        <a href="{% url 'dashboard:index' %}" class="d-flex align-items-center gap-2 text-decoration-none overflow-hidden flex-grow-1" title="{{ RESTAURANT_NAME }}">
+            {% if RESTAURANT_LOGO_URL %}
+                <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" class="brand-logo-img" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
+            {% else %}
+                <div class="brand-logo-placeholder">
+                    <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }}"></i>
+                </div>
+            {% endif %}
+            <div class="ma-brand-meta min-w-0">
+                <div class="brand-text text-truncate">{{ RESTAURANT_NAME }}</div>
+                <div class="ma-brand-sub text-truncate">Growwpark Atelier</div>
+            </div>
+        </a>
+        <button type="button" class="btn btn-sm btn-link p-1 flex-shrink-0 ms-2" style="color: var(--ma-text-secondary);" id="sidebarCloseBtn" aria-label="Close navigation menu">
+            <i data-lucide="x" style="width:18px;height:18px;"></i>
+        </button>
+    </div>
+
+    <!-- Mobile Drawer User Summary -->
+    <div class="d-lg-none border-bottom px-3 py-3" style="background: rgba(33, 27, 43, 0.55);">
+        <div class="d-flex align-items-center gap-2.5 mb-2.5">
+            <div class="ma-avatar-circle">
+                {{ user.first_name|default:user.username|slice:":1"|upper }}
+            </div>
+            <div class="min-w-0 flex-grow-1">
+                <div class="fw-semibold small text-truncate" style="color: var(--ma-porcelain);">{{ user.get_full_name|default:user.username }}</div>
+                <div class="ma-mono text-truncate" style="font-size: 0.72rem; color: var(--ma-text-muted);">@{{ user.username }}</div>
+                <span class="badge badge-role text-uppercase mt-1">{% if user.is_superuser %}SUPER ADMIN{% else %}{{ user.get_role_display }}{% endif %}</span>
+            </div>
+        </div>
+        <div class="d-flex gap-2 mb-2">
+            <a href="{% url 'accounts:profile' %}" class="btn btn-sm btn-outline-secondary flex-grow-1 py-1 px-2 text-decoration-none" style="font-size: 0.76rem;">
+                <i class="bi bi-person me-1"></i> Profile
+            </a>
+            <a href="{% url 'accounts:logout' %}" class="btn btn-sm btn-outline-danger flex-grow-1 py-1 px-2 text-decoration-none" style="font-size: 0.76rem;">
+                <i class="bi bi-box-arrow-right me-1"></i> Log Out
+            </a>
+        </div>
+        <div class="d-flex align-items-center justify-content-between px-2.5 py-1.5 rounded-3 border mb-2" style="background: var(--ma-bg-secondary); font-size: 0.75rem;">
+            <span style="color: var(--ma-text-muted);"><i class="bi bi-clock-history me-1" style="color: var(--ma-copper-text);"></i> Local Time</span>
+            <strong class="ma-mono" style="color: var(--ma-porcelain);" id="liveTimeMobile"></strong>
+        </div>
+        <div class="sidebar-theme-panel d-flex align-items-center justify-content-between px-2.5 py-1.5 rounded-3 border" style="background: var(--ma-bg-secondary); font-size: 0.75rem;">
+            <span style="color: var(--ma-text-muted);"><i class="bi bi-palette2 me-1" style="color: var(--ma-copper-text);"></i> Atelier Tone</span>
+            <button type="button" id="themeToggleMobile" onclick="toggleTheme()" class="btn btn-sm btn-outline-secondary rounded-pill py-0.5 px-2.5 d-inline-flex align-items-center gap-1.5" style="font-size: 0.74rem;" aria-label="Switch display tone">
+                <i id="themeIconMobile" class="bi bi-moon-stars-fill" style="color: var(--ma-copper-text);"></i>
+                <span id="themeLabelMobile" class="fw-medium">Midnight</span>
+            </button>
+        </div>
+    </div>
+
+    <ul class="sidebar-menu">
+        {% if user.is_superuser or user.role == 'ADMIN' %}
+            {% if not user.is_superuser %}
+            <li>
+                <button class="ma-nav-group-btn" type="button" data-bs-toggle="collapse" data-bs-target="#navGroupOps" aria-expanded="true">
+                    <span>Operations &amp; Ordering</span>
+                    <i class="bi bi-chevron-down ma-group-chevron"></i>
+                </button>
+                <ul class="list-unstyled collapse show" id="navGroupOps">
+                    <li>
+                        <a href="{% url 'dashboard:index' %}" data-ma-tooltip="Dashboard Overview" class="{% if request.resolver_match.app_name == 'dashboard' and request.resolver_match.url_name == 'index' %}active{% endif %}">
+                            <i data-lucide="layout-dashboard"></i>
+                            <span class="nav-label-text">Dashboard Overview</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'orders:list' %}" data-ma-tooltip="Order Management" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' %}active{% endif %}">
+                            <i data-lucide="clipboard-list"></i>
+                            <span class="nav-label-text">Order Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'orders:cancelled_orders' %}" data-ma-tooltip="Cancelled Orders" class="{% if request.resolver_match.url_name == 'cancelled_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-cancellation-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                            <div class="d-flex align-items-center gap-2">
+                                <i data-lucide="x-circle" style="color: var(--ma-error-text);"></i>
+                                <span class="nav-label-text">Cancelled Orders</span>
+                            </div>
+                            {% if unseen_cancellations_count > 0 and request.resolver_match.url_name != 'cancelled_orders' %}
+                                <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill" id="sidebar-cancellation-badge" style="font-size: 0.7rem;">{{ unseen_cancellations_count }}</span>
+                            {% else %}
+                                <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                            {% endif %}
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'orders:extra_food_orders' %}" data-ma-tooltip="Extra Food Orders" class="{% if request.resolver_match.url_name == 'extra_food_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-extra-food-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                            <div class="d-flex align-items-center gap-2">
+                                <i data-lucide="flame" style="color: var(--ma-warning-text);"></i>
+                                <span class="nav-label-text">Extra Food Orders</span>
+                            </div>
+                            {% if unseen_extra_food_count > 0 and request.resolver_match.url_name != 'extra_food_orders' %}
+                                <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_extra_food_count }}</span>
+                            {% else %}
+                                <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                            {% endif %}
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'tables:floor_plan' %}" data-ma-tooltip="Table Management" class="{% if request.resolver_match.app_name == 'tables' and request.resolver_match.url_name == 'floor_plan' %}active{% endif %}">
+                            <i data-lucide="grid-3x3"></i>
+                            <span class="nav-label-text">Table Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'tables:admin_service_requests' %}" data-ma-tooltip="Service Requests" class="{% if 'service_requests' in request.resolver_match.url_name %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.pending-service-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                            <div class="d-flex align-items-center gap-2">
+                                <i data-lucide="bell-ring" style="color: var(--ma-warning-text);"></i>
+                                <span class="nav-label-text">Service Requests</span>
+                            </div>
+                            {% if pending_service_requests_count > 0 and 'service_requests' not in request.resolver_match.url_name and 'waiter_requests' not in request.resolver_match.url_name %}
+                                <span class="badge bg-warning rounded-pill px-2 py-0.5 pending-service-requests-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ pending_service_requests_count }}</span>
+                            {% else %}
+                                <span class="badge bg-warning rounded-pill px-2 py-0.5 pending-service-requests-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                            {% endif %}
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'tables:waiter_assignments' %}" data-ma-tooltip="Waiter Assignments" class="{% if 'waiter_assignments' in request.resolver_match.url_name %}active{% endif %}">
+                            <i data-lucide="git-branch"></i>
+                            <span class="nav-label-text">Waiter Assignments</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'tables:seat_management' %}" data-ma-tooltip="Seat Occupancy" class="{% if request.resolver_match.url_name == 'seat_management' or request.resolver_match.url_name == 'seat_audit_logs' %}active{% endif %}">
+                            <i data-lucide="armchair"></i>
+                            <span class="nav-label-text">Seat Occupancy</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'tables:table_qr_print_all' %}" data-ma-tooltip="QR Code Management" class="{% if request.resolver_match.url_name == 'table_qr_print_all' %}active{% endif %}">
+                            <i data-lucide="qr-code"></i>
+                            <span class="nav-label-text">QR Code Management</span>
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <li>
+                <button class="ma-nav-group-btn" type="button" data-bs-toggle="collapse" data-bs-target="#navGroupBilling" aria-expanded="true">
+                    <span>Billing &amp; Settlement</span>
+                    <i class="bi bi-chevron-down ma-group-chevron"></i>
+                </button>
+                <ul class="list-unstyled collapse show" id="navGroupBilling">
+                    <li>
+                        <a href="{% url 'billing:bill_request_list' %}" data-ma-tooltip="Bill Requests" class="sidebar-bill-request-btn justify-content-between {% if 'bill_request' in request.resolver_match.url_name %}active{% endif %} {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}has-pending{% endif %}" title="{% if pending_bill_request_table and pending_bill_requests_count > 0 %}Table {{ pending_bill_request_table }} requested bill{% else %}Customer Bill Requests{% endif %}" onclick="document.querySelectorAll('.pending-bill-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); }); document.querySelectorAll('.sidebar-bill-request-btn').forEach(btn => btn.classList.remove('has-pending'));">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi bi-bell-fill bill-icon"></i>
+                                <span class="bill-label">Bill Requests</span>
+                            </div>
+                            {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}
+                                <span class="bill-count-badge pending-bill-requests-badge sidebar-badge-pill">{{ pending_bill_requests_count }}</span>
+                            {% else %}
+                                <span class="bill-count-badge pending-bill-requests-badge sidebar-badge-pill d-none" style="display: none !important;"></span>
+                            {% endif %}
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'billing:merge_bills_select' %}" data-ma-tooltip="Merge Customer Bills" class="{% if 'merge' in request.resolver_match.url_name %}active{% endif %}">
+                            <i data-lucide="combine"></i>
+                            <span class="nav-label-text">Merge Customer Bills</span>
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <li>
+                <button class="ma-nav-group-btn" type="button" data-bs-toggle="collapse" data-bs-target="#navGroupCatalog" aria-expanded="true">
+                    <span>Catalog &amp; Stock</span>
+                    <i class="bi bi-chevron-down ma-group-chevron"></i>
+                </button>
+                <ul class="list-unstyled collapse show" id="navGroupCatalog">
+                    <li>
+                        <a href="{% url 'menu:list' %}" data-ma-tooltip="Menu Management" class="{% if request.resolver_match.app_name == 'menu' and request.resolver_match.url_name == 'list' %}active{% endif %}">
+                            <i data-lucide="utensils"></i>
+                            <span class="nav-label-text">Menu Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'menu:combo_list' %}" data-ma-tooltip="Food Combos" class="{% if request.resolver_match.app_name == 'menu' and 'combo' in request.resolver_match.url_name %}active{% endif %}">
+                            <i data-lucide="package-plus"></i>
+                            <span class="nav-label-text">Food Combos</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'menu:categories' %}" data-ma-tooltip="Category Management" class="{% if request.resolver_match.url_name == 'categories' %}active{% endif %}">
+                            <i data-lucide="tags"></i>
+                            <span class="nav-label-text">Category Management</span>
+                        </a>
+                    </li>
+                </ul>
+            </li>
+
+            <li>
+                <button class="ma-nav-group-btn" type="button" data-bs-toggle="collapse" data-bs-target="#navGroupGuests" aria-expanded="true">
+                    <span>Guests &amp; Hospitality</span>
+                    <i class="bi bi-chevron-down ma-group-chevron"></i>
+                </button>
+                <ul class="list-unstyled collapse show" id="navGroupGuests">
+                    <li>
+                        <a href="{% url 'dashboard:customers' %}" data-ma-tooltip="Customer Management" class="{% if request.resolver_match.url_name == 'customers' %}active{% endif %}">
+                            <i data-lucide="contact"></i>
+                            <span class="nav-label-text">Customer Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'accounts:staff_list' %}" data-ma-tooltip="Employee Management" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name != 'profile' %}active{% endif %}">
+                            <i data-lucide="users"></i>
+                            <span class="nav-label-text">Employee Management</span>
+                        </a>
+                    </li>
+                </ul>
+            </li>
+            {% else %}
+            <li class="menu-header">Platform Operations</li>
+            <li>
+                <a href="{% url 'dashboard:index' %}" data-ma-tooltip="Dashboard Overview" class="{% if request.resolver_match.app_name == 'dashboard' and request.resolver_match.url_name == 'index' %}active{% endif %}">
+                    <i data-lucide="layout-dashboard"></i>
+                    <span class="nav-label-text">Dashboard Overview</span>
+                </a>
+            </li>
+            <li class="menu-header">Multi-Tenant SaaS</li>
+            <li>
+                <a href="{% url 'superadmin:admin_list' %}" data-ma-tooltip="Restaurant Admins" class="{% if request.resolver_match.app_name == 'superadmin' and 'admin' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="shield-check"></i>
+                    <span class="nav-label-text">Restaurant Admins</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'superadmin:restaurant_list' %}" data-ma-tooltip="Registered Restaurants" class="{% if request.resolver_match.app_name == 'superadmin' and 'restaurant' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="building-2"></i>
+                    <span class="nav-label-text">Registered Restaurants</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'superadmin:backup_settings' %}" data-ma-tooltip="Database Backup" class="{% if request.resolver_match.url_name == 'backup_settings' %}active{% endif %}">
+                    <i data-lucide="database-backup"></i>
+                    <span class="nav-label-text">Database Backup</span>
+                </a>
+            </li>
+            {% endif %}
+
+            <li class="menu-header">Analytics &amp; System</li>
+            <li>
+                <a href="{% url 'dashboard:analytics' %}" data-ma-tooltip="Reports & Analytics" class="{% if request.resolver_match.url_name == 'analytics' %}active{% endif %}">
+                    <i data-lucide="bar-chart-3"></i>
+                    <span class="nav-label-text">Reports &amp; Analytics</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'dashboard:notifications' %}" data-ma-tooltip="Notifications Feed" class="{% if request.resolver_match.url_name == 'notifications' %}active{% endif %}">
+                    <i data-lucide="bell"></i>
+                    <span class="nav-label-text">Notifications Feed</span>
+                </a>
+            </li>
+            {% if user.is_superuser %}
+            <li>
+                <a href="{% url 'superadmin:general_settings' %}" data-ma-tooltip="Platform Settings" class="{% if request.resolver_match.url_name == 'general_settings' %}active{% endif %}">
+                    <i data-lucide="sliders-horizontal"></i>
+                    <span class="nav-label-text">Restaurant Settings</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'superadmin:security_settings' %}" data-ma-tooltip="Security & Permissions" class="{% if request.resolver_match.url_name == 'security_settings' %}active{% endif %}">
+                    <i data-lucide="lock"></i>
+                    <span class="nav-label-text">Security &amp; Permissions</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'superadmin:report_list' %}" data-ma-tooltip="Audit Logs" class="{% if request.resolver_match.url_name == 'report_list' %}active{% endif %}">
+                    <i data-lucide="file-text"></i>
+                    <span class="nav-label-text">Audit Logs</span>
+                </a>
+            </li>
+            {% endif %}
+            <li>
+                <a href="{% url 'accounts:profile' %}" data-ma-tooltip="My Profile" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                    <i data-lucide="user-circle"></i>
+                    <span class="nav-label-text">My Profile</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:logout' %}" data-ma-tooltip="Logout" class="mt-3" style="color: var(--ma-error-text) !important;">
+                    <i data-lucide="log-out" style="color: var(--ma-error-text) !important;"></i>
+                    <span class="nav-label-text">Logout</span>
+                </a>
+            </li>
+
+        {% elif user.role == 'MANAGER' %}
+            <li class="menu-header">Management</li>
+            <li>
+                <a href="{% url 'dashboard:index' %}" data-ma-tooltip="Dashboard" class="{% if request.resolver_match.app_name == 'dashboard' %}active{% endif %}">
+                    <i data-lucide="layout-dashboard"></i>
+                    <span class="nav-label-text">Dashboard</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:staff_list' %}" data-ma-tooltip="Staff Members" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name != 'profile' %}active{% endif %}">
+                    <i data-lucide="users"></i>
+                    <span class="nav-label-text">Staff Members</span>
+                </a>
+            </li>
+            <li class="menu-header">Service &amp; Floor</li>
+            <li>
+                <a href="{% url 'tables:floor_plan' %}" data-ma-tooltip="Floor Plan & Tables" class="{% if request.resolver_match.app_name == 'tables' and request.resolver_match.url_name == 'floor_plan' %}active{% endif %}">
+                    <i data-lucide="grid-3x3"></i>
+                    <span class="nav-label-text">Floor Plan &amp; Tables</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:seat_management' %}" data-ma-tooltip="Seat Occupancy" class="{% if request.resolver_match.url_name == 'seat_management' or request.resolver_match.url_name == 'seat_audit_logs' %}active{% endif %}">
+                    <i data-lucide="armchair"></i>
+                    <span class="nav-label-text">Seat Occupancy</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:kitchen_display' %}" data-ma-tooltip="Kitchen (KDS)" class="{% if request.resolver_match.url_name == 'kitchen_display' %}active{% endif %}">
+                    <i data-lucide="flame"></i>
+                    <span class="nav-label-text">Kitchen (KDS)</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:list' %}" data-ma-tooltip="Orders" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'pos' and request.resolver_match.url_name != 'kitchen_display' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' %}active{% endif %}">
+                    <i data-lucide="clipboard-list"></i>
+                    <span class="nav-label-text">Orders</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:cancelled_orders' %}" data-ma-tooltip="Cancelled Orders" class="{% if request.resolver_match.url_name == 'cancelled_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-cancellation-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="x-circle" style="color: var(--ma-error-text);"></i>
+                        <span class="nav-label-text">Cancelled Orders</span>
+                    </div>
+                    {% if unseen_cancellations_count > 0 and request.resolver_match.url_name != 'cancelled_orders' %}
+                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_cancellations_count }}</span>
+                    {% else %}
+                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:extra_food_orders' %}" data-ma-tooltip="Extra Food Orders" class="{% if request.resolver_match.url_name == 'extra_food_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-extra-food-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="flame" style="color: var(--ma-warning-text);"></i>
+                        <span class="nav-label-text">Extra Food Orders</span>
+                    </div>
+                    {% if unseen_extra_food_count > 0 and request.resolver_match.url_name != 'extra_food_orders' %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_extra_food_count }}</span>
+                    {% else %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'billing:bill_request_list' %}" data-ma-tooltip="Bill Requests" class="sidebar-bill-request-btn justify-content-between {% if 'bill_request' in request.resolver_match.url_name %}active{% endif %} {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}has-pending{% endif %}" onclick="document.querySelectorAll('.pending-bill-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); }); document.querySelectorAll('.sidebar-bill-request-btn').forEach(btn => btn.classList.remove('has-pending'));">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-bell-fill bill-icon"></i>
+                        <span class="bill-label">Bill Requests</span>
+                    </div>
+                    {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}
+                        <span class="bill-count-badge pending-bill-requests-badge sidebar-badge-pill">{{ pending_bill_requests_count }}</span>
+                    {% else %}
+                        <span class="bill-count-badge pending-bill-requests-badge sidebar-badge-pill d-none" style="display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:reservation_list' %}" data-ma-tooltip="Reservations" class="{% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
+                    <i data-lucide="calendar-check"></i>
+                    <span class="nav-label-text">Reservations</span>
+                </a>
+            </li>
+            <li class="menu-header">Catalog &amp; Stock</li>
+            <li>
+                <a href="{% url 'menu:list' %}" data-ma-tooltip="Food Menu" class="{% if request.resolver_match.app_name == 'menu' and request.resolver_match.url_name != 'inventory' and request.resolver_match.url_name != 'categories' and 'combo' not in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="utensils"></i>
+                    <span class="nav-label-text">Food Menu</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:combo_list' %}" data-ma-tooltip="Food Combos" class="{% if request.resolver_match.app_name == 'menu' and 'combo' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="package-plus"></i>
+                    <span class="nav-label-text">Food Combos</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:inventory' %}" data-ma-tooltip="Stock Inventory" class="{% if request.resolver_match.url_name == 'inventory' %}active{% endif %}">
+                    <i data-lucide="boxes"></i>
+                    <span class="nav-label-text">Stock Inventory</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:categories' %}" data-ma-tooltip="Categories" class="{% if request.resolver_match.url_name == 'categories' %}active{% endif %}">
+                    <i data-lucide="tags"></i>
+                    <span class="nav-label-text">Categories</span>
+                </a>
+            </li>
+            <li class="menu-header">Account &amp; Alerts</li>
+            <li>
+                <a href="{% url 'dashboard:notifications' %}" data-ma-tooltip="Notifications Feed" class="{% if request.resolver_match.url_name == 'notifications' %}active{% endif %}">
+                    <i data-lucide="bell"></i>
+                    <span class="nav-label-text">Notifications Feed</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:profile' %}" data-ma-tooltip="My Profile" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                    <i data-lucide="user-circle"></i>
+                    <span class="nav-label-text">My Profile</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:logout' %}" data-ma-tooltip="Logout" class="mt-3" style="color: var(--ma-error-text) !important;">
+                    <i data-lucide="log-out" style="color: var(--ma-error-text) !important;"></i>
+                    <span class="nav-label-text">Logout</span>
+                </a>
+            </li>
+
+        {% elif user.role == 'WAITER' %}
+            <li class="menu-header">Floor Service</li>
+            <li>
+                <a href="{% url 'tables:waiter_requests' %}" data-ma-tooltip="Service Requests" class="{% if 'waiter_requests' in request.resolver_match.url_name %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.pending-service-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="bell-ring" style="color: var(--ma-warning-text);"></i>
+                        <span class="nav-label-text">Service Requests</span>
+                    </div>
+                    {% if pending_service_requests_count > 0 and 'service_requests' not in request.resolver_match.url_name and 'waiter_requests' not in request.resolver_match.url_name %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 pending-service-requests-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ pending_service_requests_count }}</span>
+                    {% else %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 pending-service-requests-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:floor_plan' %}" data-ma-tooltip="Floor Plan & Tables" class="{% if request.resolver_match.app_name == 'tables' and request.resolver_match.url_name == 'floor_plan' %}active{% endif %}">
+                    <i data-lucide="grid-3x3"></i>
+                    <span class="nav-label-text">Floor Plan &amp; Tables</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:seat_management' %}" data-ma-tooltip="Seat Occupancy" class="{% if request.resolver_match.url_name == 'seat_management' or request.resolver_match.url_name == 'seat_audit_logs' %}active{% endif %}">
+                    <i data-lucide="armchair"></i>
+                    <span class="nav-label-text">Seat Occupancy</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:list' %}" data-ma-tooltip="Active Orders" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'pos' and request.resolver_match.url_name != 'kitchen_display' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' %}active{% endif %}">
+                    <i data-lucide="clipboard-list"></i>
+                    <span class="nav-label-text">Active Orders</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:cancelled_orders' %}" data-ma-tooltip="Cancelled Orders" class="{% if request.resolver_match.url_name == 'cancelled_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-cancellation-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="x-circle" style="color: var(--ma-error-text);"></i>
+                        <span class="nav-label-text">Cancelled Orders</span>
+                    </div>
+                    {% if unseen_cancellations_count > 0 and request.resolver_match.url_name != 'cancelled_orders' %}
+                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_cancellations_count }}</span>
+                    {% else %}
+                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:extra_food_orders' %}" data-ma-tooltip="Extra Food Orders" class="{% if request.resolver_match.url_name == 'extra_food_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-extra-food-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="flame" style="color: var(--ma-warning-text);"></i>
+                        <span class="nav-label-text">Extra Food Orders</span>
+                    </div>
+                    {% if unseen_extra_food_count > 0 and request.resolver_match.url_name != 'extra_food_orders' %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_extra_food_count }}</span>
+                    {% else %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:reservation_list' %}" data-ma-tooltip="Today's Reservations" class="{% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
+                    <i data-lucide="calendar-check"></i>
+                    <span class="nav-label-text">Today's Reservations</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:list' %}" data-ma-tooltip="Food Menu" class="{% if request.resolver_match.app_name == 'menu' %}active{% endif %}">
+                    <i data-lucide="utensils"></i>
+                    <span class="nav-label-text">Food Menu</span>
+                </a>
+            </li>
+            <li class="menu-header">Account &amp; Alerts</li>
+            <li>
+                <a href="{% url 'dashboard:notifications' %}" data-ma-tooltip="Notifications Feed" class="{% if request.resolver_match.url_name == 'notifications' %}active{% endif %}">
+                    <i data-lucide="bell"></i>
+                    <span class="nav-label-text">Notifications Feed</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:profile' %}" data-ma-tooltip="My Profile" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                    <i data-lucide="user-circle"></i>
+                    <span class="nav-label-text">My Profile</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:logout' %}" data-ma-tooltip="Logout" class="mt-3" style="color: var(--ma-error-text) !important;">
+                    <i data-lucide="log-out" style="color: var(--ma-error-text) !important;"></i>
+                    <span class="nav-label-text">Logout</span>
+                </a>
+            </li>
+
+        {% elif user.role == 'KITCHEN' or user.role == 'CHEF' %}
+            <li class="menu-header">Kitchen Operations</li>
+            <li>
+                <a href="{% url 'orders:kitchen_display' %}" data-ma-tooltip="Kitchen Display (KDS)" class="{% if request.resolver_match.url_name == 'kitchen_display' %}active{% endif %}">
+                    <i data-lucide="flame"></i>
+                    <span class="nav-label-text">Kitchen Display (KDS)</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:list' %}" data-ma-tooltip="Menu (86'd Items)" class="{% if request.resolver_match.app_name == 'menu' and request.resolver_match.url_name != 'inventory' %}active{% endif %}">
+                    <i data-lucide="utensils"></i>
+                    <span class="nav-label-text">Menu (86'd Items)</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:inventory' %}" data-ma-tooltip="Ingredient Stock" class="{% if request.resolver_match.url_name == 'inventory' %}active{% endif %}">
+                    <i data-lucide="boxes"></i>
+                    <span class="nav-label-text">Ingredient Stock</span>
+                </a>
+            </li>
+            <li class="menu-header">Account &amp; Alerts</li>
+            <li>
+                <a href="{% url 'dashboard:notifications' %}" data-ma-tooltip="Notifications Feed" class="{% if request.resolver_match.url_name == 'notifications' %}active{% endif %}">
+                    <i data-lucide="bell"></i>
+                    <span class="nav-label-text">Notifications Feed</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:profile' %}" data-ma-tooltip="My Profile" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                    <i data-lucide="user-circle"></i>
+                    <span class="nav-label-text">My Profile</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:logout' %}" data-ma-tooltip="Logout" class="mt-3" style="color: var(--ma-error-text) !important;">
+                    <i data-lucide="log-out" style="color: var(--ma-error-text) !important;"></i>
+                    <span class="nav-label-text">Logout</span>
+                </a>
+            </li>
+
+        {% elif user.role == 'CASHIER' %}
+            <li class="menu-header">Operations &amp; Ordering</li>
+            <li>
+                <a href="{% url 'dashboard:cashier' %}" data-ma-tooltip="Cashier Desk" class="{% if request.resolver_match.app_name == 'dashboard' and request.resolver_match.url_name == 'cashier' %}active{% endif %}">
+                    <i data-lucide="wallet"></i>
+                    <span class="nav-label-text">Cashier Desk</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:list' %}" data-ma-tooltip="Order Management" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'kitchen_display' and request.resolver_match.url_name != 'extra_food_orders' %}active{% endif %}">
+                    <i data-lucide="clipboard-list"></i>
+                    <span class="nav-label-text">Order Management</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:cancelled_orders' %}" data-ma-tooltip="Cancelled Orders" class="{% if request.resolver_match.url_name == 'cancelled_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-cancellation-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="x-circle" style="color: var(--ma-error-text);"></i>
+                        <span class="nav-label-text">Cancelled Orders</span>
+                    </div>
+                    {% if unseen_cancellations_count > 0 and request.resolver_match.url_name != 'cancelled_orders' %}
+                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill" id="sidebar-cancellation-badge-cashier" style="font-size: 0.7rem;">{{ unseen_cancellations_count }}</span>
+                    {% else %}
+                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:extra_food_orders' %}" data-ma-tooltip="Extra Food Orders" class="{% if request.resolver_match.url_name == 'extra_food_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-extra-food-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="flame" style="color: var(--ma-warning-text);"></i>
+                        <span class="nav-label-text">Extra Food Orders</span>
+                    </div>
+                    {% if unseen_extra_food_count > 0 and request.resolver_match.url_name != 'extra_food_orders' %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_extra_food_count }}</span>
+                    {% else %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:floor_plan' %}" data-ma-tooltip="Table Management" class="{% if request.resolver_match.app_name == 'tables' and request.resolver_match.url_name == 'floor_plan' %}active{% endif %}">
+                    <i data-lucide="grid-3x3"></i>
+                    <span class="nav-label-text">Table Management</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:admin_service_requests' %}" data-ma-tooltip="Service Requests" class="{% if 'service_requests' in request.resolver_match.url_name %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.pending-service-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
+                    <div class="d-flex align-items-center gap-2">
+                        <i data-lucide="bell-ring" style="color: var(--ma-warning-text);"></i>
+                        <span class="nav-label-text">Service Requests</span>
+                    </div>
+                    {% if pending_service_requests_count > 0 and 'service_requests' not in request.resolver_match.url_name and 'waiter_requests' not in request.resolver_match.url_name %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 pending-service-requests-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ pending_service_requests_count }}</span>
+                    {% else %}
+                        <span class="badge bg-warning rounded-pill px-2 py-0.5 pending-service-requests-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:waiter_assignments' %}" data-ma-tooltip="Waiter Assignments" class="{% if 'waiter_assignments' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="git-branch"></i>
+                    <span class="nav-label-text">Waiter Assignments</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:seat_management' %}" data-ma-tooltip="Seat Occupancy" class="{% if request.resolver_match.url_name == 'seat_management' or request.resolver_match.url_name == 'seat_audit_logs' %}active{% endif %}">
+                    <i data-lucide="armchair"></i>
+                    <span class="nav-label-text">Seat Occupancy</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:table_qr_print_all' %}" data-ma-tooltip="QR Code Management" class="{% if request.resolver_match.url_name == 'table_qr_print_all' %}active{% endif %}">
+                    <i data-lucide="qr-code"></i>
+                    <span class="nav-label-text">QR Code Management</span>
+                </a>
+            </li>
+
+            <li class="menu-header">Billing &amp; Settlement</li>
+            <li>
+                <a href="{% url 'billing:bill_request_list' %}" data-ma-tooltip="Bill Requests" class="sidebar-bill-request-btn justify-content-between {% if 'bill_request' in request.resolver_match.url_name %}active{% endif %} {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}has-pending{% endif %}" onclick="document.querySelectorAll('.pending-bill-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); }); document.querySelectorAll('.sidebar-bill-request-btn').forEach(btn => btn.classList.remove('has-pending'));">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-bell-fill bill-icon"></i>
+                        <span class="bill-label">Bill Requests</span>
+                    </div>
+                    {% if pending_bill_requests_count > 0 and 'bill_request' not in request.resolver_match.url_name %}
+                        <span class="bill-count-badge pending-bill-requests-badge sidebar-badge-pill">{{ pending_bill_requests_count }}</span>
+                    {% else %}
+                        <span class="bill-count-badge pending-bill-requests-badge sidebar-badge-pill d-none" style="display: none !important;"></span>
+                    {% endif %}
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'billing:merge_bills_select' %}" data-ma-tooltip="Merge Customer Bills" class="{% if 'merge' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="combine"></i>
+                    <span class="nav-label-text">Merge Customer Bills</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:kitchen_display' %}" data-ma-tooltip="Kitchen (KDS)" class="{% if request.resolver_match.url_name == 'kitchen_display' %}active{% endif %}">
+                    <i data-lucide="flame"></i>
+                    <span class="nav-label-text">Kitchen (KDS)</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'tables:reservation_list' %}" data-ma-tooltip="Reservations" class="{% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
+                    <i data-lucide="calendar-check"></i>
+                    <span class="nav-label-text">Reservations</span>
+                </a>
+            </li>
+
+            <li class="menu-header">Catalog &amp; Stock</li>
+            <li>
+                <a href="{% url 'menu:list' %}" data-ma-tooltip="Menu Management" class="{% if request.resolver_match.app_name == 'menu' and request.resolver_match.url_name == 'list' %}active{% endif %}">
+                    <i data-lucide="utensils"></i>
+                    <span class="nav-label-text">Menu Management</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:combo_list' %}" data-ma-tooltip="Food Combos" class="{% if request.resolver_match.app_name == 'menu' and 'combo' in request.resolver_match.url_name %}active{% endif %}">
+                    <i data-lucide="package-plus"></i>
+                    <span class="nav-label-text">Food Combos</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:categories' %}" data-ma-tooltip="Category Management" class="{% if request.resolver_match.url_name == 'categories' %}active{% endif %}">
+                    <i data-lucide="tags"></i>
+                    <span class="nav-label-text">Category Management</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'menu:inventory' %}" data-ma-tooltip="Stock Inventory" class="{% if request.resolver_match.url_name == 'inventory' %}active{% endif %}">
+                    <i data-lucide="boxes"></i>
+                    <span class="nav-label-text">Stock Inventory</span>
+                </a>
+            </li>
+
+            <li class="menu-header">Account &amp; Alerts</li>
+            <li>
+                <a href="{% url 'dashboard:notifications' %}" data-ma-tooltip="Notifications Feed" class="{% if request.resolver_match.url_name == 'notifications' %}active{% endif %}">
+                    <i data-lucide="bell"></i>
+                    <span class="nav-label-text">Notifications Feed</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:profile' %}" data-ma-tooltip="My Profile" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                    <i data-lucide="user-circle"></i>
+                    <span class="nav-label-text">My Profile</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:logout' %}" data-ma-tooltip="Logout" class="mt-3" style="color: var(--ma-error-text) !important;">
+                    <i data-lucide="log-out" style="color: var(--ma-error-text) !important;"></i>
+                    <span class="nav-label-text">Logout</span>
+                </a>
+            </li>
+
+        {% else %}
+            <li class="menu-header">My Account</li>
+            <li>
+                <a href="{% url 'accounts:profile' %}" data-ma-tooltip="My Profile" class="{% if request.resolver_match.app_name == 'accounts' and request.resolver_match.url_name == 'profile' %}active{% endif %}">
+                    <i data-lucide="user-circle"></i>
+                    <span class="nav-label-text">My Profile</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'accounts:logout' %}" data-ma-tooltip="Logout" class="mt-3" style="color: var(--ma-error-text) !important;">
+                    <i data-lucide="log-out" style="color: var(--ma-error-text) !important;"></i>
+                    <span class="nav-label-text">Logout</span>
+                </a>
+            </li>
+        {% endif %}
+    </ul>
+</aside>
+<script>
+    (function () {
+        try {
+            var sb = document.getElementById('sidebar');
+            if (sb) {
+                var saved = sessionStorage.getItem('rms_sidebar_scroll');
+                if (saved !== null && saved !== '') sb.scrollTop = parseInt(saved, 10);
+            }
+        } catch (e) {}
+    })();
+</script>

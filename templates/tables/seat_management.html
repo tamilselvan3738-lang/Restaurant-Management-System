@@ -36,15 +36,15 @@
         opacity: 0.85;
     }
     .table-seat-card {
-        border-radius: 18px;
-        border: 1px solid var(--rms-border-color);
-        background: var(--rms-card-bg, #ffffff);
+        border-radius: 14px;
+        border: 1px solid var(--ma-border);
+        background: var(--ma-bg-card);
         transition: all 0.2s ease;
         overflow: hidden;
     }
     .table-seat-card:hover {
-        box-shadow: 0 10px 25px rgba(0,0,0,0.08);
-        border-color: #ff5e14;
+        box-shadow: var(--ma-shadow-md);
+        border-color: var(--ma-copper);
     }
     .seat-grid {
         display: grid;
@@ -62,58 +62,32 @@
     }
     .seat-badge-pod:hover {
         transform: translateY(-2px);
-        box-shadow: 0 6px 16px rgba(0,0,0,0.1);
+        box-shadow: var(--ma-shadow-sm);
     }
     .seat-badge-pod.seat-available {
-        background-color: #ecfdf5;
-        border-color: #6ee7b7;
-        color: #065f46;
+        background-color: rgba(165, 181, 162, 0.14);
+        border-color: rgba(165, 181, 162, 0.45);
+        color: var(--ma-sage);
     }
     .seat-badge-pod.seat-occupied {
-        background-color: #fef2f2;
-        border-color: #fca5a5;
-        color: #991b1b;
+        background-color: rgba(216, 121, 121, 0.14);
+        border-color: rgba(216, 121, 121, 0.45);
+        color: var(--ma-error);
     }
     .seat-badge-pod.seat-reserved {
-        background-color: #eff6ff;
-        border-color: #93c5fd;
-        color: #1e40af;
+        background-color: rgba(131, 169, 190, 0.14);
+        border-color: rgba(131, 169, 190, 0.45);
+        color: var(--ma-info);
     }
     .seat-badge-pod.seat-cleaning {
-        background-color: #fffbeb;
-        border-color: #fde68a;
-        color: #92400e;
+        background-color: rgba(217, 164, 91, 0.14);
+        border-color: rgba(217, 164, 91, 0.45);
+        color: var(--ma-warning);
     }
     .seat-badge-pod.seat-disabled {
-        background-color: #f3f4f6;
-        border-color: #d1d5db;
-        color: #4b5563;
-    }
-
-    [data-bs-theme="dark"] .seat-badge-pod.seat-available {
-        background-color: rgba(16, 185, 129, 0.15);
-        border-color: rgba(52, 211, 153, 0.4);
-        color: #34d399;
-    }
-    [data-bs-theme="dark"] .seat-badge-pod.seat-occupied {
-        background-color: rgba(239, 68, 68, 0.15);
-        border-color: rgba(248, 113, 113, 0.4);
-        color: #f87171;
-    }
-    [data-bs-theme="dark"] .seat-badge-pod.seat-reserved {
-        background-color: rgba(59, 130, 246, 0.15);
-        border-color: rgba(96, 165, 250, 0.4);
-        color: #60a5fa;
-    }
-    [data-bs-theme="dark"] .seat-badge-pod.seat-cleaning {
-        background-color: rgba(245, 158, 11, 0.15);
-        border-color: rgba(251, 191, 36, 0.4);
-        color: #fbbf24;
-    }
-    [data-bs-theme="dark"] .seat-badge-pod.seat-disabled {
-        background-color: rgba(107, 114, 128, 0.15);
-        border-color: rgba(156, 163, 175, 0.4);
-        color: #9ca3af;
+        background-color: rgba(169, 154, 169, 0.12);
+        border-color: rgba(169, 154, 169, 0.35);
+        color: var(--ma-text-muted);
     }
     .seat-status-dot {
         width: 8px;
@@ -122,11 +96,11 @@
         display: inline-block;
         margin-right: 4px;
     }
-    .dot-available { background-color: #10b981; }
-    .dot-occupied { background-color: #ef4444; }
-    .dot-reserved { background-color: #3b82f6; }
-    .dot-cleaning { background-color: #f59e0b; }
-    .dot-disabled { background-color: #6b7280; }
+    .dot-available { background-color: var(--ma-sage); }
+    .dot-occupied { background-color: var(--ma-error); }
+    .dot-reserved { background-color: var(--ma-info); }
+    .dot-cleaning { background-color: var(--ma-warning); }
+    .dot-disabled { background-color: var(--ma-text-muted); }
     @media (max-width: 576px) {
         .seat-mgmt-actions {
             width: 100%;
@@ -160,9 +134,9 @@
             <div class="d-flex align-items-center gap-2 text-muted small mb-1">
                 <i class="bi bi-grid-3x3-gap"></i> Table Management
                 <i class="bi bi-chevron-right" style="font-size: 0.75rem;"></i>
-                <span class="text-dark fw-semibold">Seat Occupancy</span>
+                <span class="fw-semibold">Seat Occupancy</span>
             </div>
-            <h2 class="fw-bold mb-0">Seat-Wise Occupancy Management</h2>
+            <h2 class="ma-display fw-bold mb-0">Seat-Wise Occupancy Management</h2>
             <p class="text-muted small mb-0">Dynamic seat allocation per customer group, real-time availability tracking, and automated seat release</p>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap seat-mgmt-actions">
@@ -315,11 +289,11 @@
                 <!-- Header -->
                 <div class="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3 px-3">
                     <div class="d-flex align-items-center gap-2 flex-wrap seat-mgmt-actions">
-                        <span class="fs-5 fw-bold text-dark">Table {{ table.table_number }}</span>
+                        <span class="fs-5 fw-bold text-body">Table {{ table.table_number }}</span>
                         <span class="badge bg-{{ table.badge_class }}-subtle text-{{ table.badge_class }} rounded-pill px-2.5 py-1" id="table-status-{{ table.id }}">
                             {{ table.get_status_display }}
                         </span>
-                        <span class="badge bg-light text-muted border rounded-pill px-2">
+                        <span class="badge bg-body-tertiary text-muted border rounded-pill px-2">
                             {{ table.get_location_display }}
                         </span>
                     </div>
@@ -353,7 +327,7 @@
                     <!-- Capacity & Occupancy Bar -->
                     <div class="d-flex justify-content-between align-items-center small mb-1.5">
                         <span class="text-muted fw-semibold">
-                            Occupancy: <strong class="text-dark" id="table-occ-count-{{ table.id }}">{{ item.occupied_count }}</strong> / {{ table.capacity }} seats
+                            Occupancy: <strong class="text-body ma-tabular" id="table-occ-count-{{ table.id }}">{{ item.occupied_count }}</strong> / {{ table.capacity }} seats
                         </span>
                         <span class="badge {% if item.available_count > 0 %}bg-success-subtle text-success{% else %}bg-danger-subtle text-danger{% endif %} rounded-pill px-2" id="table-avail-badge-{{ table.id }}">
                             {{ item.available_count }} available

@@ -5,27 +5,23 @@
 {% block extra_css %}
 <style>
 .metric-kpi-card {
-    border-radius: 16px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08));
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background: var(--ma-bg-card);
     padding: 16px 18px;
     transition: transform 0.18s ease, box-shadow 0.18s ease;
     cursor: pointer;
 }
 .metric-kpi-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-}
-[data-bs-theme="dark"] .metric-kpi-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
+    box-shadow: var(--ma-shadow-md);
 }
 
 /* Service Request Cards */
 .admin-req-card {
-    border-radius: 18px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08)) !important;
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border) !important;
+    background: var(--ma-bg-card);
     transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
     display: flex;
     flex-direction: column;
@@ -44,59 +40,48 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background-color: #dc2626 !important;
-    color: #ffffff !important;
+    background-color: var(--ma-error) !important;
+    color: var(--ma-bg-sidebar) !important;
     font-size: 0.82rem !important;
     font-weight: 700 !important;
     line-height: 1;
-    border: 2px solid #ffffff !important;
-    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.5) !important;
+    border: 2px solid var(--ma-bg-card) !important;
+    box-shadow: 0 4px 12px rgba(216, 121, 121, 0.45) !important;
     cursor: pointer;
 }
-[data-bs-theme="dark"] .renotice-badge-btn {
-    border-color: #151921 !important;
-}
 .admin-req-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.09);
+    transform: translateY(-2px);
+    box-shadow: var(--ma-shadow-md);
 }
 .admin-req-card.is-pending {
-    border-left: 5px solid #f59e0b !important;
+    border-left: 5px solid var(--ma-warning) !important;
 }
 .admin-req-card.is-accepted {
-    border-left: 5px solid #06b6d4 !important;
+    border-left: 5px solid var(--ma-info) !important;
 }
 .admin-req-card.is-in-progress {
-    border-left: 5px solid #8b5cf6 !important;
+    border-left: 5px solid var(--ma-copper) !important;
 }
 .admin-req-card.is-completed {
-    border-left: 5px solid #10b981 !important;
+    border-left: 5px solid var(--ma-success) !important;
     opacity: 0.92;
 }
 .admin-req-card.is-delayed {
-    border-left: 5px solid #ef4444 !important;
-    box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.25) !important;
+    border-left: 5px solid var(--ma-error) !important;
+    box-shadow: 0 0 0 1px rgba(216, 121, 121, 0.28) !important;
 }
 .admin-req-card.is-unable {
-    border-left: 5px solid #eab308 !important;
+    border-left: 5px solid var(--ma-warning) !important;
 }
 .admin-req-card.is-cancelled {
-    border-left: 5px solid #6b7280 !important;
+    border-left: 5px solid var(--ma-text-muted) !important;
     opacity: 0.75;
 }
-[data-bs-theme="dark"] .admin-req-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
-}
 .req-meta-box {
-    background-color: var(--bs-tertiary-bg, #f8fafc);
-    border: 1px solid var(--bs-border-color-translucent, #e2e8f0);
+    background-color: var(--ma-bg-secondary);
+    border: 1px solid var(--ma-border);
     border-radius: 12px;
     padding: 10px 14px;
-}
-[data-bs-theme="dark"] .req-meta-box {
-    background-color: rgba(255, 255, 255, 0.04) !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
 }
 .filter-search-btn {
     white-space: nowrap !important;
@@ -104,18 +89,14 @@
     font-weight: 600;
 }
 .waiter-perf-card {
-    border-radius: 18px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08)) !important;
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border) !important;
+    background: var(--ma-bg-card);
     transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
 }
 .waiter-perf-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
-}
-[data-bs-theme="dark"] .waiter-perf-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
+    box-shadow: var(--ma-shadow-md);
 }
 
 /* Timeline in Detail Modal */
@@ -130,7 +111,7 @@
     top: 6px;
     bottom: 6px;
     width: 2px;
-    background: var(--bs-border-color-translucent, #e2e8f0);
+    background: var(--ma-border);
 }
 .service-timeline-item {
     position: relative;
@@ -144,8 +125,8 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: #ea580c;
-    border: 2px solid var(--bs-body-bg, #ffffff);
+    background: var(--ma-copper);
+    border: 2px solid var(--ma-bg-card);
 }
 @media (max-width: 576px) {
     .service-admin-actions {
@@ -171,7 +152,7 @@
             </span>
             <span class="text-body-secondary small"><i class="bi bi-broadcast me-1 text-danger"></i>Live Telemetry &amp; SLA Engine</span>
         </div>
-        <h2 class="h3 fw-bold mb-1">Service Assistance Management</h2>
+        <h2 class="h3 ma-display fw-bold mb-1">Service Assistance Management</h2>
         <p class="text-body-secondary small mb-0">Live customer requests, automatic floor routing, SLA breach tracking, and guest escalation resolution.</p>
     </div>
 
@@ -453,7 +434,7 @@
                             HIGH
                         </span>
                         {% endif %}
-                        <span class="badge bg-{{ req.badge_class }} {% if req.badge_class == 'warning' %}text-dark{% else %}text-white{% endif %} rounded-pill px-2.5 py-1 text-uppercase fs-8 fw-semibold text-nowrap">
+                        <span class="badge bg-{{ req.badge_class }} rounded-pill px-2.5 py-1 text-uppercase fs-8 fw-semibold text-nowrap">
                             {{ req.get_status_display }}
                         </span>
                     </div>
@@ -472,7 +453,7 @@
 
             <!-- Card Body: Type & Guest Info -->
             <div class="d-flex align-items-center gap-2.5 mb-2.5">
-                <div class="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0" style="width: 44px; height: 44px; background: rgba(234, 88, 12, 0.12); color: #ea580c; font-size: 1.25rem;">
+                <div class="d-flex align-items-center justify-content-center rounded-circle flex-shrink-0" style="width: 44px; height: 44px; background: rgba(183, 123, 96, 0.16); color: var(--ma-copper-hover); font-size: 1.25rem;">
                     <i class="bi {{ req.icon_class }}"></i>
                 </div>
                 <div class="flex-grow-1 min-w-0">
@@ -535,7 +516,7 @@
                     <span class="text-body-secondary small text-nowrap">Waiter:</span>
                     <div class="text-end text-truncate">
                         {% if req.assigned_waiter %}
-                        <span class="badge bg-light text-dark border rounded-pill text-truncate" style="max-width: 200px;">
+                        <span class="badge bg-body-tertiary border rounded-pill text-truncate" style="max-width: 200px;">
                             <i class="bi bi-person-fill text-primary me-1"></i>{{ req.assigned_waiter.get_full_name|default:req.assigned_waiter.username }}
                             {% if req.assigned_waiter.employee_id %}<small class="text-muted">({{ req.assigned_waiter.employee_id }})</small>{% endif %}
                         </span>
@@ -610,7 +591,7 @@
 <!-- Waiter Performance & Workload Monitoring Section (Cards Only) -->
 <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-3 mb-3 mt-4 pt-2">
     <div>
-        <h4 class="h5 fw-bold mb-1 d-flex align-items-center gap-2">
+        <h4 class="h5 ma-display fw-bold mb-1 d-flex align-items-center gap-2">
             <i class="bi bi-people-fill text-primary"></i> Waiter Performance &amp; SLA Tracking
         </h4>
         <p class="text-body-secondary small mb-0">Floor section assignments, active request workloads, response latency, and customer ratings.</p>
@@ -742,7 +723,7 @@
         <div class="modal-content border-0 shadow-lg rounded-4">
             <div class="modal-header border-bottom py-3">
                 <div class="d-flex align-items-center gap-2">
-                    <div id="modalReqIcon" class="d-flex align-items-center justify-content-center rounded-circle" style="width: 38px; height: 38px; background: rgba(234, 88, 12, 0.12); color: #ea580c; font-size: 1.2rem;">
+                    <div id="modalReqIcon" class="d-flex align-items-center justify-content-center rounded-circle" style="width: 38px; height: 38px; background: rgba(183, 123, 96, 0.16); color: var(--ma-copper-hover); font-size: 1.2rem;">
                         <i class="bi bi-bell-fill"></i>
                     </div>
                     <div>
@@ -795,7 +776,7 @@
                 </div>
 
                 <!-- Customer Feedback & Review Box -->
-                <div id="modalFeedbackContainer" class="p-3 rounded-3 bg-warning bg-opacity-10 border border-warning-subtle text-dark mb-4 d-none">
+                <div id="modalFeedbackContainer" class="p-3 rounded-3 bg-warning bg-opacity-10 border border-warning-subtle mb-4 d-none">
                     <div class="fw-bold small mb-1 text-warning-emphasis"><i class="bi bi-star-fill text-warning me-1"></i> Customer Rating &amp; Feedback:</div>
                     <div id="modalFeedbackText" class="small"></div>
                 </div>

@@ -1,0 +1,32 @@
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-12 col-md-8 col-lg-6 text-center">
+            <div class="card p-4 p-md-5">
+                <div class="mb-3">
+                    <span class="badge bg-{{ badge_tone|default:'secondary' }}-subtle border rounded-pill px-3 py-1 ma-mono fs-6">
+                        HTTP {{ status_code }}
+                    </span>
+                </div>
+                <div class="mx-auto mb-3 d-flex align-items-center justify-content-center rounded-4" style="width: 72px; height: 72px; background: rgba(183, 123, 96, 0.14); border: 1px solid rgba(183, 123, 96, 0.35); color: var(--{{ icon_var|default:'ma-copper-text' }}); font-size: 2rem;">
+                    <i class="bi {{ icon }}"></i>
+                </div>
+                <h2 class="ma-display fw-semibold mb-2">{{ heading }}</h2>
+                <p class="small mb-4" style="color: var(--ma-text-secondary);">{{ message }}</p>
+                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    {% if show_retry %}
+                    <button type="button" onclick="window.location.reload()" class="btn btn-primary px-4 rounded-pill">
+                        <i class="bi bi-arrow-clockwise me-1"></i> Try Again
+                    </button>
+                    {% else %}
+                    <a href="javascript:history.back()" class="btn btn-outline-secondary px-4 rounded-pill">
+                        <i class="bi bi-arrow-left me-1"></i> Go Back
+                    </a>
+                    {% endif %}
+                    <a href="/" class="btn {% if show_retry %}btn-outline-secondary{% else %}btn-primary{% endif %} px-4 rounded-pill">
+                        <i class="bi bi-house-door me-1"></i> {{ home_label|default:"Return Home" }}
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

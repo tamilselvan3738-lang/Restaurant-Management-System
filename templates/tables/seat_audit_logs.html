@@ -13,9 +13,9 @@
                     <i class="bi bi-person-workspace"></i> Seat Occupancy
                 </a>
                 <i class="bi bi-chevron-right" style="font-size: 0.75rem;"></i>
-                <span class="text-dark fw-semibold">Audit Logs</span>
+                <span class="fw-semibold">Audit Logs</span>
             </div>
-            <h2 class="fw-bold mb-0">Seat Occupancy Audit Trail</h2>
+            <h2 class="ma-display fw-bold mb-0">Seat Occupancy Audit Trail</h2>
             <p class="text-muted small mb-0">Complete historical log of manual seat allocations, releases, capacity adjustments, and reasons</p>
         </div>
         <div class="d-flex align-items-center gap-2 w-100 w-sm-auto">
@@ -85,10 +85,10 @@
                                 <i class="bi bi-clock me-1"></i>{{ log.timestamp|date:"M d, Y • H:i:s" }}
                             </td>
                             <td>
-                                <strong class="text-dark">Table {{ log.seat.table.table_number }}</strong>
+                                <strong class="text-body">Table {{ log.seat.table.table_number }}</strong>
                             </td>
                             <td>
-                                <span class="badge bg-light text-dark border">Seat {{ log.seat.seat_number }}</span>
+                                <span class="badge bg-body-tertiary border ma-mono">Seat {{ log.seat.seat_number }}</span>
                             </td>
                             <td>
                                 <span class="badge {% if log.action == 'MANUAL_RELEASE' %}bg-danger-subtle text-danger{% elif log.action == 'MANUAL_ALLOCATE' or log.action == 'ALLOCATE' %}bg-success-subtle text-success{% elif log.action == 'CAPACITY_CHANGE' %}bg-info-subtle text-info{% else %}bg-secondary-subtle text-secondary{% endif %} px-2.5 py-1">
@@ -97,7 +97,7 @@
                             </td>
                             <td>
                                 {% if log.session %}
-                                    <div class="fw-semibold text-dark">{{ log.session.session_name }}</div>
+                                    <div class="fw-semibold text-body">{{ log.session.session_name }}</div>
                                     <div class="text-muted small">Guest: {{ log.session.customer_name }}</div>
                                 {% else %}
                                     <span class="text-muted small">&mdash;</span>
@@ -105,24 +105,24 @@
                             </td>
                             <td>
                                 <div class="d-flex align-items-center gap-1.5 small">
-                                    <span class="badge bg-light text-muted border">{{ log.previous_status|default:"&mdash;" }}</span>
+                                    <span class="badge bg-body-tertiary text-muted border">{{ log.previous_status|default:"&mdash;" }}</span>
                                     <i class="bi bi-arrow-right text-muted" style="font-size: 0.75rem;"></i>
                                     <span class="badge bg-primary-subtle text-primary">{{ log.new_status|default:"&mdash;" }}</span>
                                 </div>
                             </td>
                             <td>
-                                <div class="text-dark small fw-medium" style="max-width: 320px;">
+                                <div class="text-body small fw-medium" style="max-width: 320px;">
                                     {{ log.reason|default:"No reason recorded" }}
                                 </div>
                             </td>
                             <td class="pe-3 small text-muted">
                                 {% if log.performed_by %}
-                                    <div class="fw-semibold text-dark">
+                                    <div class="fw-semibold text-body">
                                         {{ log.performed_by.get_full_name|default:log.performed_by.username }}
                                     </div>
                                     <div class="text-muted" style="font-size: 0.72rem;">{{ log.performed_by.get_role_display }}</div>
                                 {% else %}
-                                    <span class="badge bg-light text-muted border">System / Customer</span>
+                                    <span class="badge bg-body-tertiary text-muted border">System / Customer</span>
                                 {% endif %}
                             </td>
                         </tr>

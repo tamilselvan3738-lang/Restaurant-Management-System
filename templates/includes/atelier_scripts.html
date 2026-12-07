@@ -1,0 +1,33 @@
+{% load static %}
+<!-- Bootstrap 5.3.3 Bundle JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<!-- Lucide SVG Icons -->
+<script src="https://unpkg.com/lucide@latest"></script>
+<!-- Midnight Atelier Interaction Engine -->
+<script src="{% static 'js/midnight-atelier.js' %}?v=20261207a"></script>
+<script>
+function updateThemeUI(theme) {
+    const isLight = theme === 'light';
+    const label = isLight ? 'Dusk' : 'Midnight';
+    const iconClass = isLight ? 'bi bi-sun-fill' : 'bi bi-moon-stars-fill';
+    [['themeIconLaptop', 'themeLabelLaptop'], ['themeIconMobile', 'themeLabelMobile'], ['themeIconGuest', null]].forEach(function (pair) {
+        const iconEl = document.getElementById(pair[0]);
+        if (iconEl) iconEl.className = iconClass;
+        if (pair[1]) {
+            const labelEl = document.getElementById(pair[1]);
+            if (labelEl) labelEl.textContent = label;
+        }
+    });
+}
+function toggleTheme() {
+    const current = document.documentElement.getAttribute('data-bs-theme') || 'dark';
+    const next = current === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-bs-theme', next);
+    document.documentElement.setAttribute('data-atelier-theme', 'midnight');
+    try { localStorage.setItem('rms-theme', next); } catch (e) {}
+    updateThemeUI(next);
+}
+document.addEventListener('DOMContentLoaded', function () {
+    updateThemeUI(document.documentElement.getAttribute('data-bs-theme') || 'dark');
+});
+</script>

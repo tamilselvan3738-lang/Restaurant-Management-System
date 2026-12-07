@@ -158,6 +158,40 @@
         display: none !important;
     }
 }
+/* Midnight Atelier Service Widget Overrides */
+.floating-waiter-btn {
+    background: var(--ma-teal, #24534E) !important;
+    color: var(--ma-porcelain, #F6F0E8) !important;
+    border: 1px solid var(--ma-copper, #B77B60) !important;
+    box-shadow: var(--ma-shadow-lg) !important;
+}
+#serviceAssistanceModal .modal-content,
+#serviceAssistanceModal .modal-header,
+#serviceAssistanceModal .modal-body,
+#serviceAssistanceModal #serviceModalTabs {
+    background-color: var(--ma-bg-modal, #302838) !important;
+    color: var(--ma-text-primary, #F6F0E8) !important;
+    border-color: var(--ma-border, #49404F) !important;
+}
+#serviceAssistanceModal .service-option-card {
+    background-color: var(--ma-bg-secondary, #292331) !important;
+    border: 1.5px solid var(--ma-border, #49404F) !important;
+    color: var(--ma-text-primary, #F6F0E8) !important;
+}
+#serviceAssistanceModal .service-option-card.selected,
+#serviceAssistanceModal .service-option-card:hover {
+    border-color: var(--ma-copper, #B77B60) !important;
+    background-color: rgba(183, 123, 96, 0.16) !important;
+}
+#serviceAssistanceModal .quick-chip {
+    background: var(--ma-bg-secondary, #292331) !important;
+    border: 1px solid var(--ma-border, #49404F) !important;
+    color: var(--ma-text-secondary, #C5B9C9) !important;
+}
+#serviceAssistanceModal .quick-chip:hover {
+    border-color: var(--ma-copper, #B77B60) !important;
+    color: var(--ma-porcelain, #F6F0E8) !important;
+}
 </style>
 
 <!-- Floating "Call Waiter" Button -->
@@ -170,12 +204,12 @@
 <!-- Service Assistance Interactive Modal -->
 <div class="modal fade" id="serviceAssistanceModal" tabindex="-1" aria-labelledby="serviceAssistanceModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 540px;">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden" style="background: #ffffff !important;">
+        <div class="modal-content border shadow-lg rounded-4 overflow-hidden">
             
             <!-- Modal Header -->
-            <div class="modal-header border-bottom border-secondary-subtle py-3 px-3.5" style="background: #ffffff !important;">
+            <div class="modal-header border-bottom py-3 px-3.5">
                 <div>
-                    <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2 mb-0" id="serviceAssistanceModalLabel">
+                    <h5 class="modal-title ma-display fw-bold d-flex align-items-center gap-2 mb-0" id="serviceAssistanceModalLabel">
                         <i class="bi bi-bell-fill text-warning"></i> Customer Assistance &amp; Service
                     </h5>
                     <div class="text-muted small mt-0.5 d-flex align-items-center gap-1.5" style="font-size: 0.74rem;">
@@ -191,7 +225,7 @@
             </div>
 
             <!-- Modal Nav Tabs -->
-            <ul class="nav nav-tabs nav-fill border-bottom border-secondary-subtle px-3 pt-2" id="serviceModalTabs" role="tablist" style="background: #ffffff !important;">
+            <ul class="nav nav-tabs nav-fill border-bottom px-3 pt-2" id="serviceModalTabs" role="tablist">
                 <li class="nav-item" role="presentation">
                     <button class="nav-link active fw-bold small py-2 d-flex align-items-center justify-content-center gap-1.5" id="tab-request-link" data-bs-toggle="tab" data-bs-target="#tab-request-pane" type="button" role="tab">
                         <i class="bi bi-plus-circle-fill text-primary"></i> New Request
@@ -200,13 +234,13 @@
                 <li class="nav-item" role="presentation">
                     <button class="nav-link fw-bold small py-2 d-flex align-items-center justify-content-center gap-1.5" id="tab-history-link" data-bs-toggle="tab" data-bs-target="#tab-history-pane" type="button" role="tab">
                         <i class="bi bi-clock-history text-secondary"></i> Active &amp; History
-                        <span class="badge bg-warning text-dark rounded-pill d-none ms-1 font-monospace" id="tabActiveBadge">0</span>
+                        <span class="badge bg-warning rounded-pill d-none ms-1 ma-mono" id="tabActiveBadge">0</span>
                     </button>
                 </li>
             </ul>
 
             <!-- Modal Body -->
-            <div class="modal-body p-3.5" style="background: #ffffff !important;">
+            <div class="modal-body p-3.5">
                 
                 <!-- Alert placeholder for quick feedback inside modal (auto-closes after 2s) -->
                 <div id="serviceRequestAlertBox" class="d-none mb-3"></div>
@@ -405,7 +439,7 @@
                     </div>
 
                     <!-- Submit Button -->
-                    <button type="button" class="btn btn-warning w-100 py-2.5 fw-bold text-dark rounded-pill d-flex align-items-center justify-content-center gap-2 shadow-sm" id="submitServiceRequestBtn" onclick="submitServiceRequest()">
+                    <button type="button" class="btn btn-primary w-100 py-2.5 fw-bold rounded-pill d-flex align-items-center justify-content-center gap-2 shadow-sm" id="submitServiceRequestBtn" onclick="submitServiceRequest()">
                         <i class="bi bi-send-fill"></i> Send Request to Waiter
                     </button>
                     <div class="text-center text-muted small mt-2 d-flex align-items-center justify-content-center gap-1.5" style="font-size: 0.72rem;">
@@ -497,25 +531,25 @@
 <!-- Customer Apology & Delay Acknowledgment Popup Modal -->
 <div class="modal fade" id="serviceApologyModal" tabindex="-1" aria-hidden="true" style="z-index: 1075;">
     <div class="modal-dialog modal-dialog-centered" style="max-width: 400px; margin: 1.25rem auto;">
-        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden" style="background: #ffffff !important; border: 2px solid #f59e0b !important;">
+        <div class="modal-content shadow-lg rounded-4 overflow-hidden" style="border: 2px solid var(--ma-copper) !important;">
             <div class="modal-body text-center p-4">
-                <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3 shadow-sm" style="width: 64px; height: 64px; background: rgba(245, 158, 11, 0.15); color: #d97706; font-size: 2rem;">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3 shadow-sm" style="width: 64px; height: 64px; background: rgba(217, 164, 91, 0.16); color: var(--ma-warning); font-size: 2rem;">
                     <i class="bi bi-clock-history"></i>
                 </div>
-                <h5 class="fw-bold text-dark mb-2">We Are On It!</h5>
+                <h5 class="ma-display fw-bold mb-2">We Are On It!</h5>
                 <p class="text-body-secondary fs-6 mb-3" id="serviceApologyMessageText" style="line-height: 1.5;">
                     Sorry for the delay, your particular requirement will come soon!
                 </p>
-                <div class="p-2.5 rounded-3 bg-light border text-start d-flex align-items-center gap-2 mb-3">
+                <div class="p-2.5 rounded-3 bg-body-tertiary border text-start d-flex align-items-center gap-2 mb-3">
                     <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-circle p-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 36px; height: 36px;">
                         <i class="bi bi-bell-fill fs-6"></i>
                     </span>
                     <div class="min-w-0">
-                        <div class="fw-bold text-dark small text-truncate" id="serviceApologyRequestType">Service Request</div>
+                        <div class="fw-bold small text-truncate" id="serviceApologyRequestType">Service Request</div>
                         <div class="text-muted" style="font-size: 0.72rem;">Staff acknowledged and prioritized your request</div>
                     </div>
                 </div>
-                <button type="button" class="btn btn-warning rounded-pill px-4 py-2.5 fw-bold w-100 shadow-sm text-dark" data-bs-dismiss="modal">
+                <button type="button" class="btn btn-warning rounded-pill px-4 py-2.5 fw-bold w-100 shadow-sm" data-bs-dismiss="modal">
                     <i class="bi bi-check2-circle me-1"></i> Okay, Got It
                 </button>
             </div>
@@ -1295,10 +1329,10 @@
                                 <div class="d-flex align-items-center gap-1.5 ms-auto" id="cardActions-${r.id}">
                                     <!-- Re-notify Button: Appears after 2 mins (120s) of waiting for active requests, hidden while on 3-min cooldown -->
                                     ${(r.is_pending || r.is_accepted || r.is_in_progress) ? `
-                                        <button type="button" class="btn btn-warning btn-sm rounded-pill py-0.5 px-2.5 fw-bold text-dark d-inline-flex align-items-center gap-1 shadow-xs ${(r.waiting_seconds >= 120 && !isCooldownActive) ? '' : 'd-none'}" id="renoticeBtn-${r.id}" onclick="renoticeServiceRequest(${r.id})" title="Re-alert staff about this request">
+                                        <button type="button" class="btn btn-warning btn-sm rounded-pill py-0.5 px-2.5 fw-bold d-inline-flex align-items-center gap-1 shadow-xs ${(r.waiting_seconds >= 120 && !isCooldownActive) ? '' : 'd-none'}" id="renoticeBtn-${r.id}" onclick="renoticeServiceRequest(${r.id})" title="Re-alert staff about this request">
                                             <i class="bi bi-bell-fill"></i>
                                             <span>Re-notify</span>
-                                            ${r.re_notice_count > 0 ? `<span class="badge bg-dark text-white rounded-pill px-1 ms-0.5" style="font-size: 0.6rem;">${r.re_notice_count}</span>` : ''}
+                                            ${r.re_notice_count > 0 ? `<span class="badge bg-secondary rounded-pill px-1 ms-0.5" style="font-size: 0.6rem;">${r.re_notice_count}</span>` : ''}
                                         </button>
                                     ` : ''}
 
@@ -1313,9 +1347,9 @@
                                             <i class="bi bi-arrow-repeat"></i><span>Again</span>
                                         </button>
                                         ${r.rating ? `
-                                            <span class="badge bg-warning-subtle text-dark border border-warning-subtle rounded-pill py-0.5 px-2">★ ${r.rating}</span>
+                                            <span class="badge bg-warning-subtle border border-warning-subtle rounded-pill py-0.5 px-2">★ ${r.rating}</span>
                                         ` : `
-                                            <button type="button" class="btn btn-outline-warning btn-sm rounded-pill py-0.5 px-2 fw-semibold text-dark d-inline-flex align-items-center gap-1" onclick="openFeedbackModal(${r.id}, '${r.type_display}')">
+                                            <button type="button" class="btn btn-outline-warning btn-sm rounded-pill py-0.5 px-2 fw-semibold d-inline-flex align-items-center gap-1" onclick="openFeedbackModal(${r.id}, '${r.type_display}')">
                                                 <i class="bi bi-star-fill text-warning"></i><span>Rate</span>
                                             </button>
                                         `}

@@ -6,7 +6,7 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
     <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
-            <h3 class="fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
+            <h3 class="ma-display fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
                 <i class="bi bi-collection-fill text-warning me-2"></i><span>Consolidated Bills</span>
             </h3>
             <span class="badge bg-secondary-subtle text-secondary border px-2.5 py-1 rounded-pill font-monospace text-nowrap flex-shrink-0">
@@ -25,7 +25,7 @@
         <a href="{% url 'billing:bill_request_list' %}" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center justify-content-center gap-1.5 shadow-xs flex-fill flex-md-grow-0 text-nowrap">
             <i class="bi bi-bell-fill text-warning"></i> Bill Requests
         </a>
-        <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-warning btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center justify-content-center gap-1.5 shadow-xs fw-semibold text-dark flex-fill flex-md-grow-0 text-nowrap">
+        <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-warning btn-sm rounded-pill px-3 py-1.5 d-inline-flex align-items-center justify-content-center gap-1.5 shadow-xs fw-semibold flex-fill flex-md-grow-0 text-nowrap">
             <i class="bi bi-intersect"></i> Merge Customer Bills
         </a>
     </div>
@@ -80,7 +80,7 @@
                         {{ b.created_at|date:"M d, Y H:i" }}
                     </td>
                     <td>
-                        <div class="fw-semibold text-dark">
+                        <div class="fw-semibold text-body">
                             <i class="bi bi-grid-3x3-gap text-muted me-1"></i>{{ b.table_numbers_display|default:"Walk-In" }}
                         </div>
                         <div class="text-muted small text-truncate" style="max-width: 200px;">
@@ -92,10 +92,10 @@
                             {{ b.original_invoices.count }} Bills
                         </span>
                     </td>
-                    <td class="font-monospace text-muted">
+                    <td class="ma-mono ma-tabular text-muted">
                         ₹{{ b.subtotal|floatformat:2 }}
                     </td>
-                    <td class="fw-bold font-monospace fs-6 text-dark">
+                    <td class="fw-bold ma-mono ma-tabular fs-6 text-body">
                         ₹{{ b.total_amount|floatformat:2 }}
                     </td>
                     <td>
@@ -121,7 +121,7 @@
                             <a href="{% url 'billing:consolidated_detail' b.id %}" class="btn btn-sm btn-outline-primary" title="View Details">
                                 <i class="bi bi-eye"></i> Details
                             </a>
-                            <a href="{% url 'billing:consolidated_print' b.id %}" target="_blank" class="btn btn-sm btn-outline-dark" title="Print Invoice">
+                            <a href="{% url 'billing:consolidated_print' b.id %}" target="_blank" class="btn btn-sm btn-outline-secondary" title="Print Invoice">
                                 <i class="bi bi-printer"></i>
                             </a>
                         </div>
@@ -133,7 +133,7 @@
                         <i class="bi bi-collection fs-1 d-block mb-2 text-secondary opacity-50"></i>
                         No consolidated bills found.
                         <div class="mt-2">
-                            <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-sm btn-warning text-dark fw-semibold">
+                            <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-sm btn-warning fw-semibold">
                                 Merge Customer Bills Now
                             </a>
                         </div>

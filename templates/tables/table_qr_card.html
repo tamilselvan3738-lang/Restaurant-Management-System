@@ -72,24 +72,25 @@
 
     /* DARK MODE THEME ADAPTATION (When viewed on dark screen) */
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) {
-        background: #141821 !important;
-        border-color: #263042 !important;
-        color: #f3f6fa !important;
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+        background: var(--ma-bg-card) !important;
+        border-color: var(--ma-copper) !important;
+        color: var(--ma-text-primary) !important;
+        box-shadow: var(--ma-shadow-lg);
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-stand-title,
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) h4 {
-        color: #ffffff !important;
+        color: var(--ma-porcelain) !important;
+        font-family: var(--ma-font-display);
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-stand-sub {
-        color: #94a3b8 !important;
+        color: var(--ma-text-muted) !important;
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-stand-heading,
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) h6 {
-        color: #ffffff !important;
+        color: var(--ma-porcelain) !important;
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-stand-desc {
-        color: #94a3b8 !important;
+        color: var(--ma-text-secondary) !important;
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-box-container {
         background: #ffffff !important;
@@ -97,12 +98,12 @@
         box-shadow: 0 0 24px rgba(255, 255, 255, 0.12);
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-url-box {
-        background-color: #19202c !important;
-        border-color: #2b364a !important;
-        color: #cbd5e1 !important;
+        background-color: var(--ma-bg-secondary) !important;
+        border-color: var(--ma-border) !important;
+        color: var(--ma-text-secondary) !important;
     }
     [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) .qr-url-badge {
-        color: #4ade80 !important;
+        color: var(--ma-sage) !important;
     }
 
     /* PAPER STAND PREVIEW MODE (Crisp White Card with Solid Dark Ink even in Dark Mode) */
@@ -170,7 +171,7 @@
 {% block content %}
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 no-print">
     <div>
-        <h4 class="fw-bold mb-1"><i class="bi bi-qr-code-scan me-2 text-primary"></i> Table {{ table.table_number }} QR Stand</h4>
+        <h4 class="ma-display fw-bold mb-1"><i class="bi bi-qr-code-scan me-2 text-primary"></i> Table {{ table.table_number }} QR Stand</h4>
         <p class="text-muted small mb-0">Place this contactless QR stand on physical Table {{ table.table_number }} for mobile ordering</p>
     </div>
     <div class="d-flex flex-wrap gap-2">

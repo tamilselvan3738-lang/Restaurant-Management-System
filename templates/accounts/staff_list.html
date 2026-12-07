@@ -5,34 +5,23 @@
 {% block extra_css %}
 <style>
 .staff-card {
-    border-radius: 18px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08));
-    background: var(--bs-card-bg, #ffffff);
-    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    border-radius: 16px;
+    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .staff-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.08);
-}
-[data-bs-theme="dark"] .staff-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
 }
 .staff-detail-box {
-    border-radius: 14px;
-    background: rgba(0, 0, 0, 0.02);
-    border: 1px solid rgba(0, 0, 0, 0.06);
+    border-radius: 12px;
+    background: var(--ma-bg-secondary);
+    border: 1px solid var(--ma-border);
     padding: 12px 14px;
 }
-[data-bs-theme="dark"] .staff-detail-box {
-    background: rgba(255, 255, 255, 0.03) !important;
-    border-color: rgba(255, 255, 255, 0.08) !important;
-}
-.bg-role-manager { background: #ea580c !important; }
-.bg-role-waiter { background: #3b82f6 !important; }
-.bg-role-kitchen { background: #10b981 !important; }
-.bg-role-cashier { background: #8b5cf6 !important; }
-.bg-role-default { background: #6366f1 !important; }
+.avatar-role-manager { background: var(--ma-copper) !important; color: #191520 !important; }
+.avatar-role-waiter { background: var(--ma-info) !important; color: #191520 !important; }
+.avatar-role-kitchen { background: var(--ma-teal) !important; color: #F6F0E8 !important; }
+.avatar-role-cashier { background: #7D6B8E !important; color: #F6F0E8 !important; }
+.avatar-role-default { background: var(--ma-bg-secondary) !important; color: var(--ma-porcelain) !important; border: 1px solid var(--ma-border); }
 @media (max-width: 576px) {
     .staff-header-actions {
         width: 100%;
@@ -193,8 +182,8 @@
                 <!-- Top Row: Avatar, Name, Employee ID, Username & Account Badge -->
                 <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
                     <div class="d-flex align-items-center gap-2.5 min-w-0">
-                        <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold shadow-xs text-white flex-shrink-0" 
-                             style="width: 48px; height: 48px; font-size: 1.1rem; background: {% if member.role == 'MANAGER' %}#ea580c{% elif member.role == 'WAITER' %}#3b82f6{% elif member.role == 'KITCHEN' %}#10b981{% elif member.role == 'CASHIER' %}#8b5cf6{% else %}#6366f1{% endif %};">
+                        <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold flex-shrink-0 {% if member.role == 'MANAGER' %}avatar-role-manager{% elif member.role == 'WAITER' %}avatar-role-waiter{% elif member.role == 'KITCHEN' %}avatar-role-kitchen{% elif member.role == 'CASHIER' %}avatar-role-cashier{% else %}avatar-role-default{% endif %}" 
+                             style="width: 46px; height: 46px; font-size: 1.05rem;">
                             {{ member.first_name|default:member.username|slice:":1"|upper }}
                         </div>
                         <div class="min-w-0">
@@ -230,7 +219,7 @@
                 <!-- Role Badge & Duty Status Toggle -->
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
                     <div>
-                        <span class="badge {% if member.role == 'MANAGER' %}bg-primary text-white{% elif member.role == 'WAITER' %}bg-info text-dark{% elif member.role == 'KITCHEN' %}bg-success text-white{% elif member.role == 'CASHIER' %}text-white{% else %}bg-secondary text-white{% endif %} text-nowrap fw-semibold px-2.5 py-1" style="font-size: 0.75rem; {% if member.role == 'CASHIER' %}background-color: #8b5cf6 !important;{% endif %}">
+                        <span class="badge {% if member.role == 'MANAGER' %}bg-warning-subtle border{% elif member.role == 'WAITER' %}bg-info-subtle border{% elif member.role == 'KITCHEN' %}bg-success-subtle border{% elif member.role == 'CASHIER' %}bg-primary-subtle border{% else %}bg-secondary-subtle border{% endif %} text-nowrap fw-semibold px-2.5 py-1" style="font-size: 0.74rem;">
                             <i class="bi bi-person-badge me-1"></i>{{ member.get_role_display }}
                         </span>
                     </div>

@@ -364,8 +364,21 @@ input[type="search"],
 input[type="tel"] {
     max-width: 100%;
     width: 100%;
-    font-size: 16px !important; /* Prevents auto-zoom on iOS Safari */
     box-sizing: border-box !important;
+}
+
+@media (max-width: 768px) {
+    .form-control,
+    .form-select,
+    textarea,
+    input[type="text"]:not(.otp-digit),
+    input[type="number"]:not(.otp-digit),
+    input[type="email"],
+    input[type="password"],
+    input[type="search"],
+    input[type="tel"] {
+        font-size: 16px !important; /* Prevents auto-zoom on iOS Safari */
+    }
 }
 
 /* Input Group Precision Alignment across all screen widths */

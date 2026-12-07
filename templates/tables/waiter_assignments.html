@@ -5,9 +5,9 @@
 {% block extra_css %}
 <style>
 .waiter-card {
-    border-radius: 16px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08));
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background: var(--ma-bg-card);
     padding: 16px;
     transition: transform 0.18s ease;
 }
@@ -15,9 +15,9 @@
     transform: translateY(-2px);
 }
 .floor-mapping-card {
-    border-radius: 16px;
-    border: 1px solid var(--bs-border-color-translucent, rgba(0, 0, 0, 0.08));
-    background: var(--bs-card-bg, #ffffff);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background: var(--ma-bg-card);
     padding: 16px;
     transition: transform 0.18s ease, box-shadow 0.18s ease;
     display: flex;
@@ -26,12 +26,7 @@
 }
 .floor-mapping-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-}
-[data-bs-theme="dark"] .waiter-card,
-[data-bs-theme="dark"] .floor-mapping-card {
-    background-color: var(--rms-card-bg, #151921) !important;
-    border-color: var(--rms-border-color, #222a38) !important;
+    box-shadow: var(--ma-shadow-md);
 }
 </style>
 {% endblock %}
@@ -46,7 +41,7 @@
             </span>
             <span class="text-body-secondary small"><i class="bi bi-geo-alt-fill me-1"></i>Dining Zones</span>
         </div>
-        <h2 class="h3 fw-bold mb-1">Waiter Floor Assignments</h2>
+        <h2 class="h3 ma-display fw-bold mb-1">Waiter Floor Assignments</h2>
         <p class="text-body-secondary small mb-0">Map servers to specific dining tables and floor sections for automated service routing.</p>
     </div>
 
@@ -127,7 +122,7 @@
 
                             <div class="d-flex align-items-center justify-content-between text-body-secondary small mb-2.5 pb-2 border-bottom border-light-subtle">
                                 <span>Pending Requests:</span>
-                                <span class="badge {% if w.active_requests > 0 %}bg-warning text-dark{% else %}bg-secondary-subtle text-body-secondary border border-secondary-subtle{% endif %} rounded-pill px-2.5 py-1">
+                                <span class="badge {% if w.active_requests > 0 %}bg-warning{% else %}bg-secondary-subtle text-body-secondary border border-secondary-subtle{% endif %} rounded-pill px-2.5 py-1">
                                     {{ w.active_requests }} active
                                 </span>
                             </div>
@@ -230,7 +225,7 @@
                     <!-- Top Bar: Table Number & Active Status -->
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <div class="d-flex align-items-center gap-2">
-                            <span class="badge bg-primary text-white fw-bold px-3 py-1.5 rounded-pill fs-6 font-monospace shadow-xs">
+                            <span class="badge bg-primary fw-bold px-3 py-1.5 rounded-pill fs-6 ma-mono shadow-xs">
                                 <i class="bi bi-grid-3x3-gap me-1"></i>Table {{ a.table.table_number }}
                             </span>
                             <span class="text-body-secondary small">

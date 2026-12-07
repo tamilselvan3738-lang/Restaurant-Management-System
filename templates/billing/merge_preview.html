@@ -5,29 +5,25 @@
 {% block extra_css %}
 <style>
 .preview-card {
-    border-radius: 18px;
-    border: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.1));
-    background-color: var(--bs-card-bg, #151921);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background-color: var(--ma-bg-card);
 }
 .bill-item-card {
-    border-radius: 16px;
-    border: 1px solid var(--bs-border-color, rgba(255, 255, 255, 0.1));
-    background-color: var(--bs-card-bg, #151921);
+    border-radius: 14px;
+    border: 1px solid var(--ma-border);
+    background-color: var(--ma-bg-card);
     transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 .bill-item-card:hover {
-    border-color: rgba(245, 158, 11, 0.45);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+    border-color: var(--ma-copper);
+    box-shadow: var(--ma-shadow-md);
 }
 .summary-highlight {
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.04));
-    border: 1px solid rgba(245, 158, 11, 0.25);
-    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(183, 123, 96, 0.12), rgba(183, 123, 96, 0.04));
+    border: 1px solid rgba(183, 123, 96, 0.28);
+    border-radius: 14px;
     padding: 1.25rem;
-}
-[data-bs-theme="light"] .summary-highlight {
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(245, 158, 11, 0.03));
-    border: 1px solid rgba(245, 158, 11, 0.3);
 }
 .dish-row:last-child {
     border-bottom: 0 !important;
@@ -40,7 +36,7 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
     <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
-            <h3 class="fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
+            <h3 class="ma-display fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
                 <i class="bi bi-file-earmark-check-fill text-warning me-2"></i><span>Consolidated Bill Preview</span>
             </h3>
             <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2.5 py-1 rounded-pill fw-bold text-nowrap flex-shrink-0">
@@ -88,7 +84,7 @@
                 <!-- Premium Bill Header -->
                 <div class="card-header border-bottom py-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2" style="background: var(--bs-tertiary-bg, rgba(255, 255, 255, 0.03));">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <span class="badge bg-warning text-dark font-monospace fw-bold rounded-pill px-2.5 py-1">
+                        <span class="badge bg-warning ma-mono fw-bold rounded-pill px-2.5 py-1">
                             #{{ forloop.counter }}
                         </span>
                         <span class="fw-bold font-monospace text-primary fs-6">{{ b.invoice.invoice_number }}</span>
@@ -256,7 +252,7 @@
                 <form method="POST" action="{% url 'billing:merge_bills_confirm' %}">
                     {% csrf_token %}
                     <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-warning btn-lg fw-bold text-dark shadow-sm d-flex align-items-center justify-content-center gap-2 rounded-pill py-2.5">
+                        <button type="submit" class="btn btn-warning btn-lg fw-bold shadow-sm d-flex align-items-center justify-content-center gap-2 rounded-pill py-2.5">
                             <i class="bi bi-check-circle-fill"></i> Confirm & Merge Bills
                         </button>
                         <a href="{% url 'billing:merge_bills_select' %}" class="btn btn-outline-secondary rounded-pill py-2">

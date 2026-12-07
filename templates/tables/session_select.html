@@ -283,14 +283,14 @@
             outline: none;
         }
         .btn-start-order {
-            background: linear-gradient(135deg, #ff5e14 0%, #ff7324 100%);
-            border: none;
-            color: #ffffff;
-            font-weight: 800;
-            font-size: 1.05rem;
+            background: var(--ma-teal);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: var(--ma-porcelain);
+            font-weight: 700;
+            font-size: 1.02rem;
             padding: 15px 24px;
-            border-radius: 16px;
-            box-shadow: 0 8px 24px rgba(255, 94, 20, 0.35);
+            border-radius: 14px;
+            box-shadow: var(--ma-shadow-sm);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -300,20 +300,19 @@
             cursor: pointer;
         }
         .btn-start-order:hover, .btn-start-order:focus {
-            background: linear-gradient(135deg, #e04803 0%, #ff5e14 100%);
-            box-shadow: 0 10px 28px rgba(255, 94, 20, 0.45);
+            background: var(--ma-teal-hover);
+            box-shadow: var(--ma-shadow-md);
             transform: translateY(-1.5px);
-            color: #ffffff;
+            color: var(--ma-porcelain);
         }
         .btn-start-order:active {
             transform: translateY(0);
-            box-shadow: 0 4px 12px rgba(255, 94, 20, 0.25);
         }
         .table-notice-footer {
             text-align: center;
             margin-top: 14px;
             font-size: 0.73rem;
-            color: #64748b;
+            color: var(--ma-text-muted);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -322,9 +321,9 @@
             padding: 0 10px;
         }
         .code-display-box {
-            background: #fff7ed;
-            border: 2px dashed #fdba74;
-            border-radius: 16px;
+            background: rgba(183, 123, 96, 0.12);
+            border: 1.5px dashed var(--ma-copper);
+            border-radius: 14px;
             padding: 18px;
             text-align: center;
         }
@@ -332,81 +331,76 @@
             letter-spacing: 8px;
             font-size: 2.2rem;
             font-weight: 800;
-            color: var(--primary-dark);
-            font-family: monospace;
+            color: var(--ma-copper-hover);
+            font-family: var(--ma-font-mono);
         }
-
-        /* Dark Mode High-Contrast Rules */
-        [data-bs-theme="dark"] body {
-            background-color: #0b0f19;
-            color: #f1f5f9;
+    </style>
+    {% include 'includes/atelier_head.html' %}
+    <script>document.documentElement.setAttribute('data-bs-theme', 'dark');</script>
+    <style>
+        /* Midnight Atelier Session Entry Overrides */
+        body {
+            background-color: var(--ma-bg-primary) !important;
+            color: var(--ma-text-primary) !important;
         }
-        [data-bs-theme="dark"] .setup-card {
-            background: #131a26 !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
-            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4) !important;
+        .hero-banner {
+            background: linear-gradient(160deg, var(--ma-bg-sidebar) 0%, #263d39 100%) !important;
+            border-bottom: 1px solid rgba(183, 123, 96, 0.35) !important;
         }
-        [data-bs-theme="dark"] .section-title {
-            color: #f1f5f9 !important;
+        .table-title {
+            font-family: var(--ma-font-display) !important;
+            color: var(--ma-porcelain) !important;
         }
-        [data-bs-theme="dark"] .guest-btn {
-            background: #16202f !important;
-            border-color: #283548 !important;
-            color: #f1f5f9 !important;
+        .setup-card {
+            background: var(--ma-bg-card) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-primary) !important;
+            box-shadow: var(--ma-shadow-lg) !important;
         }
-        [data-bs-theme="dark"] .guest-btn .guest-num {
-            color: #f1f5f9 !important;
+        .section-title { color: var(--ma-text-primary) !important; }
+        .guest-btn {
+            background: var(--ma-bg-secondary) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-primary) !important;
         }
-        [data-bs-theme="dark"] .guest-btn .guest-label {
-            color: #94a3b8 !important;
+        .guest-btn .guest-num { color: var(--ma-porcelain) !important; }
+        .guest-btn .guest-label { color: var(--ma-text-muted) !important; }
+        .guest-btn:hover:not(:disabled) {
+            border-color: var(--ma-copper) !important;
+            background: var(--ma-bg-card) !important;
         }
-        [data-bs-theme="dark"] .guest-btn:hover:not(:disabled) {
-            background: #1f2a3c !important;
-            border-color: #f97316 !important;
+        .guest-btn.selected {
+            background: var(--ma-teal) !important;
+            border-color: var(--ma-copper) !important;
+            box-shadow: 0 0 0 2px rgba(183, 123, 96, 0.35) !important;
         }
-        [data-bs-theme="dark"] .split-join-card {
-            background: #16202f !important;
-            border-color: #212c3d !important;
+        .split-join-card {
+            background: var(--ma-bg-secondary) !important;
+            border-color: var(--ma-border) !important;
         }
-        [data-bs-theme="dark"] .split-join-title {
-            color: #f1f5f9 !important;
+        .split-join-icon {
+            background: rgba(183, 123, 96, 0.16) !important;
+            color: var(--ma-copper-hover) !important;
         }
-        [data-bs-theme="dark"] .split-join-body {
-            background: #131a26 !important;
-            border-top-color: #212c3d !important;
+        .split-join-title { color: var(--ma-text-primary) !important; }
+        .split-join-subtitle { color: var(--ma-text-muted) !important; }
+        .split-join-body {
+            background: var(--ma-bg-card) !important;
+            border-top-color: var(--ma-border) !important;
         }
-        [data-bs-theme="dark"] .split-join-btn {
-            background: #16202f !important;
-            border-color: #283548 !important;
-            color: #cbd5e1 !important;
+        .split-join-btn {
+            background: var(--ma-bg-card) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-secondary) !important;
         }
-        [data-bs-theme="dark"] .premium-code-input,
-        [data-bs-theme="dark"] .premium-name-input {
-            background: #0e131d !important;
-            border-color: #283548 !important;
-            color: #f1f5f9 !important;
+        .premium-code-input, .premium-name-input {
+            background: var(--ma-bg-input) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-primary) !important;
         }
-        [data-bs-theme="dark"] .code-display-box {
-            background: rgba(249, 115, 22, 0.12) !important;
-            border-color: rgba(249, 115, 22, 0.4) !important;
-        }
-        [data-bs-theme="dark"] .six-digit-code {
-            color: #fb923c !important;
-        }
-        [data-bs-theme="dark"] .text-dark:not(.btn-warning):not(.bg-warning):not([class*="btn-warning"]):not([class*="bg-warning"]),
-        [data-bs-theme="dark"] .text-black,
-        [data-bs-theme="dark"] .text-body {
-            color: #f1f5f9 !important;
-        }
-        [data-bs-theme="dark"] .text-muted,
-        [data-bs-theme="dark"] .text-secondary {
-            color: #94a3b8 !important;
-        }
-        [data-bs-theme="dark"] .modal-content {
-            background-color: #131a26 !important;
-            border-color: #212c3d !important;
-            color: #f1f5f9 !important;
+        .premium-code-input:focus, .premium-name-input:focus {
+            border-color: var(--ma-copper) !important;
+            box-shadow: 0 0 0 3px rgba(183, 123, 96, 0.2) !important;
         }
     </style>
 </head>
@@ -552,7 +546,7 @@
                                    required>
                         </div>
 
-                        <button type="submit" class="btn btn-dark w-100 py-2.5 rounded-3 fw-bold fs-6 shadow-sm d-flex align-items-center justify-content-center gap-2" id="btnSplitJoinSubmit" style="height: 48px;">
+                        <button type="submit" class="btn btn-primary w-100 py-2.5 rounded-3 fw-bold fs-6 shadow-sm d-flex align-items-center justify-content-center gap-2" id="btnSplitJoinSubmit" style="height: 48px;">
                             <span>Join Table Group</span>
                             <i class="bi bi-arrow-right"></i>
                         </button>
@@ -597,11 +591,11 @@
         <div class="modal-dialog modal-dialog-centered px-3" style="max-width: 440px;">
             <div class="modal-content border-0 rounded-4 shadow-lg overflow-hidden">
                 <div class="modal-body p-4 text-center">
-                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 56px; height: 56px; background: rgba(16, 185, 129, 0.12); color: #10b981; font-size: 1.8rem;">
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 56px; height: 56px; background: rgba(165, 181, 162, 0.16); color: var(--ma-sage); font-size: 1.8rem;">
                         <i class="bi bi-check-circle-fill"></i>
                     </div>
 
-                    <h4 class="fw-bold mb-1">Your dining group is ready!</h4>
+                    <h4 class="ma-display fw-bold mb-1">Your dining group is ready!</h4>
                     <p class="text-muted small mb-3">Share this invitation code with your friends so they can order food together in your shared cart.</p>
 
                     <!-- Six-Digit Code Box -->
@@ -632,7 +626,7 @@
     </div>
 
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    {% include 'includes/atelier_scripts.html' %}
     <script>
     (function() {
         const tableCapacity = parseInt("{{ table.capacity|default:4 }}") || 4;

@@ -5,50 +5,50 @@
 {% block extra_css %}
 <style>
 .bill-select-card {
-    border-radius: 16px;
-    border: 2px solid var(--bs-border-color, rgba(255, 255, 255, 0.1));
-    background-color: var(--bs-body-bg, #151921);
+    border-radius: 14px;
+    border: 2px solid var(--ma-border);
+    background-color: var(--ma-bg-card);
     cursor: pointer;
     transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
     user-select: none;
     position: relative;
 }
 .bill-select-card:hover {
-    transform: translateY(-3px);
-    border-color: rgba(245, 158, 11, 0.6) !important;
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22) !important;
+    transform: translateY(-2px);
+    border-color: rgba(183, 123, 96, 0.7) !important;
+    box-shadow: var(--ma-shadow-md) !important;
 }
 .bill-select-card.is-selected {
-    border-color: #f59e0b !important;
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(245, 158, 11, 0.04)) !important;
-    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55), 0 10px 28px rgba(245, 158, 11, 0.2) !important;
+    border-color: var(--ma-warning) !important;
+    background: linear-gradient(135deg, rgba(217, 164, 91, 0.14), rgba(183, 123, 96, 0.06)) !important;
+    box-shadow: 0 0 0 2px rgba(217, 164, 91, 0.45), var(--ma-shadow-md) !important;
 }
 .bill-card-checkbox {
     width: 22px;
     height: 22px;
     cursor: pointer;
-    accent-color: #f59e0b;
+    accent-color: var(--ma-warning);
     margin-top: 0;
     flex-shrink: 0;
     border-radius: 6px;
-    border: 2px solid var(--bs-border-color, rgba(255, 255, 255, 0.3));
+    border: 2px solid var(--ma-border);
     transition: all 0.15s ease-in-out;
 }
 .bill-card-checkbox:checked {
-    background-color: #f59e0b !important;
-    border-color: #f59e0b !important;
-    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    background-color: var(--ma-warning) !important;
+    border-color: var(--ma-warning) !important;
+    box-shadow: 0 0 0 3px rgba(217, 164, 91, 0.25);
 }
 .bill-card-checkbox:focus {
-    border-color: #f59e0b;
-    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    border-color: var(--ma-warning);
+    box-shadow: 0 0 0 3px rgba(217, 164, 91, 0.25);
 }
 .dish-chip {
     font-size: 0.76rem;
     padding: 0.22rem 0.55rem;
     border-radius: 6px;
-    background: var(--bs-tertiary-bg, rgba(255, 255, 255, 0.06));
-    border: 1px solid var(--bs-border-color-translucent, rgba(255, 255, 255, 0.1));
+    background: var(--ma-bg-secondary);
+    border: 1px solid var(--ma-border);
     display: inline-block;
     margin: 2px 2px;
 }
@@ -56,14 +56,9 @@
     position: sticky;
     bottom: 20px;
     z-index: 1040;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    background: rgba(15, 19, 24, 0.94);
-    border: 1px solid rgba(245, 158, 11, 0.35);
-}
-[data-bs-theme="light"] .floating-merge-bar {
-    background: rgba(255, 255, 255, 0.95);
-    border: 1px solid rgba(0, 0, 0, 0.15);
+    background: var(--ma-bg-modal);
+    border: 1px solid var(--ma-copper);
+    box-shadow: var(--ma-shadow-lg);
 }
 @media (max-width: 576px) {
     .floating-merge-bar {
@@ -103,7 +98,7 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
     <div class="flex-grow-1 min-w-0">
         <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
-            <h3 class="fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
+            <h3 class="ma-display fw-bold mb-0 text-nowrap d-inline-flex align-items-center">
                 <i class="bi bi-intersect text-warning me-2"></i><span>Merge Customer Bills</span>
             </h3>
             <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2.5 py-1 rounded-pill text-nowrap flex-shrink-0">
@@ -299,7 +294,7 @@
 
         <button type="submit" 
                 id="btnMergeSubmit" 
-                class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark opacity-50" 
+                class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 opacity-50" 
                 disabled>
             <i class="bi bi-intersect"></i> SELECT 2+ BILLS TO MERGE
         </button>

@@ -28,10 +28,10 @@
     transition: all 0.2s ease;
 }
 .savings-metric-box {
-    background: linear-gradient(135deg, rgba(234, 88, 12, 0.08), rgba(16, 185, 129, 0.06));
+    background: rgba(183, 123, 96, 0.12);
     border-radius: 12px;
     padding: 1rem;
-    border: 1px dashed rgba(234, 88, 12, 0.3);
+    border: 1px dashed rgba(183, 123, 96, 0.45);
 }
 .qty-btn {
     width: 28px;
@@ -49,8 +49,8 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
     <div>
         <div class="d-flex align-items-center gap-2">
-            <h3 class="fw-bold mb-0">
-                <i class="bi bi-gift-fill text-warning me-2"></i>
+            <h3 class="ma-display fw-semibold mb-0">
+                <i class="bi bi-gift-fill me-2" style="color: var(--ma-copper-text);"></i>
                 {% if is_edit %}Edit Custom Combo: {{ combo.name }}{% else %}Create Custom Food Combo{% endif %}
             </h3>
         </div>

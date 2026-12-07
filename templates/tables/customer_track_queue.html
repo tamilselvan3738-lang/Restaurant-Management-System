@@ -1,85 +1,48 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Token #{{ entry.queue_token }} &bull; Live Queue Status | {{ RESTAURANT_NAME|default:"Growwpark" }}</title>
-    <!-- Favicon & Touch Icons -->
-    {% include 'includes/favicons.html' %}
-    
-    <script>
-        (function() {
-            try {
-                const savedTheme = localStorage.getItem('rms-theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-                document.documentElement.setAttribute('data-bs-theme', savedTheme);
-                const savedCulinary = localStorage.getItem('rms-culinary-theme') || 'saffron';
-                document.documentElement.setAttribute('data-culinary-theme', savedCulinary);
-            } catch (e) {}
-        })();
-    </script>
-    <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <!-- Culinary Theme -->
-    <link rel="stylesheet" href="{% static 'css/culinary-theme.css' %}?v=20261124a">
-    <!-- Master Mobile Responsive Engine Stylesheet -->
-    <link rel="stylesheet" href="{% static 'css/responsive.css' %}?v=20261125a">
+    {% include 'includes/atelier_head.html' %}
     <style>
         body {
-            background-color: #f8fafc;
-            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-            color: #1e293b;
+            background-color: var(--ma-bg-primary);
+            color: var(--ma-text-primary);
             min-height: 100vh;
         }
-        [data-bs-theme="dark"] body {
-            background-color: #0b0f19;
-            color: #f1f5f9;
-        }
         .track-card {
-            border-radius: 24px;
-            border: 1px solid rgba(0, 0, 0, 0.08);
-            background: #ffffff;
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
-        }
-        [data-bs-theme="dark"] .track-card {
-            background-color: #151d2f;
-            border-color: rgba(255, 255, 255, 0.08);
-            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            border-radius: 20px;
+            border: 1px solid var(--ma-border);
+            background: var(--ma-bg-card);
+            box-shadow: var(--ma-shadow-md);
         }
         .token-display {
-            font-size: 3.2rem;
+            font-family: var(--ma-font-mono);
+            font-size: 3rem;
             font-weight: 800;
             letter-spacing: 2px;
-            background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            color: var(--ma-copper-hover);
             display: inline-block;
         }
-        .live-pulse-ring {
-            animation: pulseWave 2s infinite;
-        }
-        @keyframes pulseWave {
-            0% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.5); }
-            70% { box-shadow: 0 0 0 14px rgba(234, 88, 12, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0); }
-        }
         .table-ready-box {
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            color: #ffffff;
-            border-radius: 20px;
+            background: rgba(36, 83, 78, 0.25);
+            border: 1.5px solid var(--ma-sage);
+            color: var(--ma-porcelain);
+            border-radius: 18px;
             padding: 24px 20px;
             text-align: center;
-            box-shadow: 0 12px 28px rgba(16, 185, 129, 0.35);
+            box-shadow: var(--ma-shadow-md);
         }
         .called-box {
-            background: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
-            color: #ffffff;
-            border-radius: 20px;
+            background: rgba(131, 169, 190, 0.18);
+            border: 1.5px solid var(--ma-info);
+            color: var(--ma-porcelain);
+            border-radius: 18px;
             padding: 24px 20px;
             text-align: center;
-            box-shadow: 0 12px 28px rgba(6, 182, 212, 0.35);
+            box-shadow: var(--ma-shadow-md);
         }
     </style>
 </head>
@@ -118,7 +81,7 @@
                 <div class="display-5 mb-2"><i class="bi bi-check-circle-fill"></i></div>
                 <h3 class="fw-bold mb-1">Your Table is Ready!</h3>
                 <p class="mb-3 opacity-90">Please proceed to <strong>Table {{ entry.assigned_table.table_number }}</strong>. Our host is ready to seat you.</p>
-                <div class="d-inline-block bg-white text-dark rounded-pill px-4 py-2 fw-bold shadow-sm fs-5">
+                <div class="d-inline-block bg-success-subtle text-success border border-success rounded-pill px-4 py-2 fw-bold shadow-sm fs-5">
                     Table {{ entry.assigned_table.table_number }}
                 </div>
             </div>
@@ -143,7 +106,7 @@
             {% else %}
             <!-- Normal Waiting Box -->
             <div class="card border-0 shadow-sm rounded-4 p-3.5 text-center bg-warning bg-opacity-10 border border-warning border-opacity-25">
-                <span class="badge bg-warning text-dark rounded-pill px-3 py-1 fw-bold align-self-center mb-1">
+                <span class="badge bg-warning rounded-pill px-3 py-1 fw-bold align-self-center mb-1">
                     <i class="bi bi-hourglass-split me-1"></i> Waiting in Line
                 </span>
                 <p class="text-body-secondary small mb-0">We will notify you the moment a suitable table is ready!</p>
@@ -179,7 +142,7 @@
                 <div class="col-6">
                     <div class="p-3 rounded-4 bg-body-tertiary border">
                         <span class="text-body-secondary small d-block mb-1">Estimated Wait</span>
-                        <h4 class="fw-bold text-dark mb-0 pt-1" id="waitTimeDisplay" style="color: var(--bs-body-color) !important;">
+                        <h4 class="fw-bold mb-0 pt-1 ma-mono" id="waitTimeDisplay">
                             {{ wait_display }}
                         </h4>
                         <span class="text-muted" style="font-size: 0.72rem;">Dynamic estimate</span>
@@ -240,6 +203,7 @@
 
     </div>
 
+    {% include 'includes/atelier_scripts.html' %}
     <!-- Live Polling Script -->
     <script>
     const queueToken = "{{ entry.queue_token }}";

@@ -23,7 +23,7 @@
 {% block content %}
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
     <div>
-        <h3 class="fw-bold mb-1"><i class="bi bi-shield-person me-2 text-primary"></i> Admin Management</h3>
+        <h3 class="ma-display fw-semibold mb-1"><i class="bi bi-shield-person me-2" style="color: var(--ma-copper-text);"></i> Admin Management</h3>
         <p class="text-muted small mb-0">Manage administrators, restaurant companies, assigned credentials, and status</p>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap admin-list-actions">
@@ -161,7 +161,7 @@
                 <!-- Administrator Header: Avatar + Name + Status Badge -->
                 <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
                     <div class="d-flex align-items-center gap-3 overflow-hidden">
-                        <div class="rounded-circle text-white d-flex align-items-center justify-content-center fw-bold shadow-sm" style="width: 48px; height: 48px; font-size: 1.15rem; flex-shrink: 0; background: linear-gradient(135deg, var(--rms-primary, #ea580c) 0%, #c2410c 100%);">
+                        <div class="rounded-circle d-flex align-items-center justify-content-center fw-bold" style="width: 48px; height: 48px; font-size: 1.15rem; flex-shrink: 0; background: var(--ma-teal); border: 1px solid rgba(165, 181, 162, 0.35); color: var(--ma-porcelain);">
                             {{ admin_user.first_name|default:admin_user.username|slice:":1"|upper }}
                         </div>
                         <div class="overflow-hidden">
@@ -208,9 +208,9 @@
                     {% if admin_user.restaurant %}
                         <div class="d-flex align-items-center gap-2 mt-2">
                             {% if admin_user.restaurant.logo %}
-                                <img src="{{ admin_user.restaurant.logo.url }}" alt="{{ admin_user.restaurant.name }}" style="width: 38px; height: 38px; object-fit: contain; border-radius: 8px; border: 1px solid var(--bs-border-color, #dee2e6); background: #fff; padding: 2px; flex-shrink: 0;" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
+                                <img src="{{ admin_user.restaurant.logo.url }}" alt="{{ admin_user.restaurant.name }}" style="width: 38px; height: 38px; object-fit: contain; border-radius: 8px; border: 1px solid var(--ma-border); background: rgba(246, 240, 232, 0.94); padding: 2px; flex-shrink: 0;" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
                             {% else %}
-                                <img src="/static/images/default_restaurant_logo.svg" alt="{{ admin_user.restaurant.name }}" style="width: 38px; height: 38px; object-fit: contain; border-radius: 8px; border: 1px solid var(--bs-border-color, #dee2e6); background: #fff; padding: 2px; flex-shrink: 0;">
+                                <img src="/static/images/default_restaurant_logo.svg" alt="{{ admin_user.restaurant.name }}" style="width: 38px; height: 38px; object-fit: contain; border-radius: 8px; border: 1px solid var(--ma-border); background: rgba(246, 240, 232, 0.94); padding: 2px; flex-shrink: 0;">
                             {% endif %}
                             <div class="overflow-hidden">
                                 <div class="d-flex align-items-center gap-1.5 flex-wrap">
@@ -531,8 +531,8 @@
             <form method="post" action="{% url 'superadmin:admin_delete' admin_user.id %}">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                <div class="modal-header border-bottom bg-danger text-white">
-                    <h5 class="modal-title fw-bold text-white d-flex align-items-center gap-2" id="deleteModalLabel{{ admin_user.id }}">
+                <div class="modal-header border-bottom" style="background: rgba(216, 121, 121, 0.14);">
+                    <h5 class="modal-title fw-bold d-flex align-items-center gap-2" style="color: var(--ma-error-text);" id="deleteModalLabel{{ admin_user.id }}">
                         <i class="bi bi-exclamation-triangle-fill"></i> Permanently Delete Administrator
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>

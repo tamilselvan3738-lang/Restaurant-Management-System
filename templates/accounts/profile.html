@@ -61,7 +61,7 @@
 
     <!-- User Identity Overview Card -->
     <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
-        <div class="card-body p-4 bg-light bg-gradient">
+        <div class="card-body p-4" style="background: var(--ma-bg-secondary);">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
                 <div class="d-flex align-items-center gap-3">
                     <div class="position-relative">
@@ -282,8 +282,8 @@
                                     <div class="col-auto">
                                         <!-- Clickable Logo Preview Box -->
                                         <div id="restLogoPreviewContainer" 
-                                             class="border rounded-3 p-2 bg-white text-center position-relative shadow-sm" 
-                                             style="width: 86px; height: 86px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease-in-out;" 
+                                             class="border rounded-3 p-2 text-center position-relative shadow-sm" 
+                                             style="width: 86px; height: 86px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease-in-out; background: rgba(246, 240, 232, 0.94);" 
                                              title="Single-click to browse and choose logo"
                                              onclick="triggerRestLogoUpload()">
                                             {% if RESTAURANT_LOGO_URL or user.restaurant.logo_url %}

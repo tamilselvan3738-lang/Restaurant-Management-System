@@ -107,8 +107,8 @@
                                     <div class="col-auto">
                                         <!-- Logo Preview Container (Clickable single-click to open file browser) -->
                                         <div id="logoPreviewContainer" 
-                                             class="border rounded-3 p-2 bg-white text-center position-relative shadow-sm" 
-                                             style="width: 90px; height: 90px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease-in-out;"
+                                             class="border rounded-3 p-2 text-center position-relative shadow-sm" 
+                                             style="width: 90px; height: 90px; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s ease-in-out; background: rgba(246, 240, 232, 0.94);"
                                              title="Single-click to open file browser and choose logo"
                                              onclick="triggerLogoUpload()">
                                             {% if admin_user and admin_user.restaurant and admin_user.restaurant.logo_url %}
@@ -440,8 +440,8 @@
         <div class="modal-content border-0 shadow-lg">
             <form method="post" action="{% url 'superadmin:admin_delete' admin_user.id %}">
                 {% csrf_token %}
-                <div class="modal-header border-bottom bg-danger text-white">
-                    <h5 class="modal-title fw-bold text-white d-flex align-items-center gap-2" id="deleteAdminModalLabel">
+                <div class="modal-header border-bottom" style="background: rgba(216, 121, 121, 0.14);">
+                    <h5 class="modal-title fw-bold d-flex align-items-center gap-2" style="color: var(--ma-error-text);" id="deleteAdminModalLabel">
                         <i class="bi bi-exclamation-triangle-fill"></i> Permanently Delete Administrator
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -479,10 +479,10 @@
 
 <style>
 #logoPreviewContainer:hover {
-    border-color: var(--bs-primary, #ea580c) !important;
-    background-color: rgba(234, 88, 12, 0.04) !important;
+    border-color: var(--ma-copper) !important;
+    background-color: rgba(183, 123, 96, 0.08) !important;
     transform: scale(1.02);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important;
+    box-shadow: var(--ma-shadow-sm) !important;
 }
 </style>
 

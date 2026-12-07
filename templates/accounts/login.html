@@ -7,82 +7,65 @@
 .login-wrapper {
     min-height: 100vh;
     width: 100%;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    padding: 2.5rem 1rem !important;
-    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    background-color: var(--ma-bg-primary);
 }
 .login-card {
-    max-width: 440px !important;
+    max-width: 448px !important;
     width: 100% !important;
-    margin-left: auto !important;
-    margin-right: auto !important;
-    border-radius: 22px !important;
+    margin: 0 auto !important;
+    border-radius: 20px !important;
+    background-color: var(--ma-bg-card) !important;
+    border: 1px solid var(--ma-border) !important;
+    box-shadow: var(--ma-shadow-lg) !important;
     overflow: hidden;
 }
-@media (min-width: 992px) {
-    .login-card {
-        max-width: 440px !important;
-    }
+.login-top-accent {
+    height: 3px;
+    background: linear-gradient(90deg, var(--ma-teal), var(--ma-copper), var(--ma-teal));
 }
 @media (max-width: 480px) {
-    .login-card {
-        border-radius: 16px !important;
-        max-width: 100% !important;
-    }
-    .login-card .card-body {
-        padding: 1.5rem 1.25rem !important;
-    }
-}
-@media (max-width: 320px) {
-    .login-card .card-body {
-        padding: 1.25rem 0.85rem !important;
-    }
-}
-[data-bs-theme="dark"] .login-card {
-    background-color: #131a26 !important;
-    border: 1px solid rgba(255, 255, 255, 0.09) !important;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5) !important;
-}
-[data-bs-theme="light"] .login-card {
-    background-color: #ffffff !important;
-    border: 1px solid rgba(0, 0, 0, 0.06) !important;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08) !important;
+    .login-card { border-radius: 16px !important; }
+    .login-card .card-body { padding: 1.5rem 1.25rem !important; }
 }
 </style>
 {% endblock %}
 
 {% block auth_content %}
-<div class="login-wrapper d-flex align-items-center justify-content-center min-vh-100 py-4 py-md-5 px-3">
-    <div class="card login-card border-0 mx-auto">
+<div class="login-wrapper">
+    <div class="card login-card position-relative">
+        <div class="login-top-accent"></div>
+        <button type="button" id="themeToggleGuest" onclick="toggleTheme()" class="btn btn-sm btn-outline-secondary rounded-circle position-absolute top-0 end-0 m-3 d-inline-flex align-items-center justify-content-center" style="width: 34px; height: 34px; z-index: 2;" title="Switch Atelier Tone" aria-label="Switch theme tone">
+            <i id="themeIconGuest" class="bi bi-moon-stars-fill" style="color: var(--ma-copper-text);"></i>
+        </button>
         <div class="card-body p-4 p-md-5">
-            <!-- Restaurant Brand Header -->
             <div class="text-center mb-4">
                 {% if RESTAURANT_LOGO_URL %}
                     <div class="mb-3">
-                        <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" style="max-height: 64px; max-width: 140px; object-fit: contain; border-radius: 12px; background: #fff; padding: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
+                        <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" style="max-height: 64px; max-width: 150px; object-fit: contain; border-radius: 12px; background: rgba(246,240,232,0.95); padding: 6px 10px; border: 1px solid var(--ma-border);" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
                     </div>
                 {% else %}
-                    <div class="d-inline-flex align-items-center justify-content-center brand-flame-icon rounded-circle mb-3" style="width: 64px; height: 64px;">
-                        <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }} fs-1"></i>
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-4 mb-3" style="width: 60px; height: 60px; background: rgba(36, 83, 78, 0.28); border: 1px solid rgba(183, 123, 96, 0.45); color: var(--ma-copper-text);">
+                        <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }} fs-2"></i>
                     </div>
                 {% endif %}
-                <h3 class="fw-bold mb-1">{{ RESTAURANT_NAME }}</h3>
-                <p class="text-muted small mb-3">Hospitality & POS Operations Portal</p>
-                
-                <!-- Unique Login Features Pill -->
-                <div class="p-2 rounded-3 bg-light border small text-muted d-flex align-items-center justify-content-center gap-1.5 flex-wrap" style="font-size: 0.72rem;">
-                    <span class="text-dark fw-bold"><i class="bi bi-shield-check text-primary me-1"></i>Sign in with:</span>
-                    <span class="badge bg-white text-primary border fw-semibold">Username</span>
-                    <span class="badge bg-white text-primary border fw-semibold">Email</span>
+                <div class="ma-eyebrow mb-1">Growwpark Midnight Atelier</div>
+                <h2 class="ma-display fw-semibold mb-1" style="color: var(--ma-porcelain);">{{ RESTAURANT_NAME }}</h2>
+                <p class="small mb-3" style="color: var(--ma-text-muted);">Hospitality &amp; POS Operations Portal</p>
+
+                <div class="p-2 rounded-3 border small d-flex align-items-center justify-content-center gap-1.5 flex-wrap" style="background: var(--ma-bg-secondary); font-size: 0.72rem; color: var(--ma-text-secondary);">
+                    <span class="fw-semibold" style="color: var(--ma-porcelain);"><i class="bi bi-shield-check me-1" style="color: var(--ma-copper-text);"></i>Sign in with:</span>
+                    <span class="badge bg-secondary-subtle border">Username</span>
+                    <span class="badge bg-secondary-subtle border">Email</span>
                 </div>
             </div>
 
-            <!-- Login Form -->
             <form method="post" action="{% url 'accounts:login' %}">
                 {% csrf_token %}
-                
+
                 {% if form.non_field_errors %}
                     <div class="alert alert-danger rounded-3 py-2 px-3 small d-flex align-items-center gap-2 mb-3">
                         <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
@@ -91,50 +74,49 @@
                 {% endif %}
 
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small text-dark d-flex justify-content-between">
-                        <span><i class="bi bi-person text-primary me-1"></i>Username or Email</span>
-                        <span class="text-muted" style="font-size: 0.7rem;">Username / Email ID</span>
+                    <label class="form-label d-flex justify-content-between" for="{{ form.username.id_for_label }}">
+                        <span><i class="bi bi-person me-1" style="color: var(--ma-copper-text);"></i>Username or Email</span>
+                        <span style="font-size: 0.7rem; color: var(--ma-text-muted);">Credential ID</span>
                     </label>
                     <div class="input-group">
-                        <span class="input-group-text bg-light text-muted"><i class="bi bi-person-circle"></i></span>
+                        <span class="input-group-text"><i class="bi bi-person-circle"></i></span>
                         {{ form.username }}
                     </div>
                     {% if form.username.errors %}
-                        <div class="text-danger small mt-1">{{ form.username.errors|striptags }}</div>
+                        <div class="small mt-1" style="color: var(--ma-error-text);">{{ form.username.errors|striptags }}</div>
                     {% endif %}
                 </div>
 
                 <div class="mb-3">
-                    <label class="form-label fw-semibold small text-dark d-flex justify-content-between">
-                        <span><i class="bi bi-lock text-primary me-1"></i>Password</span>
-                        <span class="text-muted" style="font-size: 0.7rem;">Account Password</span>
+                    <label class="form-label d-flex justify-content-between" for="{{ form.password.id_for_label }}">
+                        <span><i class="bi bi-lock me-1" style="color: var(--ma-copper-text);"></i>Password</span>
+                        <span style="font-size: 0.7rem; color: var(--ma-text-muted);">Account Password</span>
                     </label>
                     <div class="input-group">
-                        <span class="input-group-text bg-light text-muted"><i class="bi bi-key-fill"></i></span>
+                        <span class="input-group-text"><i class="bi bi-key-fill"></i></span>
                         {{ form.password }}
-                        <button type="button" class="btn btn-outline-secondary" onclick="toggleInputVisibility('id_password', this)" title="Show/hide password">
+                        <button type="button" class="btn btn-outline-secondary" onclick="toggleInputVisibility('id_password', this)" title="Show/hide password" aria-label="Show or hide password">
                             <i class="bi bi-eye"></i>
                         </button>
                     </div>
                     {% if form.password.errors %}
-                        <div class="text-danger small mt-1">{{ form.password.errors|striptags }}</div>
+                        <div class="small mt-1" style="color: var(--ma-error-text);">{{ form.password.errors|striptags }}</div>
                     {% endif %}
                     <div class="d-flex justify-content-end mt-2">
-                        <a href="/forgot-password/" class="text-decoration-none small fw-semibold text-primary d-inline-flex align-items-center gap-1">
+                        <a href="/forgot-password/" class="text-decoration-none small fw-medium d-inline-flex align-items-center gap-1" style="color: var(--ma-copper-text);">
                             <i class="bi bi-shield-lock"></i> Forgot Password?
                         </a>
                     </div>
                 </div>
 
-                <button type="submit" class="btn btn-primary btn-lg w-100 fw-semibold mb-2 shadow rounded-pill d-flex align-items-center justify-content-center gap-2">
-                    <i class="bi bi-box-arrow-in-right"></i> Enter Dining & POS Portal
+                <button type="submit" class="btn btn-primary btn-lg w-100 fw-semibold mb-2 rounded-pill d-flex align-items-center justify-content-center gap-2">
+                    <i class="bi bi-box-arrow-in-right"></i> Enter Dining &amp; POS Portal
                 </button>
             </form>
 
-            <!-- Footer Notice -->
             <div class="text-center mt-4 pt-3 border-top">
-                <span class="text-muted small" style="font-size: 0.74rem;">
-                    <i class="bi bi-info-circle me-1"></i>Need assistance or forgot your credentials? Contact your restaurant manager or administrator.
+                <span class="small" style="font-size: 0.74rem; color: var(--ma-text-muted);">
+                    <i class="bi bi-info-circle me-1"></i>Need assistance with credentials? Contact your restaurant administrator.
                 </span>
             </div>
         </div>

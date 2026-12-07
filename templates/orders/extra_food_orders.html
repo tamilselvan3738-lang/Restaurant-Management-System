@@ -33,22 +33,17 @@
 /* Extra Dish Card Styling */
 .extra-dish-card {
     transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-    border: 1px solid var(--bs-border-color, #e2e8f0);
-    background-color: var(--bs-card-bg, #ffffff);
+    border: 1px solid var(--ma-border);
+    background-color: var(--ma-bg-card);
 }
 .extra-dish-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12) !important;
+    transform: translateY(-2px);
+    box-shadow: var(--ma-shadow-md) !important;
 }
 .unseen-card {
-    border: 2px solid #f59e0b !important;
-    background: linear-gradient(180deg, rgba(254, 243, 199, 0.25) 0%, var(--bs-card-bg, #ffffff) 100%);
-    box-shadow: 0 4px 18px rgba(245, 158, 11, 0.22) !important;
-}
-[data-bs-theme="dark"] .unseen-card {
-    border: 2px solid #f59e0b !important;
-    background: linear-gradient(180deg, rgba(245, 158, 11, 0.15) 0%, var(--bs-card-bg, #1e222d) 100%) !important;
-    box-shadow: 0 4px 20px rgba(245, 158, 11, 0.28) !important;
+    border: 2px solid var(--ma-warning) !important;
+    background: linear-gradient(180deg, rgba(217, 164, 91, 0.14) 0%, var(--ma-bg-card) 100%) !important;
+    box-shadow: 0 4px 20px rgba(217, 164, 91, 0.22) !important;
 }
 [data-bs-theme="dark"] .badge-table-pill {
     box-shadow: 0 2px 8px rgba(255, 94, 20, 0.35);
@@ -64,7 +59,7 @@
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
     <div>
         <div class="d-flex align-items-center gap-2">
-            <h3 class="fw-bold mb-0 text-dark">
+            <h3 class="ma-display fw-bold mb-0">
                 <i class="bi bi-fire text-warning me-1"></i> Extra Food Orders
             </h3>
             <span class="badge bg-warning text-dark rounded-pill px-3 py-1.5 fw-bold" id="page-unseen-badge" style="{% if unseen_count == 0 %}display: none;{% endif %}">
@@ -118,7 +113,7 @@
             <div class="d-flex align-items-center justify-content-between">
                 <div>
                     <span class="text-muted small fw-semibold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">Total Extra Requests</span>
-                    <h3 class="fw-bold text-dark mb-0 mt-1">{{ total_count }}</h3>
+                    <h3 class="fw-bold mb-0 mt-1 ma-tabular">{{ total_count }}</h3>
                 </div>
                 <div class="rounded-circle bg-primary-subtle text-primary d-flex align-items-center justify-content-center" style="width: 48px; height: 48px;">
                     <i class="bi bi-fire fs-5"></i>
@@ -132,11 +127,11 @@
 
     <!-- Card 3: Total Extra Revenue -->
     <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card border-0 shadow-sm rounded-4 h-100 p-3 bg-white extra-food-card">
+        <div class="card rounded-4 h-100 p-3 extra-food-card">
             <div class="d-flex align-items-center justify-content-between">
                 <div>
                     <span class="text-muted small fw-semibold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">Extra Revenue</span>
-                    <h3 class="fw-bold text-success mb-0 mt-1">{{ RESTAURANT_CURRENCY }}{{ total_amount|floatformat:2 }}</h3>
+                    <h3 class="fw-bold text-success mb-0 mt-1 ma-mono ma-tabular">{{ RESTAURANT_CURRENCY }}{{ total_amount|floatformat:2 }}</h3>
                 </div>
                 <div class="rounded-circle bg-success-subtle text-success d-flex align-items-center justify-content-center" style="width: 48px; height: 48px;">
                     <i class="bi bi-currency-rupee fs-5"></i>
@@ -150,11 +145,11 @@
 
     <!-- Card 4: Active Tables Ordering Extra Food -->
     <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card border-0 shadow-sm rounded-4 h-100 p-3 bg-white extra-food-card">
+        <div class="card rounded-4 h-100 p-3 extra-food-card">
             <div class="d-flex align-items-center justify-content-between">
                 <div>
                     <span class="text-muted small fw-semibold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.5px;">Active Tables</span>
-                    <h3 class="fw-bold text-info mb-0 mt-1">{{ active_tables_count }}</h3>
+                    <h3 class="fw-bold text-info mb-0 mt-1 ma-tabular">{{ active_tables_count }}</h3>
                 </div>
                 <div class="rounded-circle bg-info-subtle text-info d-flex align-items-center justify-content-center" style="width: 48px; height: 48px;">
                     <i class="bi bi-grid-3x3-gap-fill fs-5"></i>
@@ -168,17 +163,17 @@
 </div>
 
 <!-- 2. Filters & Search Toolbar -->
-<div class="card border-0 shadow-sm rounded-4 mb-4 p-3 bg-white">
+<div class="card rounded-4 mb-4 p-3">
     <form method="get" class="row g-2 align-items-center">
         <!-- Filter Tabs -->
         <div class="col-12 col-md-auto d-flex gap-1.5 flex-wrap">
-            <a href="?filter=all{% if search_q %}&q={{ search_q }}{% endif %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-semibold {% if filter_type == 'all' %}btn-primary text-white{% else %}btn-outline-secondary{% endif %}">
+            <a href="?filter=all{% if search_q %}&q={{ search_q }}{% endif %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-semibold {% if filter_type == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">
                 All Extra Dishes ({{ total_count }})
             </a>
-            <a href="?filter=unseen{% if search_q %}&q={{ search_q }}{% endif %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-semibold {% if filter_type == 'unseen' %}btn-warning text-dark{% else %}btn-outline-warning text-dark{% endif %}">
+            <a href="?filter=unseen{% if search_q %}&q={{ search_q }}{% endif %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-semibold {% if filter_type == 'unseen' %}btn-warning{% else %}btn-outline-warning{% endif %}">
                 <i class="bi bi-bell-fill me-1"></i> New / Unseen ({{ unseen_count }})
             </a>
-            <a href="?filter=seen{% if search_q %}&q={{ search_q }}{% endif %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-semibold {% if filter_type == 'seen' %}btn-secondary text-white{% else %}btn-outline-secondary{% endif %}">
+            <a href="?filter=seen{% if search_q %}&q={{ search_q }}{% endif %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-semibold {% if filter_type == 'seen' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">
                 Acknowledged
             </a>
         </div>
@@ -226,7 +221,7 @@
                             {{ log.order_item.get_status_display }}
                         </span>
                     {% else %}
-                        <span class="badge bg-secondary-subtle text-dark border px-2.5 py-1 rounded-pill font-monospace" style="font-size: 0.72rem;">
+                        <span class="badge bg-secondary-subtle border px-2.5 py-1 rounded-pill ma-mono" style="font-size: 0.72rem;">
                             {{ log.order.get_status_display }}
                         </span>
                     {% endif %}
@@ -239,7 +234,7 @@
                     <!-- Extra Dish Name & Quantity -->
                     <div class="mb-2">
                         <div class="fw-bold text-body lh-sm fs-5">
-                            <span class="badge bg-warning text-dark font-monospace fw-bold rounded-pill me-1 px-2 py-0.5" style="font-size: 0.85rem;">
+                            <span class="badge bg-warning ma-mono fw-bold rounded-pill me-1 px-2 py-0.5" style="font-size: 0.85rem;">
                                 {{ log.quantity }}x
                             </span>
                             <span>{{ log.item_name }}</span>
@@ -296,7 +291,7 @@
                     <div class="d-flex align-items-center gap-2">
                         <div id="action-btn-container-{{ log.id }}">
                             {% if not log.is_seen %}
-                            <button type="button" class="btn btn-warning btn-sm py-1.5 px-3 rounded-pill fw-bold text-dark d-inline-flex align-items-center gap-1.5 shadow-sm btn-ack" id="btn-ack-{{ log.id }}" onclick="toggleSingleSeen({{ log.id }}, this)" style="font-size: 0.75rem;" title="Click to mark as Seen">
+                            <button type="button" class="btn btn-warning btn-sm py-1.5 px-3 rounded-pill fw-bold d-inline-flex align-items-center gap-1.5 shadow-sm btn-ack" id="btn-ack-{{ log.id }}" onclick="toggleSingleSeen({{ log.id }}, this)" style="font-size: 0.75rem;" title="Click to mark as Seen">
                                 <i class="bi bi-check2-circle"></i> Mark as Seen
                             </button>
                             {% else %}
@@ -378,7 +373,7 @@ function toggleSingleSeen(logId, btn) {
                     statusPill.innerHTML = `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2.5 py-1 rounded-pill small fw-bold"><i class="bi bi-bell-fill me-1"></i> New Request</span>`;
                 }
                 if (btnContainer) {
-                    btnContainer.innerHTML = `<button type="button" class="btn btn-warning btn-sm py-1.5 px-3 rounded-pill fw-bold text-dark d-inline-flex align-items-center gap-1.5 shadow-sm btn-ack" id="btn-ack-${logId}" onclick="toggleSingleSeen(${logId}, this)" style="font-size: 0.75rem;" title="Click to mark as Seen"><i class="bi bi-check2-circle"></i> Mark as Seen</button>`;
+                    btnContainer.innerHTML = `<button type="button" class="btn btn-warning btn-sm py-1.5 px-3 rounded-pill fw-bold d-inline-flex align-items-center gap-1.5 shadow-sm btn-ack" id="btn-ack-${logId}" onclick="toggleSingleSeen(${logId}, this)" style="font-size: 0.75rem;" title="Click to mark as Seen"><i class="bi bi-check2-circle"></i> Mark as Seen</button>`;
                 }
             }
 
@@ -458,7 +453,7 @@ function updateExtraFoodBadges(count) {
     const pageBadge = document.getElementById('page-unseen-badge');
     if (pageBadge) {
         if (count > 0) {
-            pageBadge.className = 'badge bg-warning text-dark rounded-pill px-3 py-1.5 fw-bold';
+            pageBadge.className = 'badge bg-warning rounded-pill px-3 py-1.5 fw-bold';
             pageBadge.textContent = `${count} New`;
             pageBadge.style.display = 'inline-flex';
         } else {

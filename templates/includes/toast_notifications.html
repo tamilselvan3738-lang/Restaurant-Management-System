@@ -1,0 +1,308 @@
+{% if user.is_authenticated and user.role in 'ADMIN,MANAGER,CASHIER,WAITER,CHEF,KITCHEN' or user.is_superuser %}
+<div class="position-fixed top-0 end-0 p-3" style="z-index: 9999; max-width: 460px; pointer-events: none;">
+    <!-- Real-Time Bill Request Floating Toast -->
+    <div id="liveBillRequestToast" class="toast ma-live-toast" role="status" aria-live="polite" aria-atomic="true" style="pointer-events: auto; width: 420px; max-width: calc(100vw - 32px); display: none;">
+        <div class="p-3">
+            <div class="d-flex align-items-start gap-3">
+                <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px; background: rgba(217, 164, 91, 0.16); color: var(--ma-warning); border: 1px solid rgba(217, 164, 91, 0.45);">
+                    <i class="bi bi-bell-fill fs-5"></i>
+                </div>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="d-flex align-items-center justify-content-between mb-1.5">
+                        <span class="badge bg-warning fw-bold rounded-pill px-2.5 py-1" id="toastBadgeTable" style="font-size: 0.76rem;">Table</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <small class="ma-mono" style="font-size: 0.72rem; color: var(--ma-text-muted);" id="toastTime">Just now</small>
+                            <button type="button" class="btn-close btn-close-white" onclick="dismissBillRequestToast()" aria-label="Close" style="font-size: 0.7rem;"></button>
+                        </div>
+                    </div>
+                    <h6 class="fw-semibold mb-1.5" id="toastTitle" style="font-size: 0.94rem; color: var(--ma-porcelain);">Customer Requested Bill!</h6>
+                    <div class="p-2.5 rounded-3 mb-2.5 border" style="background: var(--ma-bg-secondary);">
+                        <div class="d-flex align-items-center justify-content-between small mb-1">
+                            <span style="color: var(--ma-text-muted);"><i class="bi bi-person-fill me-1" style="color: var(--ma-warning-text);"></i>Guest:</span>
+                            <strong class="text-truncate ms-2" style="color: var(--ma-warning-text);" id="toastBillPerson">Guest</strong>
+                        </div>
+                        <div class="d-flex align-items-center justify-content-between small">
+                            <span style="color: var(--ma-text-muted);"><i class="bi bi-cash-stack me-1" style="color: var(--ma-success-text);"></i>Amount:</span>
+                            <div class="d-flex align-items-center gap-1.5">
+                                <strong class="ma-mono ma-tabular fs-6" style="color: var(--ma-success-text);" id="toastBillAmount">₹0.00</strong>
+                                <span class="small ma-mono" style="color: var(--ma-text-muted);" id="toastBillDue"></span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <a href="{% url 'billing:bill_request_list' %}" class="btn btn-primary btn-sm rounded-pill px-3 py-1.5 fw-semibold text-nowrap" id="toastViewBtn">
+                            <i class="bi bi-receipt me-1"></i> Review &amp; Settle
+                        </a>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 text-nowrap" onclick="dismissBillRequestToast()">Dismiss</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Real-Time Extra Food Toast -->
+    <div id="liveExtraFoodToast" class="toast ma-live-toast mt-2" role="status" aria-live="polite" aria-atomic="true" style="pointer-events: auto; width: 400px; max-width: calc(100vw - 32px); display: none;">
+        <div class="p-3">
+            <div class="d-flex align-items-start gap-3">
+                <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px; background: rgba(217, 164, 91, 0.16); color: var(--ma-warning); border: 1px solid rgba(217, 164, 91, 0.45);">
+                    <i class="bi bi-fire fs-5"></i>
+                </div>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="d-flex align-items-center justify-content-between mb-1.5">
+                        <span class="badge bg-warning fw-bold rounded-pill px-2.5 py-1" id="toastExtraFoodTable" style="font-size: 0.76rem;">Table</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <small class="ma-mono" style="font-size: 0.72rem; color: var(--ma-text-muted);" id="toastExtraFoodTime">Just now</small>
+                            <button type="button" class="btn-close btn-close-white" onclick="dismissExtraFoodToast()" aria-label="Close" style="font-size: 0.7rem;"></button>
+                        </div>
+                    </div>
+                    <h6 class="fw-semibold mb-1" id="toastExtraFoodTitle" style="font-size: 0.94rem; color: var(--ma-porcelain);">Extra Food Ordered!</h6>
+                    <p class="small mb-2.5" id="toastExtraFoodDesc" style="color: var(--ma-text-secondary); font-size: 0.8rem;">Customer added extra dishes to table.</p>
+                    <div class="d-flex align-items-center gap-2">
+                        <a href="{% url 'orders:extra_food_orders' %}" class="btn btn-primary btn-sm rounded-pill px-3 py-1.5 fw-semibold text-nowrap" id="toastExtraFoodViewBtn">
+                            <i class="bi bi-fire me-1"></i> View Extra Food
+                        </a>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 text-nowrap" onclick="dismissExtraFoodToast()">Dismiss</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Real-Time Service Request Toast -->
+    <div id="liveServiceRequestToast" class="toast ma-live-toast mt-2" role="status" aria-live="polite" aria-atomic="true" style="pointer-events: auto; width: 400px; max-width: calc(100vw - 32px); display: none;">
+        <div class="p-3">
+            <div class="d-flex align-items-start gap-3">
+                <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px; background: rgba(183, 123, 96, 0.16); color: var(--ma-copper-text); border: 1px solid rgba(183, 123, 96, 0.45);">
+                    <i class="bi bi-bell-fill fs-5" id="toastServiceIcon"></i>
+                </div>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="d-flex align-items-center justify-content-between mb-1.5">
+                        <span class="badge bg-warning fw-bold rounded-pill px-2.5 py-1" id="toastServiceTable" style="font-size: 0.76rem;">Table</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge bg-danger rounded-pill px-2 py-0.5 d-none ma-mono" id="toastServiceRenoticeBadge" style="font-size: 0.68rem;">RE-NOTICE</span>
+                            <small class="ma-mono" style="font-size: 0.72rem; color: var(--ma-text-muted);" id="toastServiceTime">Just now</small>
+                            <button type="button" class="btn-close btn-close-white" onclick="dismissServiceRequestToast()" aria-label="Close" style="font-size: 0.7rem;"></button>
+                        </div>
+                    </div>
+                    <h6 class="fw-semibold mb-1" id="toastServiceTitle" style="font-size: 0.94rem; color: var(--ma-porcelain);">Service Requested!</h6>
+                    <p class="small mb-2.5" id="toastServiceDesc" style="color: var(--ma-text-secondary); font-size: 0.8rem;">Customer at table requested assistance.</p>
+                    <div class="d-flex align-items-center gap-2">
+                        <a href="{% url 'tables:waiter_requests' %}" class="btn btn-primary btn-sm rounded-pill px-3 py-1.5 fw-semibold text-nowrap" id="toastServiceViewBtn">
+                            <i class="bi bi-person-check-fill me-1"></i> Attend Now
+                        </a>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1.5 text-nowrap" onclick="dismissServiceRequestToast()">Dismiss</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    let lastSeenBillRequestId = null;
+    let lastKnownBillPendingCount = {{ pending_bill_requests_count|default:0 }};
+    const pollUrl = "{% url 'billing:bill_request_poll_api' %}";
+    let autoDismissTimer = null;
+
+    window.dismissBillRequestToast = function() {
+        if (autoDismissTimer) clearTimeout(autoDismissTimer);
+        const toastEl = document.getElementById('liveBillRequestToast');
+        if (toastEl) { toastEl.classList.remove('show'); toastEl.style.display = 'none'; }
+    };
+
+    function playBillNotificationChime() {
+        try {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            const ctx = new AudioContext();
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            const now = ctx.currentTime;
+            const osc1 = ctx.createOscillator(), gain1 = ctx.createGain();
+            osc1.type = 'sine'; osc1.frequency.setValueAtTime(659.25, now);
+            gain1.gain.setValueAtTime(0.24, now); gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc1.connect(gain1); gain1.connect(ctx.destination); osc1.start(now); osc1.stop(now + 0.35);
+            const osc2 = ctx.createOscillator(), gain2 = ctx.createGain();
+            osc2.type = 'sine'; osc2.frequency.setValueAtTime(880, now + 0.15);
+            gain2.gain.setValueAtTime(0.26, now + 0.15); gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+            osc2.connect(gain2); gain2.connect(ctx.destination); osc2.start(now + 0.15); osc2.stop(now + 0.65);
+        } catch(e) {}
+    }
+
+    function showBillRequestToast(latest) {
+        const toastEl = document.getElementById('liveBillRequestToast');
+        if (!toastEl || !latest) return;
+        const badgeEl = document.getElementById('toastBadgeTable');
+        const titleEl = document.getElementById('toastTitle');
+        const personEl = document.getElementById('toastBillPerson');
+        const amountEl = document.getElementById('toastBillAmount');
+        const dueEl = document.getElementById('toastBillDue');
+        const timeEl = document.getElementById('toastTime');
+        const btnEl = document.getElementById('toastViewBtn');
+        const tbl = String(latest.table || '');
+        if (badgeEl) badgeEl.textContent = tbl.toLowerCase().includes('table') ? tbl : 'Table ' + tbl;
+        if (titleEl) titleEl.textContent = `${tbl.toLowerCase().includes('table') ? tbl : 'Table ' + tbl} Requested Bill!`;
+        if (personEl) personEl.textContent = latest.person || latest.customer_name || 'Guest';
+        if (amountEl) amountEl.textContent = '{{ RESTAURANT_CURRENCY|default:"$" }}' + (latest.total_amount || latest.amount || '0.00');
+        if (dueEl) dueEl.textContent = (latest.balance_due && latest.balance_due !== latest.total_amount) ? `(Due: {{ RESTAURANT_CURRENCY|default:"$" }}${latest.balance_due})` : '';
+        if (timeEl) timeEl.textContent = latest.time || 'Just now';
+        if (btnEl) btnEl.href = latest.detail_url || "{% url 'billing:bill_request_list' %}";
+        toastEl.style.display = 'block';
+        toastEl.classList.add('show');
+        playBillNotificationChime();
+        if (autoDismissTimer) clearTimeout(autoDismissTimer);
+        autoDismissTimer = setTimeout(() => window.dismissBillRequestToast(), 14000);
+    }
+
+    const isViewingBillRequests = window.location.pathname.includes('/billing/requests') || window.location.pathname.includes('/bill-requests');
+    if (isViewingBillRequests) {
+        document.querySelectorAll('.pending-bill-requests-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });
+        document.querySelectorAll('.sidebar-bill-request-btn').forEach(btn => btn.classList.remove('has-pending'));
+    }
+
+    async function pollBillRequestsFeed() {
+        if (window.location.pathname.includes('/billing/requests') || window.location.pathname.includes('/bill-requests')) return;
+        try {
+            const res = await fetch(pollUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!res.ok) return;
+            const data = await res.json();
+            const billBtns = document.querySelectorAll('.sidebar-bill-request-btn');
+            const badges = document.querySelectorAll('.pending-bill-requests-badge');
+            if (data.pending_count > 0) {
+                billBtns.forEach(btn => {
+                    btn.classList.add('has-pending');
+                    if (data.latest && data.latest.table) btn.title = `Table ${data.latest.table} requested bill`;
+                });
+                badges.forEach(b => { b.textContent = data.pending_count; b.classList.remove('d-none'); b.style.setProperty('display', 'inline-flex', 'important'); });
+                if (data.latest) {
+                    if ((lastSeenBillRequestId !== null && data.latest.id !== lastSeenBillRequestId) || (lastSeenBillRequestId === null && data.pending_count > lastKnownBillPendingCount)) {
+                        showBillRequestToast(data.latest);
+                    }
+                    lastSeenBillRequestId = data.latest.id;
+                }
+            } else {
+                billBtns.forEach(btn => { btn.classList.remove('has-pending'); btn.title = 'Customer Bill Requests'; });
+                badges.forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });
+                window.dismissBillRequestToast();
+                lastSeenBillRequestId = null;
+            }
+            lastKnownBillPendingCount = data.pending_count;
+            if (data.latest && lastSeenBillRequestId === null) lastSeenBillRequestId = data.latest.id;
+        } catch(e) {}
+    }
+
+    const servicePollUrl = "{% url 'tables:waiter_requests_poll_api' %}";
+    let lastSeenRenoticeKey = null, lastSeenServiceRequestId = null;
+    let lastKnownServicePendingCount = {{ pending_service_requests_count|default:0 }};
+    let serviceAutoDismissTimer = null;
+
+    window.dismissServiceRequestToast = function() {
+        if (serviceAutoDismissTimer) clearTimeout(serviceAutoDismissTimer);
+        const toastEl = document.getElementById('liveServiceRequestToast');
+        if (toastEl) { toastEl.classList.remove('show'); toastEl.style.display = 'none'; }
+    };
+
+    function showServiceRequestToast(req, isRenotice) {
+        if (!req) return;
+        const toastEl = document.getElementById('liveServiceRequestToast');
+        if (!toastEl) return;
+        const tableBadge = document.getElementById('toastServiceTable');
+        const renoticeBadge = document.getElementById('toastServiceRenoticeBadge');
+        const titleEl = document.getElementById('toastServiceTitle');
+        const descEl = document.getElementById('toastServiceDesc');
+        const timeEl = document.getElementById('toastServiceTime');
+        if (tableBadge) tableBadge.textContent = `Table ${req.table_number}`;
+        if (timeEl) timeEl.textContent = req.renotice_time || req.requested_at || 'Just now';
+        if (isRenotice) {
+            if (renoticeBadge) renoticeBadge.classList.remove('d-none');
+            if (titleEl) titleEl.textContent = `Table ${req.table_number}: ${req.request_type} (Re-Noticed!)`;
+            if (descEl) descEl.textContent = `${req.customer_name || 'Customer'} sent a reminder for ${req.request_type}!`;
+        } else {
+            if (renoticeBadge) renoticeBadge.classList.add('d-none');
+            if (titleEl) titleEl.textContent = `Table ${req.table_number}: ${req.request_type}`;
+            if (descEl) descEl.textContent = `${req.customer_name || 'Customer'} requested ${req.request_type}${req.custom_message ? ` ("${req.custom_message}")` : ''}`;
+        }
+        toastEl.style.display = 'block'; toastEl.classList.add('show');
+        playBillNotificationChime();
+        if (serviceAutoDismissTimer) clearTimeout(serviceAutoDismissTimer);
+        serviceAutoDismissTimer = setTimeout(() => window.dismissServiceRequestToast(), 12000);
+    }
+
+    async function pollServiceRequestsFeed() {
+        if (window.location.pathname.includes('/assistance/') || window.location.pathname.includes('/service_requests') || window.location.pathname.includes('/service-requests') || window.location.pathname.includes('/waiter_requests') || window.location.pathname.includes('/waiter-requests')) return;
+        try {
+            const res = await fetch(servicePollUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!res.ok) return;
+            const data = await res.json();
+            const sBadges = document.querySelectorAll('.pending-service-requests-badge');
+            const count = data.unseen_count !== undefined ? data.unseen_count : (data.pending_count !== undefined ? data.pending_count : 0);
+            sBadges.forEach(b => {
+                if (count > 0) { b.textContent = count; b.classList.remove('d-none'); b.style.setProperty('display', 'inline-flex', 'important'); }
+                else { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); }
+            });
+            if (data.latest_renotice) {
+                const rn = data.latest_renotice;
+                const rnKey = `${rn.id}_${rn.re_notice_count}_${rn.renotice_ts}`;
+                if (rnKey !== lastSeenRenoticeKey) { lastSeenRenoticeKey = rnKey; showServiceRequestToast(rn, true); }
+            } else if (count > lastKnownServicePendingCount && data.latest_request && data.latest_request.id !== lastSeenServiceRequestId) {
+                lastSeenServiceRequestId = data.latest_request.id;
+                showServiceRequestToast(data.latest_request, false);
+            }
+            lastKnownServicePendingCount = count;
+        } catch(e) {}
+    }
+
+    const extraFoodPollUrl = "{% url 'orders:poll_extra_food' %}";
+    let lastKnownExtraFoodCount = {{ unseen_extra_food_count|default:0 }};
+    let lastSeenExtraFoodId = null, extraFoodAutoDismissTimer = null;
+
+    window.dismissExtraFoodToast = function() {
+        if (extraFoodAutoDismissTimer) clearTimeout(extraFoodAutoDismissTimer);
+        const toastEl = document.getElementById('liveExtraFoodToast');
+        if (toastEl) { toastEl.classList.remove('show'); toastEl.style.display = 'none'; }
+    };
+
+    function showExtraFoodToast(latest) {
+        if (!latest) return;
+        const toastEl = document.getElementById('liveExtraFoodToast');
+        if (!toastEl) return;
+        const tableBadge = document.getElementById('toastExtraFoodTable');
+        const descEl = document.getElementById('toastExtraFoodDesc');
+        const timeEl = document.getElementById('toastExtraFoodTime');
+        if (tableBadge) tableBadge.textContent = `Table ${latest.table_name || 'N/A'}`;
+        if (descEl) descEl.textContent = `${latest.quantity || 1}x ${latest.item_name || 'Item'} (Added by ${latest.added_by_name || 'Customer'})`;
+        if (timeEl) timeEl.textContent = latest.time_ago || 'Just now';
+        toastEl.style.display = 'block'; toastEl.classList.add('show');
+        playBillNotificationChime();
+        if (extraFoodAutoDismissTimer) clearTimeout(extraFoodAutoDismissTimer);
+        extraFoodAutoDismissTimer = setTimeout(() => window.dismissExtraFoodToast(), 12000);
+    }
+
+    async function pollExtraFoodFeed() {
+        if (window.location.pathname.includes('extra-food') || window.location.pathname.includes('extra_food')) return;
+        try {
+            const res = await fetch(extraFoodPollUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (!res.ok) return;
+            const data = await res.json();
+            const count = data.unseen_count !== undefined ? data.unseen_count : 0;
+            document.querySelectorAll('.sidebar-extra-food-badge').forEach(b => {
+                if (count > 0) { b.textContent = count; b.classList.remove('d-none'); b.style.setProperty('display', 'inline-flex', 'important'); }
+                else { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); }
+            });
+            if (count > lastKnownExtraFoodCount && data.latest && data.latest.id !== lastSeenExtraFoodId) {
+                lastSeenExtraFoodId = data.latest.id;
+                showExtraFoodToast(data.latest);
+            }
+            lastKnownExtraFoodCount = count;
+        } catch(e) {}
+    }
+
+    setTimeout(pollBillRequestsFeed, 1000);
+    setTimeout(pollServiceRequestsFeed, 1500);
+    setTimeout(pollExtraFoodFeed, 2000);
+    setInterval(pollBillRequestsFeed, 4000);
+    setInterval(pollServiceRequestsFeed, 5000);
+    setInterval(pollExtraFoodFeed, 5000);
+})();
+</script>
+{% endif %}
