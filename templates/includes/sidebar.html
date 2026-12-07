@@ -4,10 +4,6 @@
     <a href="{% url 'dashboard:index' %}" class="sidebar-brand d-none d-lg-flex {% if RESTAURANT_LOGO_URL %}has-logo{% endif %}" title="{{ RESTAURANT_NAME }}">
         {% if RESTAURANT_LOGO_URL %}
             <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" class="brand-logo-img" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
-            <div class="ma-brand-meta min-w-0 ms-1">
-                <div class="brand-text text-truncate">{{ RESTAURANT_NAME }}</div>
-                <div class="ma-brand-sub text-truncate">Growwpark Atelier</div>
-            </div>
         {% else %}
             <div class="brand-logo-placeholder">
                 <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }}"></i>
@@ -28,11 +24,11 @@
                 <div class="brand-logo-placeholder">
                     <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }}"></i>
                 </div>
+                <div class="ma-brand-meta min-w-0">
+                    <div class="brand-text text-truncate">{{ RESTAURANT_NAME }}</div>
+                    <div class="ma-brand-sub text-truncate">Growwpark Atelier</div>
+                </div>
             {% endif %}
-            <div class="ma-brand-meta min-w-0">
-                <div class="brand-text text-truncate">{{ RESTAURANT_NAME }}</div>
-                <div class="ma-brand-sub text-truncate">Growwpark Atelier</div>
-            </div>
         </a>
         <button type="button" class="btn btn-sm btn-link p-1 flex-shrink-0 ms-2" style="color: var(--ma-text-secondary);" id="sidebarCloseBtn" aria-label="Close navigation menu">
             <i data-lucide="x" style="width:18px;height:18px;"></i>

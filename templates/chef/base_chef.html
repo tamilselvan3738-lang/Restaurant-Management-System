@@ -71,11 +71,11 @@
                 <div class="chef-brand-icon">
                     <i class="bi {{ RESTAURANT_LOGO_ICON|default:'bi-fire' }}"></i>
                 </div>
+                <div class="min-w-0 flex-grow-1 chef-brand-text-wrap">
+                    <div class="chef-brand-title text-truncate">{{ restaurant.name|default:RESTAURANT_NAME|default:"Kitchen Portal" }}</div>
+                    <div class="chef-brand-sub">Culinary Brigade</div>
+                </div>
             {% endif %}
-            <div class="min-w-0 flex-grow-1 chef-brand-text-wrap">
-                <div class="chef-brand-title text-truncate">{{ restaurant.name|default:RESTAURANT_NAME|default:"Kitchen Portal" }}</div>
-                <div class="chef-brand-sub">Culinary Brigade</div>
-            </div>
             <button class="btn btn-sm d-lg-none ms-auto flex-shrink-0" style="color: var(--ma-text-secondary);" onclick="toggleChefSidebar()" aria-label="Close menu">
                 <i data-lucide="x" style="width:18px;height:18px;"></i>
             </button>

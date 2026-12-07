@@ -24,16 +24,33 @@ def ensure_database_ready():
 
     try:
         from django.core.management import call_command
+        from django.contrib.auth import get_user_model
+        from accounts.models import Restaurant
+
+        User = get_user_model()
+        username = 'Dhanusha'
+        norm = username.strip().lower()
+
+        # Fast-path on web worker boots: migrations already run during build.sh.
+        # Avoid blocking Gunicorn/Daphne startup with repeated migrate/hashing loops
+        # unless the database has not been initialized yet.
+        force_bootstrap = os.getenv('FORCE_DB_BOOTSTRAP_ON_BOOT', '').lower() in ('1', 'true', 'yes')
+        if not force_bootstrap:
+            try:
+                if (
+                    Restaurant.objects.exists()
+                    and User.objects.filter(normalized_username=norm, is_superuser=True).exists()
+                ):
+                    _INITIALIZED = True
+                    return
+            except Exception:
+                pass
 
         # 1. Apply all migrations non-interactively
         call_command('migrate', interactive=False)
 
         # 2. Provision Superadmin
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        username = 'Dhanusha'
         password = '23MCA093@t'
-        norm = username.strip().lower()
 
         user = User.objects.filter(normalized_username=norm, restaurant__isnull=True).first()
         if not user:

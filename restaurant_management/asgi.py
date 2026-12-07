@@ -18,9 +18,11 @@ application = ProtocolTypeRouter({
     ),
 })
 
-# Automatically ensure database migrations and superadmin are ready
+# Automatically ensure database migrations and superadmin are ready in background
+# so Daphne workers accept HTTP/WebSocket traffic immediately without blocking boot.
 try:
+    import threading
     from restaurant_management.db_bootstrap import ensure_database_ready
-    ensure_database_ready()
+    threading.Thread(target=ensure_database_ready, daemon=True).start()
 except Exception as e:
     print(f"[ASGI INIT NOTICE] {e}")
