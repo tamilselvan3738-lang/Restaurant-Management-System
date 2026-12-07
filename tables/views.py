@@ -1613,11 +1613,11 @@ def customer_table_order(request, table_number):
     target_restaurant = table.restaurant
     if target_restaurant:
         categories = Category.objects.filter(restaurant=target_restaurant, is_active=True).order_by('display_order', 'name')
-        items = MenuItem.objects.filter(restaurant=target_restaurant, is_available=True, category__is_active=True).select_related('category').prefetch_related('dietary_tags')
+        items = MenuItem.objects.filter(restaurant=target_restaurant, is_available=True, category__is_active=True).select_related('category')
         combos = FoodCombo.objects.filter(restaurant=target_restaurant, is_available=True).prefetch_related('items__menu_item')
     else:
         categories = Category.objects.filter(is_active=True).order_by('display_order', 'name')
-        items = MenuItem.objects.filter(is_available=True, category__is_active=True).select_related('category').prefetch_related('dietary_tags')
+        items = MenuItem.objects.filter(is_available=True, category__is_active=True).select_related('category')
         combos = FoodCombo.objects.filter(is_available=True).prefetch_related('items__menu_item')
 
     cart, _ = SessionCart.objects.get_or_create(session=current_session)

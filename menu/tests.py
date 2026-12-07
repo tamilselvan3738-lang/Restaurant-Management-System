@@ -209,3 +209,51 @@ class MenuActiveDeactiveTests(TestCase):
         self.assertEqual(edit_post.status_code, 200)
         self.cat_active.refresh_from_db()
         self.assertEqual(self.cat_active.name, 'Italian Mains Updated')
+
+    def test_menu_item_removed_fields_and_check_card_alignment(self):
+        from menu.forms import MenuItemForm
+        form = MenuItemForm(restaurant=self.restaurant)
+        self.assertNotIn('cost_price', form.fields)
+        self.assertNotIn('calories', form.fields)
+        self.assertNotIn('dietary_tags', form.fields)
+
+        self.client.force_login(self.admin)
+
+        create_url = reverse('menu:item_create')
+        get_resp = self.client.get(create_url)
+        self.assertEqual(get_resp.status_code, 200)
+        html = get_resp.content.decode('utf-8')
+
+        # Removed fields should not appear in form HTML
+        self.assertNotIn('Cost Price', html)
+        self.assertNotIn('Calories', html)
+        self.assertNotIn('Dietary Tags', html)
+        self.assertNotIn('name="cost_price"', html)
+        self.assertNotIn('name="calories"', html)
+        self.assertNotIn('name="dietary_tags"', html)
+
+        # Checkbox cards should have aligned flex & padding classes
+        self.assertIn('form-check-card d-flex align-items-start gap-3 p-3 h-100', html)
+
+        # Creating a menu item succeeds without cost_price, calories, or dietary_tags
+        post_resp = self.client.post(create_url, {
+            'category': self.cat_active.id,
+            'name': 'Gnocchi al Pesto',
+            'description': 'Fresh basil pesto gnocchi',
+            'price': '16.50',
+            'preparation_time': '12',
+            'diet_type': 'VEG',
+            'is_available': 'on',
+            'is_available_for_parcel': 'on',
+        }, follow=True)
+        self.assertEqual(post_resp.status_code, 200)
+        self.assertTrue(MenuItem.objects.filter(restaurant=self.restaurant, name='Gnocchi al Pesto').exists())
+
+        # Menu list does not display cost or profit margin even if item has legacy cost_price
+        self.item_active.cost_price = 8.00
+        self.item_active.save(update_fields=['cost_price'])
+        list_resp = self.client.get(reverse('menu:list'))
+        self.assertEqual(list_resp.status_code, 200)
+        list_html = list_resp.content.decode('utf-8')
+        self.assertNotIn('Cost:', list_html)
+        self.assertNotIn('margin', list_html)

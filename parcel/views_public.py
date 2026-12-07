@@ -63,7 +63,6 @@ def parcel_qr_entry(request, qr_token):
         category__is_active=True,
     ).select_related('category').prefetch_related(
         Prefetch('customizations', queryset=MenuItemCustomization.objects.filter(is_active=True)),
-        'dietary_tags',
     )
 
     if category_slug:

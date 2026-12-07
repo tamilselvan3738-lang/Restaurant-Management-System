@@ -10,8 +10,8 @@ class MenuItemForm(forms.ModelForm):
     class Meta:
         model = MenuItem
         fields = [
-            'category', 'name', 'description', 'price', 'cost_price',
-            'preparation_time', 'calories', 'image', 'dietary_tags', 'diet_type',
+            'category', 'name', 'description', 'price',
+            'preparation_time', 'image', 'diet_type',
             'is_available', 'is_available_for_parcel', 'is_special'
         ]
         widgets = {
@@ -19,11 +19,8 @@ class MenuItemForm(forms.ModelForm):
             'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Item name'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Short description of the dish'}),
             'price': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
-            'cost_price': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'preparation_time': forms.NumberInput(attrs={'class': 'form-control'}),
-            'calories': forms.NumberInput(attrs={'class': 'form-control'}),
             'image': forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*', 'id': 'id_dish_image'}),
-            'dietary_tags': forms.SelectMultiple(attrs={'class': 'form-select', 'size': '4'}),
             'diet_type': forms.Select(attrs={'class': 'form-select'}),
             'is_available': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'is_available_for_parcel': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
@@ -35,8 +32,6 @@ class MenuItemForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         # Ensure optional fields don't block form submission when left empty
-        if 'cost_price' in self.fields:
-            self.fields['cost_price'].required = False
         if 'preparation_time' in self.fields:
             self.fields['preparation_time'].required = False
         if 'description' in self.fields:
@@ -48,12 +43,6 @@ class MenuItemForm(forms.ModelForm):
         if self.instance and self.instance.pk and self.instance.category_id:
             cat_q = cat_q | Q(id=self.instance.category_id)
         self.fields['category'].queryset = Category.objects.filter(cat_q).distinct().order_by('display_order', 'name')
-
-    def clean_cost_price(self):
-        val = self.cleaned_data.get('cost_price')
-        if val is None or val == '':
-            return 0.00
-        return val
 
     def clean_preparation_time(self):
         val = self.cleaned_data.get('preparation_time')

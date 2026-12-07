@@ -16,7 +16,7 @@ from accounts.tenant_utils import (
     get_tenant_object_or_404,
     filter_by_tenant,
 )
-from .models import MenuItem, Category, Ingredient, DietaryTag, FoodCombo, FoodComboItem
+from .models import MenuItem, Category, Ingredient, FoodCombo, FoodComboItem
 from .forms import MenuItemForm, CategoryForm, IngredientForm, StockUpdateForm, FoodComboForm
 from orders.models import OrderItem, Order
 
@@ -62,7 +62,7 @@ def menu_list(request):
         Q(is_available=False) | Q(category__is_active=False)
     ).count()
 
-    items = items.select_related('category').prefetch_related('dietary_tags')
+    items = items.select_related('category')
 
     if category_slug:
         items = items.filter(category__slug=category_slug)

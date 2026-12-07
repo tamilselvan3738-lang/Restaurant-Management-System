@@ -217,33 +217,17 @@
                 </div>
 
                 <!-- Description (Uniform 2-line fixed height) -->
-                <div class="mb-2" style="height: 2.6rem; overflow: hidden;">
+                <div class="mb-3" style="height: 2.6rem; overflow: hidden;">
                     <p class="text-muted small mb-0" style="font-size: 0.82rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;" title="{{ item.description }}">
                         {{ item.description|default:"Chef specialty preparation crafted with fresh premium ingredients." }}
                     </p>
                 </div>
 
-                <!-- Dietary Tags (Uniform fixed height container) -->
-                <div class="d-flex flex-wrap gap-1 mb-3 align-items-center" style="height: 1.65rem; overflow: hidden;">
-                    {% for tag in item.dietary_tags.all %}
-                        <span class="badge bg-{{ tag.badge_color }}-subtle text-{{ tag.badge_color }} small" style="font-size: 0.7rem; padding: 3px 7px;">{{ tag.name }}</span>
-                    {% empty %}
-                        <span class="badge bg-transparent text-transparent small" style="font-size: 0.7rem; padding: 3px 7px; user-select: none;">-</span>
-                    {% endfor %}
-                </div>
-
                 <!-- Card Footer: Price First, Then Options One by One Below Price with Clean Gap -->
                 <div class="pt-2 border-top mt-auto">
-                    <!-- Price and Cost Line -->
+                    <!-- Price Line -->
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2" style="min-height: 28px;">
                         <div class="fs-4 fw-bold text-primary lh-1 mb-0">{{ RESTAURANT_CURRENCY }}{{ item.price|floatformat:2 }}</div>
-                        {% if user.is_admin_or_manager and item.cost_price > 0 %}
-                            <div class="text-muted small text-end text-nowrap lh-1 mb-0" style="font-size: 0.72rem;" title="Cost: {{ RESTAURANT_CURRENCY }}{{ item.cost_price }} ({{ item.profit_margin }}% margin)">
-                                <span>Cost: {{ RESTAURANT_CURRENCY }}{{ item.cost_price }}</span>
-                                <span class="mx-0.5">&bull;</span>
-                                <span class="{% if item.profit_margin > 0 %}text-success{% elif item.profit_margin < 0 %}text-danger{% endif %}">{{ item.profit_margin }}%</span>
-                            </div>
-                        {% endif %}
                     </div>
 
                     <!-- Action Options: Distinct Gap Between Deactivate, Edit Dish, and Delete Dish -->

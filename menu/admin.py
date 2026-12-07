@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Category, DietaryTag, MenuItem, Ingredient, MenuItemIngredient
+from .models import Category, MenuItem, Ingredient, MenuItemIngredient
 
 class MenuItemIngredientInline(admin.TabularInline):
     model = MenuItemIngredient
@@ -11,14 +11,10 @@ class CategoryAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('name',)}
     list_editable = ('display_order', 'is_active')
 
-@admin.register(DietaryTag)
-class DietaryTagAdmin(admin.ModelAdmin):
-    list_display = ('name', 'badge_color')
-
 @admin.register(MenuItem)
 class MenuItemAdmin(admin.ModelAdmin):
-    list_display = ('name', 'category', 'price', 'cost_price', 'preparation_time', 'is_available', 'is_special')
-    list_filter = ('category', 'is_available', 'is_special', 'dietary_tags')
+    list_display = ('name', 'category', 'price', 'preparation_time', 'is_available', 'is_special')
+    list_filter = ('category', 'is_available', 'is_special')
     search_fields = ('name', 'description')
     prepopulated_fields = {'slug': ('name',)}
     list_editable = ('price', 'is_available', 'is_special')
