@@ -38,7 +38,7 @@
 <div class="row justify-content-center">
     <div class="col-lg-8">
         <div class="card">
-            <div class="card-header bg-white py-3 border-bottom d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-2">
+            <div class="card-header py-3 border-bottom d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-2">
                 <h5 class="card-title mb-0 fw-bold">{{ title }}</h5>
                 <div class="d-flex align-items-center gap-2 item-form-header-actions">
                     {% if item %}
@@ -55,17 +55,9 @@
                 </div>
             </div>
             <div class="card-body p-4">
-                {% if messages %}
-                    {% for message in messages %}
-                        <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show shadow-xs mb-3 rounded-3" role="alert">
-                            {{ message }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    {% endfor %}
-                {% endif %}
-
                 {% if form.errors %}
-                    <div class="alert alert-danger shadow-xs rounded-3 mb-3" role="alert">
+                    <div class="alert alert-danger alert-dismissible fade show shadow-xs rounded-3 mb-3" role="alert">
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                         <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i> Please correct the errors below:</div>
                         <ul class="mb-0 ps-3 small">
                             {% for field, errors in form.errors.items %}
@@ -77,7 +69,7 @@
                     </div>
                 {% endif %}
 
-                <form method="post" enctype="multipart/form-data">
+                <form method="post" enctype="multipart/form-data" autocomplete="off">
                     {% csrf_token %}
                     
                     <div class="row g-3 mb-3">
@@ -100,15 +92,20 @@
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-semibold">Selling Price ({{ RESTAURANT_CURRENCY }})</label>
                             {{ form.price }}
                             {% if form.price.errors %}<div class="text-danger small mt-1">{{ form.price.errors.0 }}</div>{% endif %}
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label fw-semibold">Prep Time (mins)</label>
                             {{ form.preparation_time }}
                             {% if form.preparation_time.errors %}<div class="text-danger small mt-1">{{ form.preparation_time.errors.0 }}</div>{% endif %}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold" for="{{ form.diet_type.id_for_label }}">Diet Preference</label>
+                            {{ form.diet_type }}
+                            {% if form.diet_type.errors %}<div class="text-danger small mt-1">{{ form.diet_type.errors.0 }}</div>{% endif %}
                         </div>
                     </div>
 
@@ -154,7 +151,7 @@
                     </div>
 
                     <div class="row g-3 mb-4">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <div class="form-check-card d-flex align-items-start gap-3 p-3 h-100" onclick="if(event.target.tagName !== 'INPUT' && event.target.tagName !== 'LABEL') { document.getElementById('{{ form.is_available.id_for_label }}').click(); }">
                                 {{ form.is_available }}
                                 <div class="flex-grow-1">
@@ -165,7 +162,18 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-3 p-3 h-100" onclick="if(event.target.tagName !== 'INPUT' && event.target.tagName !== 'LABEL') { document.getElementById('{{ form.is_available_for_parcel.id_for_label }}').click(); }">
+                                {{ form.is_available_for_parcel }}
+                                <div class="flex-grow-1">
+                                    <label class="form-check-label fw-semibold d-block text-body mb-0" for="{{ form.is_available_for_parcel.id_for_label }}" style="cursor: pointer;">
+                                        Available for Parcel QR / Takeaway
+                                    </label>
+                                    <div class="text-muted small mt-1">Include this dish on the customer Parcel QR ordering menu</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
                             <div class="form-check-card d-flex align-items-start gap-3 p-3 h-100" onclick="if(event.target.tagName !== 'INPUT' && event.target.tagName !== 'LABEL') { document.getElementById('{{ form.is_special.id_for_label }}').click(); }">
                                 {{ form.is_special }}
                                 <div class="flex-grow-1">

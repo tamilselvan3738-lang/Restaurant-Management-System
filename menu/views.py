@@ -96,6 +96,9 @@ def menu_item_create(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
 
     if request.method == 'POST':
+        if not restaurant:
+            messages.error(request, "Please select or impersonate a restaurant before adding a menu dish.")
+            return redirect('menu:list')
         form = MenuItemForm(request.POST, request.FILES, restaurant=restaurant)
         if form.is_valid():
             item = form.save()
@@ -137,7 +140,8 @@ def menu_item_delete(request, item_id):
         name = item.name
         has_active_orders = OrderItem.objects.filter(
             menu_item=item,
-            order__status__in=['PENDING', 'ACCEPTED', 'PREPARING', 'READY', 'SERVED']
+        ).exclude(
+            order__status__in=['COMPLETED', 'CANCELLED', 'REJECTED', 'HANDED_OVER', 'DELIVERED']
         ).exists()
 
         if has_active_orders:
@@ -153,7 +157,7 @@ def menu_item_delete(request, item_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.CASHIER])
 def menu_item_toggle_availability(request, item_id):
     item = get_tenant_object_or_404(MenuItem, request, id=item_id)
     item.is_available = not item.is_available
@@ -166,7 +170,7 @@ def menu_item_toggle_availability(request, item_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.CASHIER])
 def inventory_list(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -203,7 +207,7 @@ def ingredient_create(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.CASHIER])
 def inventory_restock(request, ingredient_id):
     ingredient = get_tenant_object_or_404(Ingredient, request, id=ingredient_id)
     if request.method == 'POST':
@@ -234,6 +238,9 @@ def category_list(request):
         categories = Category.objects.none()
 
     if request.method == 'POST':
+        if not restaurant:
+            messages.error(request, "Please select or impersonate a restaurant before creating a category.")
+            return redirect('menu:categories')
         form = CategoryForm(request.POST, restaurant=restaurant)
         if form.is_valid():
             form.save()
@@ -277,14 +284,26 @@ def category_edit(request, category_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def category_delete(request, category_id):
     category = get_tenant_object_or_404(Category, request, id=category_id)
-    if request.method == 'POST':
-        name = category.name
-        items_count = category.items.count()
-        category.delete()
-        messages.success(request, f"Category '{name}' deleted ({items_count} dish{items_count|pluralize:'es'} removed).")
+    has_active_orders = OrderItem.objects.filter(
+        menu_item__category=category,
+    ).exclude(
+        order__status__in=['COMPLETED', 'CANCELLED', 'REJECTED', 'HANDED_OVER', 'DELIVERED']
+    ).exists()
+    if has_active_orders:
+        messages.error(
+            request,
+            f"Cannot delete category '{category.name}' because some of its dishes belong to active orders."
+        )
+        return redirect('menu:categories')
+    name = category.name
+    items_count = category.items.count()
+    category.delete()
+    dish_label = "dish" if items_count == 1 else "dishes"
+    messages.success(request, f"Category '{name}' deleted ({items_count} {dish_label} removed).")
     return redirect('menu:categories')
 
 
@@ -497,10 +516,19 @@ def combo_sales_report(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
 
     if restaurant:
-        combo_orders = OrderItem.objects.filter(is_combo_header=True, combo__restaurant=restaurant).select_related('combo', 'order')
+        combo_orders = OrderItem.objects.filter(
+            is_combo_header=True,
+            combo__restaurant=restaurant,
+        ).exclude(
+            order__status__in=['CANCELLED', 'REJECTED']
+        ).select_related('combo', 'order')
         combos = FoodCombo.objects.filter(restaurant=restaurant)
     else:
-        combo_orders = OrderItem.objects.filter(is_combo_header=True).select_related('combo', 'order')
+        combo_orders = OrderItem.objects.filter(
+            is_combo_header=True,
+        ).exclude(
+            order__status__in=['CANCELLED', 'REJECTED']
+        ).select_related('combo', 'order')
         combos = FoodCombo.objects.all()
 
     report_data = []

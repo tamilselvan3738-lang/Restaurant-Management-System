@@ -249,6 +249,50 @@ class MenuActiveDeactiveTests(TestCase):
         self.assertEqual(post_resp.status_code, 200)
         self.assertTrue(MenuItem.objects.filter(restaurant=self.restaurant, name='Gnocchi al Pesto').exists())
 
+    def test_category_dropdown_shows_only_tenant_menu_categories(self):
+        from menu.forms import MenuItemForm
+
+        other_rest = Restaurant.objects.create(name='Other Resto', code='OTR01')
+        other_cat = Category.objects.create(
+            name='Other Resto Burgers',
+            slug='other-burgers',
+            is_active=True,
+            restaurant=other_rest,
+        )
+        orphan_cat = Category.objects.create(
+            name='Dhanusha',
+            slug='dhanusha-orphan',
+            is_active=True,
+            restaurant=None,
+        )
+
+        form = MenuItemForm(restaurant=self.restaurant)
+        qs = list(form.fields['category'].queryset)
+        self.assertIn(self.cat_active, qs)
+        self.assertNotIn(self.cat_disabled, qs)
+        self.assertNotIn(other_cat, qs)
+        self.assertNotIn(orphan_cat, qs)
+        self.assertEqual(form.fields['category'].empty_label, '-- Select Category --')
+
+        # Unauthenticated/no-restaurant superuser cannot create orphan categories
+        super_user = User.objects.create_user(
+            username='super_cat_test',
+            password='testpassword123',
+            role=User.Role.ADMIN,
+            is_superuser=True,
+            is_staff=True,
+            restaurant=None,
+        )
+        self.client.force_login(super_user)
+        resp = self.client.post(reverse('menu:categories'), {
+            'name': 'Orphan Attempt',
+            'description': 'Should be blocked',
+            'display_order': 1,
+            'is_active': 'on',
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(Category.objects.filter(name='Orphan Attempt').exists())
+
         # Menu list does not display cost or profit margin even if item has legacy cost_price
         self.item_active.cost_price = 8.00
         self.item_active.save(update_fields=['cost_price'])

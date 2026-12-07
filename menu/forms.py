@@ -16,7 +16,7 @@ class MenuItemForm(forms.ModelForm):
         ]
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select'}),
-            'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Item name'}),
+            'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Item name', 'autocomplete': 'off'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'Short description of the dish'}),
             'price': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'preparation_time': forms.NumberInput(attrs={'class': 'form-control'}),
@@ -36,18 +36,34 @@ class MenuItemForm(forms.ModelForm):
             self.fields['preparation_time'].required = False
         if 'description' in self.fields:
             self.fields['description'].required = False
+        if 'diet_type' in self.fields:
+            self.fields['diet_type'].required = False
+        if 'is_available_for_parcel' in self.fields:
+            self.fields['is_available_for_parcel'].required = False
 
-        cat_q = Q(is_active=True)
         if self.restaurant:
-            cat_q = cat_q & (Q(restaurant=self.restaurant) | Q(restaurant__isnull=True))
+            cat_q = Q(is_active=True, restaurant=self.restaurant)
+        else:
+            cat_q = Q(pk__in=[])
+
         if self.instance and self.instance.pk and self.instance.category_id:
-            cat_q = cat_q | Q(id=self.instance.category_id)
+            inst_cat = self.instance.category
+            if not self.restaurant or inst_cat.restaurant_id == self.restaurant.id:
+                cat_q = cat_q | Q(id=self.instance.category_id)
+
         self.fields['category'].queryset = Category.objects.filter(cat_q).distinct().order_by('display_order', 'name')
+        self.fields['category'].empty_label = "-- Select Category --"
 
     def clean_preparation_time(self):
         val = self.cleaned_data.get('preparation_time')
         if val is None or val == '':
             return 15
+        return val
+
+    def clean_diet_type(self):
+        val = self.cleaned_data.get('diet_type')
+        if not val:
+            return MenuItem.DietType.UNSPECIFIED
         return val
 
     def clean_image(self):
@@ -83,7 +99,7 @@ class CategoryForm(forms.ModelForm):
         model = Category
         fields = ['name', 'description', 'display_order', 'is_active']
         widgets = {
-            'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. Appetizers, Beverages'}),
+            'name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. Appetizers, Beverages', 'autocomplete': 'off'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
             'display_order': forms.NumberInput(attrs={'class': 'form-control'}),
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
