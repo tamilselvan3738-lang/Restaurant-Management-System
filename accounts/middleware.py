@@ -1,3 +1,4 @@
+import time
 from django.shortcuts import render, redirect
 from django.urls import reverse
 from accounts.models import Restaurant
@@ -21,15 +22,17 @@ class TenantContextMiddleware:
 
         user = getattr(request, 'user', None)
 
-        # Enforce user active & suspension policy for non-superadmins
-        if user and user.is_authenticated and not user.is_superuser:
+        # Enforce user active, suspension, and idle session timeout policies
+        if user and user.is_authenticated:
             exempt_prefixes = [
                 '/accounts/logout/',
                 '/logout/',
                 '/static/',
                 '/media/',
             ]
-            if not any(request.path.startswith(prefix) for prefix in exempt_prefixes):
+            is_exempt = any(request.path.startswith(prefix) for prefix in exempt_prefixes)
+
+            if not is_exempt and not user.is_superuser:
                 if not user.is_active or user.is_suspended:
                     from django.contrib.auth import logout as auth_logout
                     from django.contrib import messages
@@ -55,6 +58,33 @@ class TenantContextMiddleware:
                         'restaurant': restaurant,
                         'reason': "This restaurant account is currently inactive. Please contact the administrator."
                     }, status=403)
+
+            # Enforce configurable idle session timeout from SystemSetting
+            if not is_exempt and hasattr(request, 'session'):
+                try:
+                    from superadmin.models import SystemSetting
+                    timeout_minutes = int(SystemSetting.get_settings().session_timeout_minutes or 60)
+                except Exception:
+                    timeout_minutes = 60
+                if timeout_minutes > 0:
+                    timeout_seconds = timeout_minutes * 60
+                    now_ts = int(time.time())
+                    last_ts = request.session.get('_last_activity_ts')
+                    if last_ts is not None and (now_ts - int(last_ts)) > timeout_seconds:
+                        from django.contrib.auth import logout as auth_logout
+                        from django.contrib import messages
+                        from django.http import JsonResponse
+
+                        auth_logout(request)
+                        if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.path.startswith('/api/'):
+                            return JsonResponse({
+                                'error': 'Session expired due to inactivity. Please log in again.',
+                                'status': 'session_expired'
+                            }, status=401)
+                        messages.warning(request, "Your session expired due to inactivity. Please log in again.")
+                        return redirect('accounts:login')
+                    request.session['_last_activity_ts'] = now_ts
+                    request.session.set_expiry(timeout_seconds)
 
         response = self.get_response(request)
         return response

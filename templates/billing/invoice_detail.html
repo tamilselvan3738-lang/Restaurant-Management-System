@@ -62,6 +62,40 @@
             <i class="bi bi-intersect me-1"></i> View Consolidated Bill
         </a>
         {% endif %}
+
+        {% if invoice.total_paid > 0 or invoice.refund_status != 'NONE' %}
+        <div class="card shadow-sm mb-4">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0"><i class="bi bi-arrow-counterclockwise me-2 text-info"></i> Refund Management</h6>
+                <span class="badge {% if invoice.refund_status == 'COMPLETED' %}bg-success{% elif invoice.refund_status == 'PENDING' %}bg-warning{% else %}bg-secondary{% endif %}">
+                    {{ invoice.get_refund_status_display }}
+                </span>
+            </div>
+            <div class="card-body p-3">
+                {% if invoice.refund_amount > 0 %}
+                <div class="small text-muted mb-2">
+                    Refund Amount: <strong class="text-body ma-mono">₹{{ invoice.refund_amount|floatformat:2 }}</strong>
+                </div>
+                {% endif %}
+                {% if invoice.refund_status != 'COMPLETED' and invoice.total_paid > 0 %}
+                <form method="post" action="{% url 'billing:refund_invoice' invoice.id %}">
+                    {% csrf_token %}
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold text-muted">Refund Amount (₹)</label>
+                        <input type="number" step="0.01" name="refund_amount" class="form-control form-control-sm" value="{{ invoice.refund_due|default:invoice.total_paid }}" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold text-muted">Refund Reason</label>
+                        <input type="text" name="refund_reason" class="form-control form-control-sm" placeholder="e.g. Cancelled item / duplicate charge" required>
+                    </div>
+                    <button type="submit" class="btn btn-outline-info btn-sm w-100 fw-semibold">
+                        Process Refund
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
@@ -272,6 +306,20 @@
                     <span class="fw-semibold text-body ma-mono ma-tabular">₹{{ invoice.service_charge_amount|floatformat:2 }}</span>
                 </div>
 
+                {% if invoice.packaging_charge_amount > 0 %}
+                <div class="d-flex justify-content-between text-muted mb-2">
+                    <span>Packaging Fee</span>
+                    <span class="fw-semibold text-body ma-mono ma-tabular">₹{{ invoice.packaging_charge_amount|floatformat:2 }}</span>
+                </div>
+                {% endif %}
+
+                {% if invoice.delivery_fee_amount > 0 %}
+                <div class="d-flex justify-content-between text-muted mb-2">
+                    <span>Delivery Fee</span>
+                    <span class="fw-semibold text-body ma-mono ma-tabular">₹{{ invoice.delivery_fee_amount|floatformat:2 }}</span>
+                </div>
+                {% endif %}
+
                 {% if invoice.discount_amount > 0 %}
                 <div class="d-flex justify-content-between text-success mb-2">
                     <span>Discount ({{ invoice.discount_notes|default:"Promo" }})</span>
@@ -317,6 +365,40 @@
                         Apply Discount
                     </button>
                 </form>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if invoice.total_paid > 0 or invoice.refund_status != 'NONE' %}
+        <div class="card shadow-sm mb-4">
+            <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0"><i class="bi bi-arrow-counterclockwise me-2 text-info"></i> Refund Management</h6>
+                <span class="badge {% if invoice.refund_status == 'COMPLETED' %}bg-success{% elif invoice.refund_status == 'PENDING' %}bg-warning{% else %}bg-secondary{% endif %}">
+                    {{ invoice.get_refund_status_display }}
+                </span>
+            </div>
+            <div class="card-body p-3">
+                {% if invoice.refund_amount > 0 %}
+                <div class="small text-muted mb-2">
+                    Refund Amount: <strong class="text-body ma-mono">₹{{ invoice.refund_amount|floatformat:2 }}</strong>
+                </div>
+                {% endif %}
+                {% if invoice.refund_status != 'COMPLETED' and invoice.total_paid > 0 %}
+                <form method="post" action="{% url 'billing:refund_invoice' invoice.id %}">
+                    {% csrf_token %}
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold text-muted">Refund Amount (₹)</label>
+                        <input type="number" step="0.01" name="refund_amount" class="form-control form-control-sm" value="{{ invoice.refund_due|default:invoice.total_paid }}" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold text-muted">Refund Reason</label>
+                        <input type="text" name="refund_reason" class="form-control form-control-sm" placeholder="e.g. Cancelled item / duplicate charge" required>
+                    </div>
+                    <button type="submit" class="btn btn-outline-info btn-sm w-100 fw-semibold">
+                        Process Refund
+                    </button>
+                </form>
+                {% endif %}
             </div>
         </div>
         {% endif %}
@@ -411,7 +493,7 @@
         if (isPaidSuccess || paymentSuccessAlert) {
             const targetAlerts = paymentSuccessAlert ? [paymentSuccessAlert] : alertsList;
 
-            // 1. Auto-close the pop notice in exactly 2 seconds (2000ms)
+            // 1. Auto-close the pop notice after 1 second (1000ms)
             setTimeout(function() {
                 targetAlerts.forEach(function(alertEl) {
                     if (!alertEl || !alertEl.parentNode) return;
@@ -431,7 +513,7 @@
                         }
                     }, 400);
                 });
-            }, 2000);
+            }, 1000);
 
             // 2. Auto-redirect this page to Order Management page in 2 seconds (2000ms)
             const redirectUrl = "{% url 'orders:list' %}";

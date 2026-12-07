@@ -493,7 +493,7 @@
     <!-- Active Orders Alert Banner (for this session) -->
     {% if session_orders %}
     <div class="container mt-2">
-        <div class="alert alert-info border-0 shadow-xs d-flex justify-content-between align-items-center py-2 px-3 mb-0" style="border-radius: 12px;">
+        <div class="alert alert-info border-0 shadow-xs d-flex justify-content-between align-items-center py-2 px-3 mb-0" style="border-radius: 12px;" data-keep="true">
             <div class="small d-flex align-items-center gap-2 text-truncate" style="min-width: 0;">
                 <i class="bi bi-clock-history text-info flex-shrink-0"></i>
                 <div class="text-truncate">
@@ -835,7 +835,7 @@
                             <input type="text" id="groupSpecialInstructions" class="form-control rounded-3" placeholder="e.g. Less spicy, serve drinks first..." style="font-size: 0.88rem;">
                         </div>
                         {% if has_prior_orders and not is_leader %}
-                        <div class="alert alert-info py-2 px-3 rounded-3 small d-flex align-items-center gap-2 mb-3">
+                        <div class="alert alert-info py-2 px-3 rounded-3 small d-flex align-items-center gap-2 mb-3" data-keep="true">
                             <i class="bi bi-fire text-warning fs-5 flex-shrink-0"></i>
                             <div>
                                 <strong>Adding Extra Food</strong>
@@ -1014,7 +1014,7 @@
             <!-- Bill Actions -->
             <div class="d-flex flex-column gap-2 mt-3">
                 {% if current_session.is_paid %}
-                <div class="alert alert-success text-center py-2 mb-0 fw-bold small">
+                <div class="alert alert-success text-center py-2 mb-0 fw-bold small" data-keep="true">
                     <i class="bi bi-check-circle-fill me-1"></i> Bill Paid in Full! Thank you.
                 </div>
                 {% else %}
@@ -1398,7 +1398,7 @@
                 if (canSub) {
                     const btnLabel = isExtra ? 'SEND EXTRA FOOD TO KITCHEN' : 'SEND GROUP ORDER TO KITCHEN';
                     const extraNotice = (isExtra && !data.current_member.is_leader) ? `
-                        <div class="alert alert-info py-2 px-3 rounded-3 small d-flex align-items-center gap-2 mb-3">
+                        <div class="alert alert-info py-2 px-3 rounded-3 small d-flex align-items-center gap-2 mb-3" data-keep="true">
                             <i class="bi bi-fire text-warning fs-5 flex-shrink-0"></i>
                             <div>
                                 <strong>Adding Extra Food</strong>

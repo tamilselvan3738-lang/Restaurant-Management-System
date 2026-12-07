@@ -337,7 +337,7 @@
             </div>
 
             <!-- Out for Serving Alert -->
-            <div class="alert alert-info border-info rounded-3 p-3 mt-3 mb-1 {% if order.status != 'OUT_FOR_SERVING' and order.status != 'PARTIALLY_SERVED' %}d-none{% endif %}" id="outForServingNoticeBox">
+            <div class="alert alert-info border-info rounded-3 p-3 mt-3 mb-1 {% if order.status != 'OUT_FOR_SERVING' and order.status != 'PARTIALLY_SERVED' %}d-none{% endif %}" id="outForServingNoticeBox" data-keep="true">
                 <div class="d-flex align-items-center gap-3">
                     <i class="bi bi-person-walking fs-3 text-info flex-shrink-0"></i>
                     <div>
@@ -350,7 +350,7 @@
             </div>
 
             <!-- Served Confirmation Alert -->
-            <div class="alert alert-success border-success-subtle bg-success-subtle text-success-emphasis rounded-3 p-3 mt-3 mb-1 {% if order.status != 'SERVED' and order.status != 'COMPLETED' %}d-none{% endif %}" id="servedNoticeBox">
+            <div class="alert alert-success border-success-subtle bg-success-subtle text-success-emphasis rounded-3 p-3 mt-3 mb-1 {% if order.status != 'SERVED' and order.status != 'COMPLETED' %}d-none{% endif %}" id="servedNoticeBox" data-keep="true">
                 <div class="d-flex align-items-center gap-3">
                     <i class="bi bi-check-circle-fill fs-3 text-success flex-shrink-0"></i>
                     <div>
@@ -588,7 +588,7 @@
                     <span>Request Bill at Table</span>
                 </a>
                 {% elif session and session.is_paid %}
-                <div class="alert alert-success py-2 px-3 rounded-3 text-center fw-bold small mb-0">
+                <div class="alert alert-success py-2 px-3 rounded-3 text-center fw-bold small mb-0" data-keep="true">
                     <i class="bi bi-check-circle-fill me-1"></i> Bill Paid in Full! Thank you.
                 </div>
                 {% endif %}
@@ -688,7 +688,7 @@
                         <div class="fs-1 text-primary mb-2"><i class="bi bi-box-arrow-right"></i></div>
                         <h5 class="fw-bold mb-2">Leave {{ table.display_name|default:table.table_number }}?</h5>
                         <p class="small text-muted mb-3">This will close your ordering session and automatically release your occupied seats.</p>
-                        <div class="alert alert-info border small text-muted text-start py-2 px-3 rounded-3 mb-0">
+                        <div class="alert alert-info border small text-muted text-start py-2 px-3 rounded-3 mb-0" data-keep="true">
                             <i class="bi bi-info-circle text-primary me-1"></i> Companion groups at this table keep their separate bills and seats.
                         </div>
                     </div>

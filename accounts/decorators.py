@@ -2,6 +2,30 @@ from functools import wraps
 from django.contrib import messages
 from django.contrib.auth.mixins import UserPassesTestMixin
 from django.shortcuts import redirect
+from django.urls import NoReverseMatch
+
+
+def _redirect_for_role(user):
+    role = getattr(user, 'role', None)
+    if getattr(user, 'is_superuser', False):
+        return redirect('superadmin:admin_list')
+    if role in ['CHEF', 'KITCHEN']:
+        return redirect('chef:dashboard')
+    if role == 'PACKING':
+        return redirect('parcel:packing_dashboard')
+    if role == 'DELIVERY':
+        try:
+            return redirect('parcel:delivery_dashboard')
+        except NoReverseMatch:
+            return redirect('accounts:profile')
+    if role == 'CASHIER':
+        return redirect('dashboard:cashier')
+    if role == 'WAITER':
+        return redirect('tables:waiter_requests')
+    if role == 'CUSTOMER':
+        return redirect('accounts:profile')
+    return redirect('dashboard:index')
+
 
 def role_required(allowed_roles=None):
     """
@@ -21,11 +45,7 @@ def role_required(allowed_roles=None):
                 return view_func(request, *args, **kwargs)
 
             messages.error(request, "Access denied. You do not have permission to view this resource.")
-            if getattr(request.user, 'role', None) in ['CHEF', 'KITCHEN']:
-                return redirect('chef:dashboard')
-            if getattr(request.user, 'role', None) == 'CASHIER':
-                return redirect('dashboard:cashier')
-            return redirect('dashboard:index')
+            return _redirect_for_role(request.user)
 
         return _wrapped_view
     return decorator

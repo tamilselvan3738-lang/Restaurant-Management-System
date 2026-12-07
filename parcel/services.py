@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 from accounts.models import User
 from billing.models import Invoice, Payment
 from kitchen.models import KitchenNotification
-from menu.models import MenuItem, MenuItemCustomization
+from menu.models import MenuItem, MenuItemCustomization, FoodCombo
 from orders.models import (
     Order,
     OrderBatch,
@@ -36,6 +36,8 @@ from orders.services import (
     is_admin_or_manager,
 )
 from parcel.models import (
+    DeliveryAssignment,
+    DeliveryStatusHistory,
     PackagingItem,
     PackagingUsage,
     ParcelCartItem,
@@ -75,6 +77,9 @@ PARCEL_ACTIVE_STATUSES = {
     Order.Status.READY_FOR_PICKUP,
     Order.Status.PICKUP_VERIFICATION,
     Order.Status.HANDED_OVER,
+    Order.Status.READY_FOR_DELIVERY,
+    Order.Status.ASSIGNED_TO_DELIVERY,
+    Order.Status.OUT_FOR_DELIVERY,
 }
 
 ALLOWED_PARCEL_TRANSITIONS = {
@@ -141,6 +146,8 @@ ALLOWED_PARCEL_TRANSITIONS = {
     },
     Order.Status.PACKED: {
         Order.Status.READY_FOR_PICKUP,
+        Order.Status.READY_FOR_DELIVERY,
+        Order.Status.ASSIGNED_TO_DELIVERY,
         Order.Status.CANCELLED,
     },
     Order.Status.READY_FOR_PICKUP: {
@@ -154,6 +161,29 @@ ALLOWED_PARCEL_TRANSITIONS = {
         Order.Status.CANCELLED,
     },
     Order.Status.HANDED_OVER: {
+        Order.Status.COMPLETED,
+    },
+    Order.Status.READY_FOR_DELIVERY: {
+        Order.Status.ASSIGNED_TO_DELIVERY,
+        Order.Status.OUT_FOR_DELIVERY,
+        Order.Status.CANCELLED,
+    },
+    Order.Status.ASSIGNED_TO_DELIVERY: {
+        Order.Status.OUT_FOR_DELIVERY,
+        Order.Status.CANCELLED,
+    },
+    Order.Status.OUT_FOR_DELIVERY: {
+        Order.Status.DELIVERED,
+        Order.Status.DELIVERY_FAILED,
+        Order.Status.RETURNED,
+    },
+    Order.Status.DELIVERY_FAILED: {
+        Order.Status.ASSIGNED_TO_DELIVERY,
+        Order.Status.OUT_FOR_DELIVERY,
+        Order.Status.RETURNED,
+        Order.Status.CANCELLED,
+    },
+    Order.Status.DELIVERED: {
         Order.Status.COMPLETED,
     },
 }
@@ -281,7 +311,7 @@ def calculate_cart_totals(cart, parcel_settings, discount_amount=Decimal('0.00')
     tax_rate = getattr(config, 'tax_rate', Decimal('0.0825')) or Decimal('0.0825')
 
     cart_items = list(
-        cart.items.select_related('menu_item', 'menu_item__category').all()
+        cart.items.select_related('menu_item', 'menu_item__category', 'combo').all()
     )
     line_items = []
     unavailable_items = []
@@ -289,7 +319,38 @@ def calculate_cart_totals(cart, parcel_settings, discount_amount=Decimal('0.00')
     total_qty = 0
 
     for ci in cart_items:
+        if ci.combo_id and not ci.menu_item_id:
+            cb = ci.combo
+            if not cb or cb.restaurant_id != cart.restaurant_id or not cb.is_available:
+                if cb:
+                    unavailable_items.append(cb.name)
+                continue
+            unit_price = cb.price
+            line_total = round(unit_price * ci.quantity, 2)
+            subtotal += line_total
+            total_qty += ci.quantity
+            line_items.append({
+                'cart_item_id': ci.id,
+                'menu_item': None,
+                'menu_item_id': None,
+                'combo': cb,
+                'combo_id': cb.id,
+                'is_combo': True,
+                'name': cb.name,
+                'quantity': ci.quantity,
+                'base_unit_price': unit_price,
+                'size_name': 'Combo',
+                'addons': [],
+                'addons_unit_total': Decimal('0.00'),
+                'effective_unit_price': unit_price,
+                'line_total': line_total,
+                'special_instructions': ci.special_instructions,
+            })
+            continue
+
         mi = ci.menu_item
+        if not mi:
+            continue
         is_valid = (
             mi.restaurant_id == cart.restaurant_id
             and mi.is_available
@@ -334,6 +395,9 @@ def calculate_cart_totals(cart, parcel_settings, discount_amount=Decimal('0.00')
             'cart_item_id': ci.id,
             'menu_item': mi,
             'menu_item_id': mi.id,
+            'combo': None,
+            'combo_id': None,
+            'is_combo': False,
             'name': mi.name,
             'quantity': ci.quantity,
             'base_unit_price': unit_price,
@@ -506,10 +570,11 @@ def serialize_parcel_live_payload(order):
         pickup_code = verification.get_customer_code()
 
     items_data = []
-    for it in order.items.select_related('menu_item').all().order_by('created_at'):
+    for it in order.items.select_related('menu_item', 'combo').filter(is_combo_component=False).order_by('created_at'):
+        item_name = it.combo_name or (it.combo.name if it.combo else '') if it.is_combo_header else (it.menu_item.name if it.menu_item else 'Item')
         items_data.append({
             'id': it.id,
-            'name': it.menu_item.name,
+            'name': item_name,
             'quantity': it.quantity,
             'size_name': it.size_name,
             'addons': it.addons_json,
@@ -521,9 +586,13 @@ def serialize_parcel_live_payload(order):
             'special_notes': it.special_notes,
         })
 
+    deliv = getattr(order, 'delivery_assignment', None)
+    delivery_otp = deliv.get_customer_otp() if (deliv and order.order_type == Order.OrderType.DELIVERY and deliv.status in [DeliveryAssignment.Status.ASSIGNED, DeliveryAssignment.Status.COLLECTED, DeliveryAssignment.Status.OUT_FOR_DELIVERY, DeliveryAssignment.Status.ARRIVED]) else ''
+
     return {
         'order_id': order.id,
         'order_number': order.order_number,
+        'order_type': order.order_type,
         'status': order.status,
         'status_display': order.get_status_display(),
         'estimated_prep_minutes': order.estimated_prep_minutes,
@@ -535,6 +604,10 @@ def serialize_parcel_live_payload(order):
         'cancellation_reason': order.cancellation_reason,
         'pickup_code': pickup_code,
         'pickup_code_expires_at': verification.expires_at.strftime('%I:%M %p') if verification and pickup_code else None,
+        'delivery_otp': delivery_otp,
+        'delivery_fee': str(order.delivery_fee_amount),
+        'delivery_address': order.delivery_address,
+        'delivery_partner': (deliv.delivery_person.get_full_name() or deliv.delivery_person.username) if (deliv and deliv.delivery_person) else None,
         'payment_status': invoice.status if invoice else 'UNPAID',
         'payment_status_display': invoice.get_status_display() if invoice else 'Unpaid',
         'total_amount': str(order.total_amount),
@@ -588,15 +661,24 @@ def create_parcel_order_transaction(
     actor=None,
     discount_amount=Decimal('0.00'),
     mark_counter_paid=False,
+    order_type=Order.OrderType.PARCEL_PICKUP,
+    delivery_address='',
+    delivery_landmark='',
+    delivery_pincode='',
+    delivery_latitude=None,
+    delivery_longitude=None,
+    delivery_distance_km=None,
 ):
     """
-    Strictly isolated transactional creation of a PARCEL_PICKUP order.
+    Strictly isolated transactional creation of a PARCEL_PICKUP or DELIVERY order.
     Never creates dining sessions, allocates seats, occupies tables, or assigns waiters.
     """
     clean_name = (customer_name or '').strip()
     if not clean_name:
         raise OrderTransitionError("Customer name is required for parcel orders.", code='missing_name', http_status=400)
     clean_phone = validate_mobile_number(customer_phone)
+
+    target_order_type = order_type if order_type in [Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY] else Order.OrderType.PARCEL_PICKUP
 
     if idempotency_key:
         existing = Order.objects.filter(idempotency_key=idempotency_key).first()
@@ -676,6 +758,41 @@ def create_parcel_order_transaction(
 
         validate_parcel_checkout_constraints(restaurant, parcel_settings, totals['subtotal'], pickup_slot=pickup_slot)
 
+        from superadmin.models import RestaurantConfig
+        rest_cfg = RestaurantConfig.get_config(restaurant)
+        delivery_fee = Decimal('0.00')
+        resolved_dist_km = None
+        clean_addr = (delivery_address or '').strip()
+        if target_order_type == Order.OrderType.DELIVERY:
+            if not rest_cfg.delivery_enabled:
+                raise OrderTransitionError("Home delivery is currently disabled by this restaurant.", code='delivery_disabled', http_status=403)
+            if not clean_addr:
+                raise OrderTransitionError("Full delivery street address is required for home delivery.", code='address_required', http_status=400)
+            if rest_cfg.delivery_min_order and totals['subtotal'] < rest_cfg.delivery_min_order:
+                raise OrderTransitionError(
+                    f"Minimum order amount for delivery is {rest_cfg.delivery_min_order}.",
+                    code='below_delivery_min',
+                    http_status=400,
+                )
+            if delivery_latitude is not None and delivery_longitude is not None and rest_cfg.latitude is not None and rest_cfg.longitude is not None:
+                import math
+                phi1, phi2 = math.radians(float(delivery_latitude)), math.radians(float(rest_cfg.latitude))
+                d_phi = math.radians(float(rest_cfg.latitude) - float(delivery_latitude))
+                d_lam = math.radians(float(rest_cfg.longitude) - float(delivery_longitude))
+                a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2) ** 2
+                km = (6371000.0 * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))) / 1000.0
+                resolved_dist_km = Decimal(f"{km:.2f}")
+            elif delivery_distance_km is not None:
+                resolved_dist_km = Decimal(str(delivery_distance_km))
+
+            if resolved_dist_km is not None and rest_cfg.delivery_radius_km and resolved_dist_km > rest_cfg.delivery_radius_km:
+                raise OrderTransitionError(
+                    f"Delivery address ({resolved_dist_km} km) is outside our delivery radius ({rest_cfg.delivery_radius_km} km).",
+                    code='outside_delivery_radius',
+                    http_status=400,
+                )
+            delivery_fee = rest_cfg.calculate_delivery_charge(totals['subtotal'])
+
         if pickup_slot:
             PickupSlot.objects.filter(pk=pickup_slot.pk).update(booked_count=F('booked_count') + 1)
 
@@ -683,7 +800,7 @@ def create_parcel_order_transaction(
         try:
             order = Order.objects.create(
                 restaurant=restaurant,
-                order_type=Order.OrderType.PARCEL_PICKUP,
+                order_type=target_order_type,
                 table=None,
                 session=None,
                 server=actor if actor and getattr(actor, 'is_authenticated', False) else None,
@@ -699,8 +816,15 @@ def create_parcel_order_transaction(
                 tax_amount=totals['tax_amount'],
                 service_charge_amount=Decimal('0.00'),
                 packaging_charge_amount=totals['packaging_charge'],
+                delivery_fee_amount=delivery_fee,
                 discount_amount=totals['discount_amount'],
-                total_amount=totals['grand_total'],
+                total_amount=totals['grand_total'] + delivery_fee,
+                delivery_address=clean_addr,
+                delivery_landmark=(delivery_landmark or '').strip()[:255],
+                delivery_pincode=(delivery_pincode or '').strip()[:20],
+                delivery_latitude=delivery_latitude,
+                delivery_longitude=delivery_longitude,
+                delivery_distance_km=resolved_dist_km,
                 qr_source=qr_source,
                 scheduled_pickup_slot=pickup_slot,
             )
@@ -724,20 +848,54 @@ def create_parcel_order_transaction(
         )
 
         for entry in resolved_items:
-            OrderItem.objects.create(
-                order=order,
-                batch=batch,
-                batch_number=1,
-                menu_item=entry['menu_item'],
-                quantity=entry['quantity'],
-                initial_quantity=entry['quantity'],
-                unit_price=entry['base_unit_price'],
-                size_name=entry['size_name'][:80],
-                addons_json=entry['addons'],
-                addons_unit_total=entry['addons_unit_total'],
-                special_notes=(entry['special_instructions'] or '')[:255],
-                status=OrderItem.ItemStatus.PENDING,
-            )
+            if entry.get('is_combo') and entry.get('combo'):
+                cb = entry['combo']
+                first_item = cb.items.select_related('menu_item').first()
+                if not first_item:
+                    continue
+                OrderItem.objects.create(
+                    order=order,
+                    batch=batch,
+                    batch_number=1,
+                    menu_item=first_item.menu_item,
+                    combo=cb,
+                    combo_name=cb.name,
+                    is_combo_header=True,
+                    quantity=entry['quantity'],
+                    initial_quantity=entry['quantity'],
+                    unit_price=entry['base_unit_price'],
+                    special_notes=(entry['special_instructions'] or '')[:255],
+                    status=OrderItem.ItemStatus.PENDING,
+                )
+                for c_item in cb.items.select_related('menu_item').all():
+                    OrderItem.objects.create(
+                        order=order,
+                        batch=batch,
+                        batch_number=1,
+                        menu_item=c_item.menu_item,
+                        combo=cb,
+                        combo_name=cb.name,
+                        is_combo_component=True,
+                        quantity=c_item.quantity * entry['quantity'],
+                        initial_quantity=c_item.quantity * entry['quantity'],
+                        unit_price=Decimal('0.00'),
+                        status=OrderItem.ItemStatus.PENDING,
+                    )
+            else:
+                OrderItem.objects.create(
+                    order=order,
+                    batch=batch,
+                    batch_number=1,
+                    menu_item=entry['menu_item'],
+                    quantity=entry['quantity'],
+                    initial_quantity=entry['quantity'],
+                    unit_price=entry['base_unit_price'],
+                    size_name=entry['size_name'][:80],
+                    addons_json=entry['addons'],
+                    addons_unit_total=entry['addons_unit_total'],
+                    special_notes=(entry['special_instructions'] or '')[:255],
+                    status=OrderItem.ItemStatus.PENDING,
+                )
 
         invoice = Invoice.objects.create(
             restaurant=restaurant,
@@ -750,6 +908,7 @@ def create_parcel_order_transaction(
             tax_rate=totals['tax_rate'],
             service_charge_rate=Decimal('0.00'),
             packaging_charge_amount=totals['packaging_charge'],
+            delivery_fee_amount=delivery_fee,
             discount_amount=totals['discount_amount'],
         )
         invoice.recalculate(save=True)
@@ -859,9 +1018,12 @@ def transition_parcel_order_status(
             return Order.objects.get(id=order_id), False
 
     with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.PARCEL_PICKUP).first()
+        order = Order.objects.select_for_update().filter(
+            id=order_id,
+            order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+        ).first()
         if not order:
-            raise OrderTransitionError("Parcel order not found.", code='not_found', http_status=404)
+            raise OrderTransitionError("Parcel or Delivery order not found.", code='not_found', http_status=404)
 
         verify_parcel_tenant(order, actor)
         prev_status = order.status
@@ -938,6 +1100,10 @@ def transition_parcel_order_status(
                 order.cancellation_reason = reason.strip()
 
         order.save()
+
+        if to_status in [Order.Status.ACCEPTED, Order.Status.PREPARING]:
+            from menu.services import deduct_ingredients_for_order
+            deduct_ingredients_for_order(order)
 
         OrderStatusHistory.objects.create(
             order=order,
@@ -1067,7 +1233,7 @@ def complete_parcel_packing(
     override_reason='',
     notes='',
 ):
-    if actor.role not in [User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER] and not actor.is_superuser:
+    if actor.role not in [User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER, User.Role.PACKING] and not actor.is_superuser:
         raise UnauthorizedOrderAccess("Not authorized to complete parcel packing.")
 
     if actor.role in [User.Role.KITCHEN, User.Role.CHEF]:
@@ -1076,7 +1242,10 @@ def complete_parcel_packing(
             raise UnauthorizedOrderAccess("Kitchen profile lacks packing permission.")
 
     with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.PARCEL_PICKUP).first()
+        order = Order.objects.select_for_update().filter(
+            id=order_id,
+            order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+        ).first()
         if not order:
             raise OrderTransitionError("Parcel order not found.", code='not_found', http_status=404)
         verify_parcel_tenant(order, actor)
@@ -1118,8 +1287,206 @@ def complete_parcel_packing(
 
     transition_parcel_order_status(order_id, Order.Status.PACKED, actor, notes=notes or "Parcel packed & sealed.")
     if mark_ready_for_pickup:
-        transition_parcel_order_status(order_id, Order.Status.READY_FOR_PICKUP, actor, notes="Moved to pickup counter; customer pickup code active.")
+        curr_ord = Order.objects.get(id=order_id)
+        if curr_ord.order_type == Order.OrderType.DELIVERY:
+            transition_parcel_order_status(order_id, Order.Status.READY_FOR_DELIVERY, actor, notes="Order packed and ready for delivery dispatch.")
+            assignment, _ = DeliveryAssignment.objects.get_or_create(
+                order=curr_ord,
+                defaults={'restaurant': curr_ord.restaurant, 'status': DeliveryAssignment.Status.ASSIGNED},
+            )
+            if not assignment.delivery_otp_hash:
+                assignment.generate_otp()
+        else:
+            transition_parcel_order_status(order_id, Order.Status.READY_FOR_PICKUP, actor, notes="Moved to pickup counter; customer pickup code active.")
     return Order.objects.get(id=order_id)
+
+
+def regenerate_pickup_code(order_id, actor):
+    """Issues a fresh single-use pickup code when an existing code expired or customer lost it."""
+    if actor.role not in [User.Role.CASHIER, User.Role.ADMIN, User.Role.MANAGER, User.Role.PACKING] and not actor.is_superuser:
+        raise UnauthorizedOrderAccess("Not authorized to regenerate pickup codes.")
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(
+            id=order_id,
+            order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+        ).first()
+        if not order:
+            raise OrderTransitionError("Parcel order not found.", code='not_found', http_status=404)
+        verify_parcel_tenant(order, actor)
+        p_settings = ParcelSettings.get_for_restaurant(order.restaurant)
+        verification, new_code = ParcelPickupVerification.generate_for_order(order, expiry_minutes=p_settings.pickup_code_expiry_minutes)
+        verification.failed_attempts = 0
+        verification.save(update_fields=['failed_attempts'])
+        OrderStatusHistory.objects.create(
+            order=order,
+            restaurant=order.restaurant,
+            from_status=order.status,
+            to_status=order.status,
+            changed_by=actor,
+            actor_role=get_actor_role(actor),
+            notes="Pickup verification code regenerated by staff.",
+        )
+    broadcast_parcel_event(order, event_type='pickup_code_regenerated')
+    return order, new_code
+
+
+def generate_pickup_verification_qr_png(order):
+    """Generates PNG QR bytes containing order number & active pickup code for rapid counter scan."""
+    ver = getattr(order, 'pickup_verification', None)
+    code = ver.get_customer_code() if (ver and not ver.is_used) else ''
+    payload = f"{order.order_number}|{code}" if code else order.order_number
+    qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=8, border=2)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="#191520", back_color="#F6F0E8")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def assign_delivery_partner(order_id, delivery_user_id, actor):
+    """Assigns or reassigns a DELIVERY staff member to a delivery order."""
+    if actor.role not in [User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.PACKING] and not actor.is_superuser:
+        raise UnauthorizedOrderAccess("Not authorized to assign delivery staff.")
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.DELIVERY).first()
+        if not order:
+            raise OrderTransitionError("Delivery order not found.", code='not_found', http_status=404)
+        verify_parcel_tenant(order, actor)
+
+        rider = User.objects.filter(
+            id=delivery_user_id,
+            restaurant=order.restaurant,
+            role=User.Role.DELIVERY,
+            is_active=True,
+            is_suspended=False,
+        ).first()
+        if not rider:
+            raise OrderTransitionError("Selected delivery partner is invalid or inactive for this restaurant.", code='invalid_rider', http_status=400)
+
+        now = timezone.now()
+        assignment, created = DeliveryAssignment.objects.select_for_update().get_or_create(
+            order=order,
+            defaults={
+                'restaurant': order.restaurant,
+                'delivery_person': rider,
+                'assigned_by': actor,
+                'status': DeliveryAssignment.Status.ASSIGNED,
+                'assigned_at': now,
+            },
+        )
+        prev_status = assignment.status
+        if not created:
+            assignment.delivery_person = rider
+            assignment.assigned_by = actor
+            assignment.assigned_at = now
+            if assignment.status in [DeliveryAssignment.Status.FAILED, DeliveryAssignment.Status.RETURNED]:
+                assignment.status = DeliveryAssignment.Status.ASSIGNED
+            assignment.save()
+        if not assignment.delivery_otp_hash:
+            assignment.generate_otp()
+
+        DeliveryStatusHistory.objects.create(
+            assignment=assignment,
+            from_status=prev_status if not created else '',
+            to_status=assignment.status,
+            changed_by=actor,
+            notes=f"Assigned to delivery partner {rider.get_full_name() or rider.username}.",
+        )
+        if order.status in [Order.Status.PACKED, Order.Status.READY_FOR_DELIVERY, Order.Status.DELIVERY_FAILED]:
+            order.status = Order.Status.ASSIGNED_TO_DELIVERY
+            order.save(update_fields=['status', 'updated_at'])
+
+    broadcast_parcel_event(order, event_type='delivery_assigned')
+    return order, assignment
+
+
+def transition_delivery_status(order_id, to_status, actor, otp_code='', reason='', proof_notes=''):
+    """Transitions a DeliveryAssignment through COLLECTED -> OUT_FOR_DELIVERY -> DELIVERED / FAILED / RETURNED."""
+    if actor.role not in [User.Role.DELIVERY, User.Role.ADMIN, User.Role.MANAGER] and not actor.is_superuser:
+        raise UnauthorizedOrderAccess("Not authorized to update delivery status.")
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.DELIVERY).first()
+        if not order:
+            raise OrderTransitionError("Delivery order not found.", code='not_found', http_status=404)
+        verify_parcel_tenant(order, actor)
+
+        assignment = DeliveryAssignment.objects.select_for_update().filter(order=order).first()
+        if not assignment:
+            raise OrderTransitionError("Delivery assignment not found.", code='no_assignment', http_status=400)
+        if actor.role == User.Role.DELIVERY and assignment.delivery_person_id != actor.id:
+            raise UnauthorizedOrderAccess("You may only update deliveries assigned to you.")
+
+        from superadmin.models import RestaurantConfig
+        rest_cfg = RestaurantConfig.get_config(order.restaurant)
+        prev_assign_status = assignment.status
+        prev_order_status = order.status
+        now = timezone.now()
+
+        if to_status == DeliveryAssignment.Status.COLLECTED:
+            assignment.status = DeliveryAssignment.Status.COLLECTED
+            assignment.collected_at = now
+        elif to_status == DeliveryAssignment.Status.OUT_FOR_DELIVERY:
+            assignment.status = DeliveryAssignment.Status.OUT_FOR_DELIVERY
+            assignment.collected_at = assignment.collected_at or now
+            assignment.dispatched_at = now
+            order.status = Order.Status.OUT_FOR_DELIVERY
+            order.out_for_delivery_at = now
+        elif to_status == DeliveryAssignment.Status.DELIVERED:
+            if rest_cfg.require_delivery_otp and assignment.delivery_otp_hash:
+                if not assignment.verify_otp(otp_code):
+                    assignment.failed_attempts += 1
+                    assignment.save(update_fields=['failed_attempts', 'updated_at'])
+                    raise OrderTransitionError("Invalid customer delivery OTP code.", code='invalid_delivery_otp', http_status=400)
+            assignment.status = DeliveryAssignment.Status.DELIVERED
+            assignment.otp_verified_at = now
+            assignment.delivered_at = now
+            assignment.proof_notes = (proof_notes or '').strip()
+            order.delivered_at = now
+            order.handed_over_at = order.handed_over_at or now
+            inv = order.invoices.first()
+            order.status = Order.Status.COMPLETED if (inv and inv.status == Invoice.Status.PAID) else Order.Status.DELIVERED
+        elif to_status == DeliveryAssignment.Status.FAILED:
+            if not (reason or '').strip():
+                raise OrderTransitionError("A reason is required when marking delivery failed.", code='reason_required', http_status=400)
+            assignment.status = DeliveryAssignment.Status.FAILED
+            assignment.failed_at = now
+            assignment.failure_reason = reason.strip()[:255]
+            order.status = Order.Status.DELIVERY_FAILED
+        elif to_status == DeliveryAssignment.Status.RETURNED:
+            if not (reason or '').strip():
+                raise OrderTransitionError("A reason is required when returning order to restaurant.", code='reason_required', http_status=400)
+            assignment.status = DeliveryAssignment.Status.RETURNED
+            assignment.returned_at = now
+            assignment.return_reason = reason.strip()[:255]
+            order.status = Order.Status.RETURNED
+        else:
+            raise OrderTransitionError(f"Unsupported delivery transition '{to_status}'.", code='invalid_status', http_status=400)
+
+        assignment.save()
+        order.save()
+
+        DeliveryStatusHistory.objects.create(
+            assignment=assignment,
+            from_status=prev_assign_status,
+            to_status=assignment.status,
+            changed_by=actor,
+            notes=(reason or proof_notes or f"Delivery transitioned to {assignment.status}")[:255],
+        )
+        OrderStatusHistory.objects.create(
+            order=order,
+            restaurant=order.restaurant,
+            from_status=prev_order_status,
+            to_status=order.status,
+            changed_by=actor,
+            actor_role=get_actor_role(actor),
+            reason=(reason or '').strip(),
+            notes=(proof_notes or reason or f"Delivery status: {assignment.status}")[:255],
+        )
+    broadcast_parcel_event(order, event_type=f"delivery_{to_status.lower()}")
+    return order, assignment
 
 
 def verify_and_complete_parcel_pickup(order_id, raw_code, actor, override_reason=''):
@@ -1223,9 +1590,12 @@ def verify_and_complete_parcel_pickup(order_id, raw_code, actor, override_reason
 
 def cancel_parcel_order(order_id, actor=None, reason='', is_customer=False, admin_override=False):
     with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.PARCEL_PICKUP).first()
+        order = Order.objects.select_for_update().filter(
+            id=order_id,
+            order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+        ).first()
         if not order:
-            raise OrderTransitionError("Parcel order not found.", code='not_found', http_status=404)
+            raise OrderTransitionError("Parcel or Delivery order not found.", code='not_found', http_status=404)
 
         if not is_customer:
             verify_parcel_tenant(order, actor)
@@ -1258,19 +1628,23 @@ def cancel_parcel_order(order_id, actor=None, reason='', is_customer=False, admi
             raise OrderTransitionError("Mandatory reason required for admin cancellation override.", code='reason_required', http_status=400)
 
         prev_status = order.status
-        was_packed = prev_status in [Order.Status.PACKED, Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION]
+        was_packed = prev_status in [
+            Order.Status.PACKED, Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION,
+            Order.Status.READY_FOR_DELIVERY, Order.Status.ASSIGNED_TO_DELIVERY,
+        ]
+        cancelled_subtotal = order.subtotal_amount
 
         now = timezone.now()
         order.status = Order.Status.CANCELLED
         order.cancelled_at = now
         order.cancellation_reason = clean_reason
         order.has_unseen_cancellation = True
-        order.calculate_totals(save=False)
         order.items.exclude(status__in=[OrderItem.ItemStatus.SERVED]).update(
             status=OrderItem.ItemStatus.CANCELLED,
             cancelled_at=now,
             cancellation_reason=clean_reason[:255],
         )
+        order.calculate_totals(save=False)
         order.save()
 
         # Restore packaging inventory ONLY if not physically packed/consumed yet
@@ -1297,7 +1671,7 @@ def cancel_parcel_order(order_id, actor=None, reason='', is_customer=False, admi
             order=order,
             cancellation_type=OrderCancellationLog.CancellationType.ORDER,
             quantity=order.items.count(),
-            amount_deducted=order.subtotal_amount,
+            amount_deducted=cancelled_subtotal,
             reason=clean_reason[:255],
             requested_by="Customer" if is_customer else (actor.get_full_name() or actor.username),
             status=OrderCancellationLog.LogStatus.CANCELLED,

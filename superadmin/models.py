@@ -14,19 +14,54 @@ class RestaurantConfig(models.Model):
     )
     restaurant_name = models.CharField(max_length=150, default='The Grand Bistro')
     tagline = models.CharField(max_length=255, default='Fine Dining & Artisan Kitchen', blank=True)
+    description = models.TextField(blank=True, default='', help_text="About the restaurant shown on QR menus")
     phone = models.CharField(max_length=50, default='+1 (555) 019-2834')
     email = models.EmailField(default='contact@grandbistro.com')
     address = models.TextField(default='123 Gourmet Boulevard, Food District')
     currency = models.CharField(max_length=5, default='$')
     tax_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.0825'))
     service_charge_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.05'))
-    
-    # Operational Status
+
+    # Operational Status, Hours & Holidays
     is_open = models.BooleanField(default=True, help_text="Is the restaurant currently open for business?")
     opening_time = models.TimeField(default='09:00:00')
     closing_time = models.TimeField(default='23:00:00')
+    enforce_operating_hours = models.BooleanField(default=False, help_text="Enforce business hours on new customer orders")
+    holidays_json = models.JSONField(default=list, blank=True, help_text="List of YYYY-MM-DD holiday closure dates")
+    closed_weekdays = models.JSONField(default=list, blank=True, help_text="Weekday numbers (0=Mon..6=Sun) when closed")
     maintenance_mode = models.BooleanField(default=False, help_text="Put system into maintenance mode.")
     status_message = models.CharField(max_length=255, blank=True, default='Now Serving Lunch & Dinner')
+
+    # Fulfilment Availability & Capacity Buffers
+    dine_in_enabled = models.BooleanField(default=True, help_text="Enable Dine-In Table QR ordering")
+    takeaway_enabled = models.BooleanField(default=True, help_text="Enable Parcel / Takeaway Pickup ordering")
+    delivery_enabled = models.BooleanField(default=True, help_text="Enable Parcel Delivery ordering")
+    default_prep_buffer_minutes = models.PositiveIntegerField(default=5, help_text="Extra preparation buffer minutes")
+    max_active_kitchen_orders = models.PositiveIntegerField(default=40, help_text="Max concurrent active kitchen orders")
+
+    # Delivery Configuration
+    delivery_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('30.00'))
+    delivery_free_above = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('500.00'))
+    delivery_min_order = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal('100.00'))
+    delivery_radius_km = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('8.00'))
+    delivery_eta_minutes = models.PositiveIntegerField(default=35)
+    require_delivery_otp = models.BooleanField(default=True)
+
+    # Payments & Notifications
+    accepted_payment_methods = models.JSONField(default=list, blank=True, help_text="Enabled payment methods e.g. ['CASH', 'UPI', 'CARD', 'ONLINE']")
+    notification_email_enabled = models.BooleanField(default=True)
+    notification_sms_enabled = models.BooleanField(default=True)
+
+    # Location & Smart Table QR Security (Phase 7)
+    location_verification_enabled = models.BooleanField(default=False, help_text="Require geofence location verification for Table QR access")
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    geofence_radius_meters = models.PositiveIntegerField(default=80)
+    max_gps_accuracy_meters = models.PositiveIntegerField(default=100)
+    qr_auth_expiry_minutes = models.PositiveIntegerField(default=120)
+    max_verification_attempts = models.PositiveIntegerField(default=5)
+    allow_staff_assisted_verification = models.BooleanField(default=True)
+    allow_nfc_verification = models.BooleanField(default=False)
 
     # Life-long Permanent Domain for Table QR Codes
     qr_domain = models.CharField(
@@ -35,6 +70,35 @@ class RestaurantConfig(models.Model):
         default='',
         help_text="Permanent public domain or base URL for table QR codes (e.g. https://growwpark.com or http://192.168.0.4:8000). Table QR stands will encode this URL permanently."
     )
+
+    def is_currently_open(self, now=None):
+        """Returns (bool, reason_str) checking manual pause, maintenance, holidays, weekdays, and business hours."""
+        if self.maintenance_mode:
+            return False, "Restaurant system is temporarily in maintenance mode."
+        if not self.is_open:
+            return False, self.status_message or "Restaurant is currently closed for ordering."
+        now = now or timezone.localtime()
+        today_str = now.date().isoformat()
+        if isinstance(self.holidays_json, list) and today_str in self.holidays_json:
+            return False, "Restaurant is closed today for a scheduled holiday."
+        if isinstance(self.closed_weekdays, list) and now.weekday() in self.closed_weekdays:
+            return False, "Restaurant is closed on this day of the week."
+        if self.enforce_operating_hours and self.opening_time and self.closing_time:
+            cur_t = now.time()
+            if self.opening_time <= self.closing_time:
+                if not (self.opening_time <= cur_t <= self.closing_time):
+                    return False, f"Ordering is open between {self.opening_time.strftime('%I:%M %p')} and {self.closing_time.strftime('%I:%M %p')}."
+            else:
+                if not (cur_t >= self.opening_time or cur_t <= self.closing_time):
+                    return False, f"Ordering is open between {self.opening_time.strftime('%I:%M %p')} and {self.closing_time.strftime('%I:%M %p')}."
+        return True, ""
+
+    def calculate_delivery_charge(self, subtotal):
+        from decimal import Decimal as D
+        sub = D(str(subtotal or '0.00'))
+        if self.delivery_free_above and self.delivery_free_above > D('0.00') and sub >= self.delivery_free_above:
+            return D('0.00')
+        return self.delivery_fee or D('0.00')
 
     class Meta:
         verbose_name = 'Restaurant Configuration'

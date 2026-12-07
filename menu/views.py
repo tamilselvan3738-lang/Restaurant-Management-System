@@ -16,9 +16,10 @@ from accounts.tenant_utils import (
     get_tenant_object_or_404,
     filter_by_tenant,
 )
-from .models import MenuItem, Category, Ingredient, FoodCombo, FoodComboItem
+from .models import MenuItem, Category, Ingredient, MenuItemIngredient, MenuItemCustomization, FoodCombo, FoodComboItem
 from .forms import MenuItemForm, CategoryForm, IngredientForm, StockUpdateForm, FoodComboForm
 from orders.models import OrderItem, Order
+from django.db import IntegrityError
 
 
 @login_required
@@ -129,7 +130,95 @@ def menu_item_edit(request, item_id):
     else:
         form = MenuItemForm(instance=item, restaurant=restaurant)
 
-    return render(request, 'menu/item_form.html', {'form': form, 'title': f'Edit: {item.name}', 'item': item})
+    customizations = item.customizations.all().order_by('option_type', 'display_order', 'id')
+    recipes = item.recipe_ingredients.select_related('ingredient').all()
+    ingredients = Ingredient.objects.filter(restaurant=restaurant).order_by('name') if restaurant else Ingredient.objects.none()
+
+    return render(request, 'menu/item_form.html', {
+        'form': form,
+        'title': f'Edit: {item.name}',
+        'item': item,
+        'customizations': customizations,
+        'recipes': recipes,
+        'ingredients': ingredients,
+    })
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.CASHIER])
+def menu_item_customization_manage(request, item_id):
+    item = get_tenant_object_or_404(MenuItem, request, id=item_id)
+    action = request.POST.get('action', 'add')
+
+    if action == 'delete':
+        opt = get_object_or_404(MenuItemCustomization, id=request.POST.get('option_id'), menu_item=item)
+        opt.delete()
+        messages.success(request, f"Removed customization '{opt.name}'.")
+    elif action == 'toggle':
+        opt = get_object_or_404(MenuItemCustomization, id=request.POST.get('option_id'), menu_item=item)
+        opt.is_active = not opt.is_active
+        opt.save(update_fields=['is_active'])
+        messages.success(request, f"Option '{opt.name}' {'enabled' if opt.is_active else 'paused'}.")
+    else:
+        name = (request.POST.get('name') or '').strip()[:80]
+        opt_type = request.POST.get('option_type', MenuItemCustomization.OptionType.ADDON)
+        if opt_type not in dict(MenuItemCustomization.OptionType.choices):
+            opt_type = MenuItemCustomization.OptionType.ADDON
+        try:
+            delta = Decimal(request.POST.get('price_delta') or '0.00')
+        except Exception:
+            delta = Decimal('0.00')
+        if not name:
+            messages.error(request, "Customization option name is required.")
+        else:
+            try:
+                MenuItemCustomization.objects.create(
+                    restaurant=item.restaurant,
+                    menu_item=item,
+                    option_type=opt_type,
+                    name=name,
+                    price_delta=delta,
+                )
+                messages.success(request, f"Added {opt_type.lower()} '{name}' to {item.name}.")
+            except IntegrityError:
+                messages.warning(request, f"Option '{name}' already exists for {item.name}.")
+
+    return redirect('menu:item_edit', item_id=item.id)
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.CASHIER])
+def menu_item_recipe_manage(request, item_id):
+    item = get_tenant_object_or_404(MenuItem, request, id=item_id)
+    action = request.POST.get('action', 'add')
+
+    if action == 'delete':
+        rec = get_object_or_404(MenuItemIngredient, id=request.POST.get('recipe_id'), menu_item=item)
+        rec.delete()
+        messages.success(request, f"Removed ingredient '{rec.ingredient.name}' from {item.name} recipe.")
+    else:
+        ing_id = request.POST.get('ingredient_id')
+        ing = Ingredient.objects.filter(id=ing_id, restaurant=item.restaurant).first()
+        if not ing:
+            messages.error(request, "Selected ingredient not found for this restaurant.")
+            return redirect('menu:item_edit', item_id=item.id)
+        try:
+            qty_req = Decimal(request.POST.get('quantity_required') or '0')
+        except Exception:
+            qty_req = Decimal('0')
+        if qty_req <= Decimal('0'):
+            messages.error(request, "Quantity required per dish must be greater than zero.")
+        else:
+            rec, created = MenuItemIngredient.objects.update_or_create(
+                menu_item=item,
+                ingredient=ing,
+                defaults={'quantity_required': qty_req},
+            )
+            messages.success(request, f"{'Added' if created else 'Updated'} {qty_req} {ing.unit} of {ing.name} in {item.name} recipe.")
+
+    return redirect('menu:item_edit', item_id=item.id)
 
 
 @login_required

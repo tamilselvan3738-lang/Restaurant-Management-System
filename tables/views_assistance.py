@@ -77,14 +77,9 @@ def _get_customer_session(request, table):
         ).first()
         if sess:
             return sess
-        # If an explicit session token was passed but not found, reject
         return None
 
-    # Robust fallback: retrieve active session on this dining table if no token passed
-    return CustomerSession.objects.filter(
-        table=table,
-        status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
-    ).order_by('-created_at').first()
+    return None
 
 
 @require_POST
@@ -173,7 +168,11 @@ def customer_service_request_create(request, table_number):
             'message': "Custom message cannot exceed 255 characters."
         }, status=400)
 
-    member_token = request.COOKIES.get(f'rms_member_{session.id}')
+    member_token = (
+        request.COOKIES.get(f'rms_member_{table.id}')
+        or request.COOKIES.get(f'rms_member_{session.id}')
+        or request.session.get(f'table_{table.id}_member_token')
+    )
     member = None
     if member_token:
         member = session.members.filter(member_token=member_token, is_active=True).first()
@@ -400,7 +399,11 @@ def customer_service_request_repeat(request, table_number, request_id):
     if not session:
         return JsonResponse({'success': False, 'message': 'Unauthorized session.'}, status=403)
 
-    member_token = request.COOKIES.get(f'rms_member_{session.id}')
+    member_token = (
+        request.COOKIES.get(f'rms_member_{table.id}')
+        or request.COOKIES.get(f'rms_member_{session.id}')
+        or request.session.get(f'table_{table.id}_member_token')
+    )
     member = session.members.filter(member_token=member_token, is_active=True).first() if member_token else None
 
     new_req, created = repeat_service_request(request_id, session=session, member=member)
@@ -481,7 +484,6 @@ def waiter_service_requests_view(request):
     """
     restaurant = getattr(request.user, 'restaurant', None)
     check_and_mark_sla_breaches(restaurant=restaurant)
-    check_unaccepted_service_requests(restaurant=restaurant)
     check_unaccepted_service_requests(restaurant=restaurant)
 
     status_filter = request.GET.get('status', '').upper()
@@ -602,8 +604,9 @@ def waiter_service_request_start(request, request_id):
     """
     Waiter marks service as In Progress (physically attending to table).
     """
+    req = get_tenant_object_or_404(ServiceRequest, request, id=request_id)
     updated_req, success, msg = update_service_request_status(
-        request_id,
+        req.id,
         ServiceRequest.Status.IN_PROGRESS,
         user=request.user
     )
@@ -626,8 +629,9 @@ def waiter_service_request_complete(request, request_id):
     """
     Waiter completes the service request.
     """
+    req = get_tenant_object_or_404(ServiceRequest, request, id=request_id)
     updated_req, success, msg = update_service_request_status(
-        request_id,
+        req.id,
         ServiceRequest.Status.COMPLETED,
         user=request.user
     )
@@ -651,6 +655,7 @@ def waiter_service_request_unable(request, request_id):
     Waiter marks request as Unable to Fulfil with reason and alternative suggestion.
     Notifies customer and updates request tracking.
     """
+    req = get_tenant_object_or_404(ServiceRequest, request, id=request_id)
     reason = (
         request.POST.get('reason', '').strip() or
         request.POST.get('unable_reason', '').strip() or
@@ -659,7 +664,7 @@ def waiter_service_request_unable(request, request_id):
     alternative = request.POST.get('alternative_suggestion', '').strip()
 
     updated_req, success, msg = update_service_request_status(
-        request_id,
+        req.id,
         ServiceRequest.Status.UNABLE_TO_FULFIL,
         user=request.user,
         reason=reason,
@@ -684,9 +689,10 @@ def waiter_service_request_cancel(request, request_id):
     """
     Waiter or Supervisor cancels a service request with reason.
     """
+    req = get_tenant_object_or_404(ServiceRequest, request, id=request_id)
     reason = request.POST.get('cancellation_reason', '').strip() or "Cancelled by staff"
     updated_req, success, msg = update_service_request_status(
-        request_id,
+        req.id,
         ServiceRequest.Status.CANCELLED,
         user=request.user,
         reason=reason
@@ -704,6 +710,7 @@ def waiter_service_request_cancel(request, request_id):
 
 
 @login_required
+@role_required([User.Role.WAITER, User.Role.ADMIN, User.Role.MANAGER])
 def waiter_service_requests_poll_api(request):
     """
     Real-time polling API endpoint for Waiter & Admin dashboards.
@@ -712,12 +719,13 @@ def waiter_service_requests_poll_api(request):
     restaurant = getattr(request.user, 'restaurant', None)
     check_and_mark_sla_breaches(restaurant=restaurant)
     check_unaccepted_service_requests(restaurant=restaurant)
-    check_unaccepted_service_requests(restaurant=restaurant)
 
     qs = ServiceRequest.objects.all()
 
     if restaurant:
-        qs = qs.filter(Q(restaurant=restaurant) | Q(restaurant__isnull=True))
+        qs = qs.filter(restaurant=restaurant)
+    elif not request.user.is_superuser:
+        qs = qs.none()
 
     if request.user.role == User.Role.WAITER:
         assigned_table_ids = WaiterTableAssignment.objects.filter(
@@ -1063,13 +1071,14 @@ def admin_service_request_reassign(request, request_id):
     Validates tenant and permission, records required reason, updates atomically,
     logs audit entry, and notifies new waiter.
     """
+    target_req = get_tenant_object_or_404(ServiceRequest, request, id=request_id)
     waiter_id = request.POST.get('waiter_id')
     reason = request.POST.get('reason', '').strip()
     if not reason:
         reason = "Reassigned by Administrator"
 
     req, success, msg = reassign_service_request(
-        service_req_id=request_id,
+        service_req_id=target_req.id,
         new_waiter_id=waiter_id,
         performed_by=request.user,
         reason=reason
@@ -1101,7 +1110,9 @@ def admin_service_request_detail_json(request, request_id):
     ).prefetch_related('audit_logs', 'escalations')
 
     if restaurant:
-        qs = qs.filter(Q(restaurant=restaurant) | Q(restaurant__isnull=True))
+        qs = qs.filter(restaurant=restaurant)
+    elif not request.user.is_superuser:
+        qs = qs.none()
 
     req = get_object_or_404(qs, id=request_id)
 
@@ -1237,7 +1248,9 @@ def admin_service_requests_poll_api(request):
         ]
     )
     if restaurant:
-        reported_count_qs = reported_count_qs.filter(Q(restaurant=restaurant) | Q(restaurant__isnull=True))
+        reported_count_qs = reported_count_qs.filter(restaurant=restaurant)
+    elif not request.user.is_superuser:
+        reported_count_qs = reported_count_qs.none()
     escalations_count = reported_count_qs.count()
     if escalations_count == 0:
         escalations_count = base_qs.filter(reported_not_fulfilled=True).count()
@@ -1300,6 +1313,7 @@ def admin_service_requests_poll_api(request):
 
 
 @login_required
+@role_required([User.Role.WAITER, User.Role.ADMIN, User.Role.MANAGER])
 @require_POST
 def service_request_dismiss_renotice_api(request, request_id):
     """
@@ -1341,12 +1355,13 @@ def admin_escalation_resolve_api(request, escalation_id):
     """
     Admin resolves or reassigns a guest escalation.
     """
+    esc_obj = get_tenant_object_or_404(ServiceRequestEscalation, request, id=escalation_id)
     status = request.POST.get('status', 'RESOLVED').upper()
     notes = request.POST.get('resolution_notes', '').strip()
     reassign_waiter_id = request.POST.get('reassign_waiter_id')
 
     esc, success, msg = resolve_guest_escalation(
-        escalation_id=escalation_id,
+        escalation_id=esc_obj.id,
         status=status,
         resolution_notes=notes,
         resolved_by=request.user,

@@ -777,25 +777,18 @@ def accept_order_atomically(order_id, chef_user, mode='accept_and_start', idempo
         if not order:
             raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
 
-    if order.is_parcel:
-        from parcel.services import transition_parcel_order_status
-        mapped = Order.Status.READY_FOR_PACKING if to_status == Order.Status.READY else to_status
-        return transition_parcel_order_status(
-            order_id=order_id,
-            to_status=mapped,
-            actor=actor,
-            reason=reason,
-            notes=notes,
-            is_manual_override=is_manual_override,
-            idempotency_key=idempotency_key,
-        )
-
-    with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id).first()
-        if not order:
-            raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
-
         verify_order_tenant_access(order, chef_user, impersonated_restaurant=impersonated_restaurant)
+
+        if order.is_parcel:
+            from parcel.services import transition_parcel_order_status
+            target_parcel_status = Order.Status.ACCEPTED if mode == 'accept_only' else Order.Status.PREPARING
+            return transition_parcel_order_status(
+                order_id=order_id,
+                to_status=target_parcel_status,
+                actor=chef_user,
+                notes=f"Accepted by kitchen staff ({mode}).",
+                idempotency_key=idempotency_key,
+            )
 
         if order.status in [Order.Status.CANCELLED, Order.Status.REJECTED]:
             raise OrderTransitionError("Cancelled or rejected orders cannot be accepted.", code='cancelled', http_status=400)
@@ -907,6 +900,8 @@ def accept_order_atomically(order_id, chef_user, mode='accept_and_start', idempo
             )
 
         estimate_order_preparation_time(order, save=True)
+        from menu.services import deduct_ingredients_for_order
+        deduct_ingredients_for_order(order)
         KitchenNotification.objects.create(
             restaurant=order.restaurant,
             notification_type=KitchenNotification.NotificationType.GENERAL,
@@ -1104,6 +1099,8 @@ def transition_order_status(
         order.save()
         if to_status in [Order.Status.ACCEPTED, Order.Status.PREPARING]:
             estimate_order_preparation_time(order, save=True)
+            from menu.services import deduct_ingredients_for_order
+            deduct_ingredients_for_order(order)
         if to_status == Order.Status.READY:
             create_or_update_serving_task_for_order(order)
             staff_name = order.accepted_by_name or (actor.get_full_name() or actor.username)
@@ -1533,24 +1530,6 @@ def report_order_preparation_delay(order_id, actor, reason, additional_minutes=1
         order = Order.objects.select_for_update().filter(id=order_id).first()
         if not order:
             raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
-
-    if order.is_parcel:
-        from parcel.services import transition_parcel_order_status
-        mapped = Order.Status.READY_FOR_PACKING if to_status == Order.Status.READY else to_status
-        return transition_parcel_order_status(
-            order_id=order_id,
-            to_status=mapped,
-            actor=actor,
-            reason=reason,
-            notes=notes,
-            is_manual_override=is_manual_override,
-            idempotency_key=idempotency_key,
-        )
-
-    with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id).first()
-        if not order:
-            raise OrderTransitionError("Order not found.", code='not_found', http_status=404)
         verify_order_tenant_access(order, actor, impersonated_restaurant=impersonated_restaurant)
 
         now = timezone.now()
@@ -1598,7 +1577,11 @@ def report_order_preparation_delay(order_id, actor, reason, additional_minutes=1
             title=f"Order #{order.order_number} Update",
             message=f"Your order is taking a bit longer than estimated (~{add_mins} extra mins): {clean_reason}",
         )
-        broadcast_order_tracking_event(order, event_type='order_delayed')
+        if order.is_parcel:
+            from parcel.services import broadcast_parcel_event
+            broadcast_parcel_event(order, event_type='parcel_order_delayed')
+        else:
+            broadcast_order_tracking_event(order, event_type='order_delayed')
         return order
 
 

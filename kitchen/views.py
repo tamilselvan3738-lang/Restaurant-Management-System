@@ -5,14 +5,16 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.utils import timezone
 from django.db import transaction
+from django.views.decorators.http import require_POST
 from accounts.models import User
 from accounts.decorators import role_required
 from accounts.tenant_utils import get_current_restaurant, get_tenant_object_or_404, filter_by_tenant
 from orders.models import Order, OrderItem, OrderStatusHistory, OrderCancellationLog
+from orders.services import transition_order_status, OrderTransitionError
 from .models import KitchenStation
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.WAITER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.WAITER, User.Role.CASHIER])
 def kitchen_dashboard(request):
     station_id = request.GET.get('station')
     stations = filter_by_tenant(KitchenStation.objects.filter(is_active=True), request)
@@ -41,52 +43,29 @@ def kitchen_dashboard(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.WAITER])
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.WAITER])
 def kitchen_update_order_status(request, order_id):
     order = get_tenant_object_or_404(Order, request, id=order_id)
-    if request.method == 'POST':
-        new_status = request.POST.get('status')
-        valid_statuses = dict(Order.Status.choices)
-        if new_status in valid_statuses:
-            old_status = order.status
-            order.status = new_status
-            update_fields = ['status', 'updated_at']
+    new_status = request.POST.get('status')
+    notes = request.POST.get('notes', 'Status updated via Kitchen Display System')
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
 
-            now = timezone.now()
-            if new_status == Order.Status.PREPARING:
-                if not order.cooking_started_at:
-                    order.cooking_started_at = now
-                    update_fields.append('cooking_started_at')
-                if not order.accepted_by:
-                    order.accepted_by = request.user
-                    order.accepted_at = now
-                    update_fields.extend(['accepted_by', 'accepted_at'])
-            elif new_status == Order.Status.READY:
-                if not order.ready_at:
-                    order.ready_at = now
-                    update_fields.append('ready_at')
-            elif new_status == Order.Status.SERVED:
-                if not order.served_at:
-                    order.served_at = now
-                    update_fields.append('served_at')
-
-            order.save(update_fields=update_fields)
-
-            # If marking ready, update order items to ready (excluding cancelled or requested items)
-            if new_status == Order.Status.READY:
-                order.items.filter(status__in=[OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.COOKING]).update(status=OrderItem.ItemStatus.READY)
-            elif new_status == Order.Status.PREPARING:
-                order.items.filter(status=OrderItem.ItemStatus.PENDING).update(status=OrderItem.ItemStatus.COOKING)
-
-            # Record history
-            OrderStatusHistory.objects.create(
-                order=order,
-                from_status=old_status,
-                to_status=new_status,
-                changed_by=request.user,
-                notes=request.POST.get('notes', f"Status updated via Kitchen Display System")
-            )
-            messages.success(request, f"Order {order.order_number} marked as {order.get_status_display()}.")
+    try:
+        order, _ = transition_order_status(
+            order_id=order.id,
+            to_status=new_status,
+            actor=request.user,
+            reason=notes,
+            notes=notes,
+            impersonated_restaurant=impersonated,
+        )
+        messages.success(request, f"Order {order.order_number} marked as {order.get_status_display()}.")
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message, 'code': exc.code}, status=exc.http_status)
+        messages.error(request, exc.message)
+        return redirect(request.META.get('HTTP_REFERER', 'kitchen:dashboard'))
 
     if request.headers.get('x-requested-with') == 'XMLHttpRequest':
         return JsonResponse({'success': True, 'new_status': order.status, 'display': order.get_status_display()})
@@ -219,6 +198,7 @@ def kitchen_reject_cancellation(request, item_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN])
 def api_kitchen_live(request):
     """Real-time live JSON feed for Kitchen KDS polling, cancellation tracking, and audio alert."""
     active_orders = Order.objects.exclude(

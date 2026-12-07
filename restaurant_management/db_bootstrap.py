@@ -124,10 +124,12 @@ def ensure_database_ready():
                 except Exception:
                     pass
 
-        # 2. Provision Superadmin
-        password = '23MCA093@t'
+        # 2. Provision Superadmin (only assign password on initial creation unless FORCE_RESET_BOOTSTRAP_PASSWORDS=true)
+        reset_bootstrap_pw = os.getenv('FORCE_RESET_BOOTSTRAP_PASSWORDS', '').lower() in ('1', 'true', 'yes')
+        password = os.getenv('BOOTSTRAP_SUPERADMIN_PASSWORD', '23MCA093@t')
 
         user = User.objects.filter(normalized_username=norm, restaurant__isnull=True).first()
+        is_new_super = user is None
         if not user:
             user = User(
                 username=username,
@@ -137,12 +139,13 @@ def ensure_database_ready():
                 is_superuser=True,
                 is_active=True,
             )
-        user.set_password(password)
-        user.role = 'ADMIN'
-        user.is_staff = True
-        user.is_superuser = True
-        user.is_active = True
-        user.save()
+        if is_new_super or reset_bootstrap_pw:
+            user.set_password(password)
+            user.role = 'ADMIN'
+            user.is_staff = True
+            user.is_superuser = True
+            user.is_active = True
+            user.save()
 
         # 3. Provision Default Restaurant if none exists
         from accounts.models import Restaurant
@@ -155,10 +158,12 @@ def ensure_database_ready():
             }
         )
 
-        # 4. Provision Restaurant Admin 'tamil'
+        # 4. Provision Restaurant Admin 'tamil' (never overwrite password on existing account)
+        admin_pw = os.getenv('BOOTSTRAP_ADMIN_PASSWORD', '23MCA095@t')
         t_user = User.objects.filter(normalized_username='tamil', restaurant=restaurant).first()
         if not t_user:
             t_user = User.objects.filter(normalized_username='tamil').first()
+        is_new_t_user = t_user is None
         if not t_user:
             t_user = User(
                 username='tamil',
@@ -174,11 +179,12 @@ def ensure_database_ready():
         else:
             if not t_user.restaurant:
                 t_user.restaurant = restaurant
-        t_user.set_password('23MCA095@t')
-        t_user.role = 'ADMIN'
-        t_user.is_superuser = False
-        t_user.is_staff = True
-        t_user.is_active = True
+        if is_new_t_user or reset_bootstrap_pw:
+            t_user.set_password(admin_pw)
+            t_user.role = 'ADMIN'
+            t_user.is_superuser = False
+            t_user.is_staff = True
+            t_user.is_active = True
         t_user.save()
 
         # 5. Backfill any unlinked/orphaned BillRequest, DiningTable, CustomerSession, or Invoice records

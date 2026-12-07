@@ -13,10 +13,13 @@ from django.db.models import Sum, Count, Q
 from django.core.paginator import Paginator
 from django.db import transaction, IntegrityError
 from django.contrib.sessions.models import Session
+from django.views.decorators.http import require_POST
 import logging
 
 from accounts.models import User, Restaurant
+from accounts.decorators import role_required
 from accounts.forms import UserProfileForm
+from restaurant_management.file_security import validate_image_file
 from tables.models import DiningTable, CustomerSession, ServiceRequest
 from orders.models import Order
 from billing.models import Payment, Invoice, BillRequest
@@ -218,6 +221,7 @@ def admin_reset_password(request, user_id):
 
 
 @super_admin_required
+@require_POST
 def admin_toggle_status(request, user_id):
     admin_user = get_object_or_404(User, id=user_id, is_superuser=False)
     if admin_user.is_superuser and admin_user == request.user:
@@ -467,6 +471,7 @@ def admin_employees(request, user_id):
 
 
 @super_admin_required
+@require_POST
 def employee_toggle_status(request, user_id):
     """Allows Super Admin to individually reactivate or deactivate an employee."""
     employee = get_object_or_404(User, id=user_id, is_superuser=False)
@@ -594,6 +599,15 @@ def restaurant_edit(request, restaurant_id):
 
         if 'logo' in request.FILES:
             logo_file = request.FILES['logo']
+            try:
+                validate_image_file(logo_file, max_size_mb=5)
+            except Exception as exc:
+                messages.error(request, f"Invalid logo file: {exc}")
+                return render(request, 'superadmin/restaurant_edit.html', {
+                    'restaurant': restaurant,
+                    'status_choices': Restaurant.RestaurantStatus.choices,
+                    'plan_choices': Restaurant.SubscriptionPlan.choices,
+                })
             restaurant.logo = logo_file
             try:
                 import base64
@@ -623,6 +637,7 @@ def restaurant_edit(request, restaurant_id):
 
 
 @super_admin_required
+@require_POST
 def restaurant_toggle_status(request, restaurant_id):
     restaurant = get_object_or_404(Restaurant, id=restaurant_id)
     action = request.POST.get('action')
@@ -677,7 +692,9 @@ def exit_view_as_restaurant(request):
 
 @super_admin_required
 def restaurant_details(request):
-    config = RestaurantConfig.get_config()
+    from accounts.tenant_utils import get_current_restaurant
+    restaurant = get_current_restaurant(request)
+    config = RestaurantConfig.get_config(restaurant)
     if request.method == 'POST':
         form = RestaurantDetailsForm(request.POST, instance=config)
         if form.is_valid():
@@ -693,7 +710,9 @@ def restaurant_details(request):
 
 @super_admin_required
 def restaurant_status(request):
-    config = RestaurantConfig.get_config()
+    from accounts.tenant_utils import get_current_restaurant
+    restaurant = get_current_restaurant(request)
+    config = RestaurantConfig.get_config(restaurant)
     if request.method == 'POST':
         form = RestaurantStatusForm(request.POST, instance=config)
         if form.is_valid():
@@ -704,9 +723,12 @@ def restaurant_status(request):
     else:
         form = RestaurantStatusForm(instance=config)
 
-    # Live Floor Capacity
-    total_tables = DiningTable.objects.filter(is_active=True).count()
-    occupied_tables = DiningTable.objects.filter(is_active=True, status=DiningTable.Status.OCCUPIED).count()
+    # Live Floor Capacity scoped cleanly
+    tbl_qs = DiningTable.objects.filter(is_active=True)
+    if restaurant:
+        tbl_qs = tbl_qs.filter(restaurant=restaurant)
+    total_tables = tbl_qs.count()
+    occupied_tables = tbl_qs.filter(status=DiningTable.Status.OCCUPIED).count()
     occupancy_pct = round((occupied_tables / total_tables * 100), 1) if total_tables > 0 else 0
 
     return render(request, 'superadmin/restaurant_status.html', {
@@ -772,6 +794,7 @@ def report_detail(request, report_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
 def report_create(request):
     """
     Allows Admins and Managers to submit an operational or incident report to Super Admin.
@@ -822,9 +845,10 @@ def general_settings(request):
 
 
 @super_admin_required
+@require_POST
 def switch_currency(request):
     config = RestaurantConfig.get_config()
-    target_currency = request.POST.get('currency') or request.GET.get('currency')
+    target_currency = request.POST.get('currency')
     if target_currency in ['₹', '$', '€', '£']:
         config.currency = target_currency
         config.save()
@@ -937,7 +961,7 @@ def download_backup(request, filename):
 # 5. MY PROFILE (Profile & Password Change)
 # ==========================================
 
-@login_required
+@super_admin_required
 def profile_view(request):
     user = request.user
     profile_form = UserProfileForm(instance=user)

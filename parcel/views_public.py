@@ -10,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from menu.models import Category, MenuItem, MenuItemCustomization
+from menu.models import Category, MenuItem, MenuItemCustomization, FoodCombo
 from orders.models import Order, OrderNotification
 from orders.services import OrderTransitionError
 from parcel.models import ParcelCartItem, ParcelPickupVerification, PickupSlot
@@ -18,6 +18,7 @@ from parcel.services import (
     calculate_cart_totals,
     cancel_parcel_order,
     create_parcel_order_transaction,
+    generate_pickup_verification_qr_png,
     get_or_create_parcel_cart,
     process_parcel_payment_webhook,
     record_parcel_qr_scan,
@@ -72,6 +73,20 @@ def parcel_qr_entry(request, qr_token):
     if diet_filter in ['VEG', 'NON_VEG', 'EGG']:
         items_qs = items_qs.filter(diet_type=diet_filter)
 
+    req_mode = request.GET.get('mode', '').strip().upper()
+    mode_key = f"parcel_mode_{restaurant.id}"
+    if req_mode in ['TAKEAWAY', 'DELIVERY']:
+        request.session[mode_key] = req_mode
+    order_mode = request.session.get(mode_key, 'TAKEAWAY')
+    if order_mode == 'DELIVERY' and not rest_config.delivery_enabled:
+        order_mode = 'TAKEAWAY'
+
+    combos = list(
+        FoodCombo.objects.filter(restaurant=restaurant, is_available=True)
+        .prefetch_related('items__menu_item')
+        .order_by('name')
+    )
+
     resp = render(request, 'parcel/customer_menu.html', {
         'restaurant': restaurant,
         'rest_config': rest_config,
@@ -79,6 +94,8 @@ def parcel_qr_entry(request, qr_token):
         'parcel_settings': p_settings,
         'categories': categories,
         'items': items_qs,
+        'combos': combos,
+        'order_mode': order_mode,
         'cart_totals': totals,
         'category_slug': category_slug,
         'search_q': search_q,
@@ -107,72 +124,84 @@ def parcel_cart_api(request, qr_token):
     if action == 'clear':
         cart.items.all().delete()
     elif action == 'add':
-        mi_id = data.get('menu_item_id')
+        combo_id = data.get('combo_id')
         qty = max(1, min(50, int(data.get('quantity') or 1)))
-        mi = MenuItem.objects.filter(
-            id=mi_id,
-            restaurant=qr_cfg.restaurant,
-            is_available=True,
-            is_available_for_parcel=True,
-            category__is_active=True,
-        ).first()
-        if not mi:
-            return JsonResponse({'success': False, 'error': 'This food item is unavailable for parcel ordering.'}, status=400)
-
-        size_id = data.get('size_option_id') or None
-        size_name = ''
-        if size_id:
-            sz = MenuItemCustomization.objects.filter(
-                id=size_id,
-                menu_item=mi,
-                option_type=MenuItemCustomization.OptionType.SIZE,
-                is_active=True,
-            ).first()
-            if not sz:
-                return JsonResponse({'success': False, 'error': 'Invalid size selection.'}, status=400)
-            size_id = sz.id
-            size_name = sz.name
-
-        raw_addons = data.get('addon_ids') or []
-        if isinstance(raw_addons, str):
-            raw_addons = [int(x) for x in raw_addons.split(',') if x.strip().isdigit()]
-        else:
-            raw_addons = [int(x) for x in raw_addons if str(x).isdigit()]
-        valid_addons = sorted(
-            MenuItemCustomization.objects.filter(
-                id__in=raw_addons,
-                menu_item=mi,
-                option_type=MenuItemCustomization.OptionType.ADDON,
-                is_active=True,
-            ).values_list('id', flat=True)
-        )
         notes = (data.get('special_instructions') or '').strip()[:255]
-
-        existing = ParcelCartItem.objects.filter(
-            cart=cart,
-            menu_item=mi,
-            size_option_id=size_id,
-            special_instructions=notes,
-        ).all()
-        matched = None
-        for ex in existing:
-            if sorted(ex.addon_option_ids or []) == valid_addons:
-                matched = ex
-                break
-
-        if matched:
-            matched.quantity = min(50, matched.quantity + qty)
-            matched.save(update_fields=['quantity', 'updated_at'])
+        if combo_id:
+            cb = FoodCombo.objects.filter(id=combo_id, restaurant=qr_cfg.restaurant, is_available=True).first()
+            if not cb:
+                return JsonResponse({'success': False, 'error': 'Selected food combo is unavailable.'}, status=400)
+            matched_cb = ParcelCartItem.objects.filter(cart=cart, combo=cb, special_instructions=notes).first()
+            if matched_cb:
+                matched_cb.quantity = min(50, matched_cb.quantity + qty)
+                matched_cb.save(update_fields=['quantity', 'updated_at'])
+            else:
+                ParcelCartItem.objects.create(cart=cart, combo=cb, special_instructions=notes, quantity=qty)
         else:
-            ParcelCartItem.objects.create(
+            mi_id = data.get('menu_item_id')
+            mi = MenuItem.objects.filter(
+                id=mi_id,
+                restaurant=qr_cfg.restaurant,
+                is_available=True,
+                is_available_for_parcel=True,
+                category__is_active=True,
+            ).first()
+            if not mi:
+                return JsonResponse({'success': False, 'error': 'This food item is unavailable for parcel ordering.'}, status=400)
+
+            size_id = data.get('size_option_id') or None
+            size_name = ''
+            if size_id:
+                sz = MenuItemCustomization.objects.filter(
+                    id=size_id,
+                    menu_item=mi,
+                    option_type=MenuItemCustomization.OptionType.SIZE,
+                    is_active=True,
+                ).first()
+                if not sz:
+                    return JsonResponse({'success': False, 'error': 'Invalid size selection.'}, status=400)
+                size_id = sz.id
+                size_name = sz.name
+
+            raw_addons = data.get('addon_ids') or []
+            if isinstance(raw_addons, str):
+                raw_addons = [int(x) for x in raw_addons.split(',') if x.strip().isdigit()]
+            else:
+                raw_addons = [int(x) for x in raw_addons if str(x).isdigit()]
+            valid_addons = sorted(
+                MenuItemCustomization.objects.filter(
+                    id__in=raw_addons,
+                    menu_item=mi,
+                    option_type=MenuItemCustomization.OptionType.ADDON,
+                    is_active=True,
+                ).values_list('id', flat=True)
+            )
+
+            existing = ParcelCartItem.objects.filter(
                 cart=cart,
                 menu_item=mi,
                 size_option_id=size_id,
-                size_name=size_name,
-                addon_option_ids=valid_addons,
                 special_instructions=notes,
-                quantity=qty,
-            )
+            ).all()
+            matched = None
+            for ex in existing:
+                if sorted(ex.addon_option_ids or []) == valid_addons:
+                    matched = ex
+                    break
+
+            if matched:
+                matched.quantity = min(50, matched.quantity + qty)
+                matched.save(update_fields=['quantity', 'updated_at'])
+            else:
+                ParcelCartItem.objects.create(
+                    cart=cart,
+                    menu_item=mi,
+                    size_option_id=size_id,
+                    size_name=size_name,
+                    addon_option_ids=valid_addons,
+                    special_instructions=notes,
+                    quantity=qty,
+                )
     elif action == 'update_qty':
         ci_id = data.get('cart_item_id')
         qty = int(data.get('quantity') or 0)
@@ -227,17 +256,27 @@ def parcel_checkout(request, qr_token):
     cart = get_or_create_parcel_cart(request, qr_cfg)
     totals = calculate_cart_totals(cart, p_settings)
 
+    mode_key = f"parcel_mode_{restaurant.id}"
+    req_mode = (request.POST.get('order_mode') or request.GET.get('mode') or '').strip().upper()
+    if req_mode in ['TAKEAWAY', 'DELIVERY']:
+        request.session[mode_key] = req_mode
+    order_mode = request.session.get(mode_key, 'TAKEAWAY')
+    if order_mode == 'DELIVERY' and not rest_config.delivery_enabled:
+        order_mode = 'TAKEAWAY'
+
     if not totals['items'] and request.method == 'GET':
         messages.info(request, "Your parcel cart is empty. Add items from the menu first.")
         return redirect('parcel:qr_entry', qr_token=qr_token)
 
     slots = []
-    if p_settings.enable_scheduled_pickup:
+    if p_settings.enable_scheduled_pickup and order_mode != 'DELIVERY':
         today = timezone.localdate()
         slots = list(
             PickupSlot.objects.filter(restaurant=restaurant, slot_date__gte=today, is_active=True)
             .order_by('slot_date', 'start_time')[:16]
         )
+
+    delivery_fee = rest_config.calculate_delivery_charge(totals['subtotal']) if order_mode == 'DELIVERY' else Decimal('0.00')
 
     if request.method == 'POST':
         customer_name = request.POST.get('customer_name', '').strip()
@@ -247,6 +286,11 @@ def parcel_checkout(request, qr_token):
         payment_method = request.POST.get('payment_method', 'CASH').strip()
         pickup_slot_id = request.POST.get('pickup_slot_id') or None
         idem_key = request.POST.get('idempotency_key', '').strip() or str(uuid.uuid4())
+        target_type = Order.OrderType.DELIVERY if order_mode == 'DELIVERY' else Order.OrderType.PARCEL_PICKUP
+
+        deliv_lat = request.POST.get('delivery_latitude') or None
+        deliv_lng = request.POST.get('delivery_longitude') or None
+        deliv_dist = request.POST.get('delivery_distance_km') or None
 
         try:
             order, created = create_parcel_order_transaction(
@@ -261,6 +305,13 @@ def parcel_checkout(request, qr_token):
                 special_instructions=special_instructions,
                 pickup_slot_id=pickup_slot_id,
                 qr_source='PARCEL_QR',
+                order_type=target_type,
+                delivery_address=request.POST.get('delivery_address', ''),
+                delivery_landmark=request.POST.get('delivery_landmark', ''),
+                delivery_pincode=request.POST.get('delivery_pincode', ''),
+                delivery_latitude=Decimal(deliv_lat) if deliv_lat else None,
+                delivery_longitude=Decimal(deliv_lng) if deliv_lng else None,
+                delivery_distance_km=Decimal(deliv_dist) if deliv_dist else None,
             )
             resp = redirect('parcel:customer_track', tracking_token=order.customer_tracking_token)
             resp.set_cookie(
@@ -271,8 +322,9 @@ def parcel_checkout(request, qr_token):
                 samesite='Lax',
             )
             return resp
-        except OrderTransitionError as exc:
-            messages.error(request, exc.message)
+        except (OrderTransitionError, Exception) as exc:
+            err_text = getattr(exc, 'message', None) or str(exc)
+            messages.error(request, err_text)
 
     idempotency_key = str(uuid.uuid4())
     return render(request, 'parcel/customer_checkout.html', {
@@ -281,6 +333,9 @@ def parcel_checkout(request, qr_token):
         'qr_config': qr_cfg,
         'parcel_settings': p_settings,
         'cart_totals': totals,
+        'order_mode': order_mode,
+        'delivery_fee': delivery_fee,
+        'grand_total_with_delivery': totals['grand_total'] + delivery_fee,
         'accepted_methods': p_settings.accepted_payment_methods or ['CASH', 'UPI', 'ONLINE'],
         'pickup_slots': slots,
         'idempotency_key': idempotency_key,
@@ -289,10 +344,10 @@ def parcel_checkout(request, qr_token):
 
 
 def parcel_customer_track(request, tracking_token):
-    """Customer Real-Time Parcel Order Tracking Screen (authorized strictly by unguessable tracking_token)."""
+    """Customer Real-Time Parcel & Delivery Order Tracking Screen (authorized strictly by unguessable tracking_token)."""
     order = get_object_or_404(
-        Order.objects.select_related('restaurant', 'accepted_by', 'scheduled_pickup_slot').prefetch_related('items__menu_item', 'invoices'),
-        order_type=Order.OrderType.PARCEL_PICKUP,
+        Order.objects.select_related('restaurant', 'accepted_by', 'scheduled_pickup_slot', 'delivery_assignment__delivery_person').prefetch_related('items__menu_item', 'invoices'),
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
         customer_tracking_token=tracking_token,
     )
     restaurant = order.restaurant
@@ -333,8 +388,8 @@ def parcel_customer_track(request, tracking_token):
 
 
 def parcel_customer_track_live(request, tracking_token):
-    order = Order.objects.select_related('restaurant').filter(
-        order_type=Order.OrderType.PARCEL_PICKUP,
+    order = Order.objects.select_related('restaurant', 'delivery_assignment__delivery_person').filter(
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
         customer_tracking_token=tracking_token,
     ).first()
     if not order:
@@ -356,7 +411,7 @@ def parcel_customer_track_live(request, tracking_token):
 def parcel_customer_cancel(request, tracking_token):
     order = get_object_or_404(
         Order,
-        order_type=Order.OrderType.PARCEL_PICKUP,
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
         customer_tracking_token=tracking_token,
     )
     reason = request.POST.get('reason', 'Cancelled by customer').strip() or 'Cancelled by customer'
@@ -366,6 +421,16 @@ def parcel_customer_cancel(request, tracking_token):
     except OrderTransitionError as exc:
         messages.error(request, exc.message)
     return redirect('parcel:customer_track', tracking_token=tracking_token)
+
+
+def parcel_customer_pickup_qr(request, tracking_token):
+    """Serves a crisp PNG Pickup Verification QR code for ready parcel orders."""
+    order = get_object_or_404(
+        Order.objects.select_related('pickup_verification'),
+        order_type=Order.OrderType.PARCEL_PICKUP,
+        customer_tracking_token=tracking_token,
+    )
+    return HttpResponse(generate_pickup_verification_qr_png(order), content_type='image/png')
 
 
 @csrf_exempt

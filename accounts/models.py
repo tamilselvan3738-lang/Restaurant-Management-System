@@ -2,7 +2,7 @@ import secrets
 from datetime import timedelta
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import make_password, check_password
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 
@@ -47,6 +47,14 @@ class Restaurant(models.Model):
         help_text="SaaS subscription or license plan tier"
     )
     suspension_reason = models.TextField(blank=True, default='', help_text="Reason for suspension by Super Admin")
+    general_qr_token = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="Public Restaurant General QR token for Dine-In / Parcel / Delivery selection"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -77,11 +85,19 @@ class Restaurant(models.Model):
                     pass
         return f"{prefix}{max_num + 1:04d}"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._original_logo_name = self.logo.name if self.logo else None
+
     def save(self, *args, **kwargs):
         if not self.code:
             self.code = self.generate_next_code()
+        if not self.general_qr_token:
+            self.general_qr_token = secrets.token_urlsafe(18)
         # Automatically cache base64 for persistent rendering across container restarts
-        if self.logo and not self.logo_base64:
+        current_logo_name = self.logo.name if self.logo else None
+        logo_changed = current_logo_name != getattr(self, '_original_logo_name', None)
+        if self.logo and (not self.logo_base64 or logo_changed):
             try:
                 import base64
                 import mimetypes
@@ -100,7 +116,62 @@ class Restaurant(models.Model):
                         self.logo_base64 = f"data:{mime};base64,{b64}"
             except Exception:
                 pass
+        elif not self.logo and logo_changed:
+            self.logo_base64 = ''
         super().save(*args, **kwargs)
+        self._original_logo_name = self.logo.name if self.logo else None
+
+    def regenerate_general_qr_token(self):
+        self.general_qr_token = secrets.token_urlsafe(18)
+        self.save(update_fields=['general_qr_token'])
+        return self.general_qr_token
+
+    def get_general_qr_url(self, host=None):
+        target = None
+        if host and str(host).strip():
+            h = str(host).strip()
+            h_no_proto = h.replace('http://', '').replace('https://', '')
+            if not (h_no_proto.startswith('127.0.0.1') or h_no_proto.startswith('localhost')):
+                target = h
+        if not target:
+            try:
+                from superadmin.models import RestaurantConfig
+                cfg = RestaurantConfig.get_config(self)
+                if cfg and cfg.qr_domain and cfg.qr_domain.strip():
+                    target = cfg.qr_domain.strip()
+            except Exception:
+                pass
+        if not target and host:
+            target = str(host).strip()
+        if not target:
+            target = '127.0.0.1:8000'
+        target = target.strip().rstrip('/')
+        if target.startswith('http://') or target.startswith('https://'):
+            base_url = target
+        else:
+            raw_check = target.split(':')[0]
+            base_url = f"http://{target}" if raw_check.startswith(('192.168.', '10.', '172.', '127.', 'localhost')) else f"https://{target}"
+        return f"{base_url}/r/{self.general_qr_token}/"
+
+    def get_general_qr_base64(self, host=None):
+        import base64
+        import io
+        import qrcode
+        if not self.general_qr_token:
+            self.regenerate_general_qr_token()
+        url = self.get_general_qr_url(host=host)
+        qr = qrcode.QRCode(
+            version=1,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=10,
+            border=2,
+        )
+        qr.add_data(url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#1a1a1a", back_color="#ffffff")
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode()}"
 
     @property
     def has_logo(self):
@@ -155,6 +226,8 @@ class User(AbstractUser):
         MANAGER = 'MANAGER', 'Restaurant Manager'
         CHEF = 'CHEF', 'Head Chef'
         KITCHEN = 'KITCHEN', 'Kitchen Staff'
+        PACKING = 'PACKING', 'Packing Staff'
+        DELIVERY = 'DELIVERY', 'Delivery Staff'
         WAITER = 'WAITER', 'Waiter / Server'
         CASHIER = 'CASHIER', 'Cashier'
         CUSTOMER = 'CUSTOMER', 'Customer'
@@ -226,6 +299,8 @@ class User(AbstractUser):
     class Department(models.TextChoices):
         SERVICE = 'SERVICE', 'Service & Dining Floor (FOH)'
         KITCHEN = 'KITCHEN', 'Kitchen & Food Prep (BOH)'
+        PACKING = 'PACKING', 'Packing & Dispatch'
+        DELIVERY = 'DELIVERY', 'Delivery & Logistics'
         BAR = 'BAR', 'Bar & Beverages'
         BILLING = 'BILLING', 'Billing & Cash Desk'
         MANAGEMENT = 'MANAGEMENT', 'Store Management'
@@ -343,7 +418,7 @@ class User(AbstractUser):
         return bool(self.pin_code)
 
     @classmethod
-    def generate_next_employee_id(cls):
+    def generate_next_employee_id(cls, offset=0):
         prefix = "EMP-"
         existing = cls.objects.filter(employee_id__startswith=prefix).values_list('employee_id', flat=True)
         max_num = 1000
@@ -355,7 +430,7 @@ class User(AbstractUser):
                         max_num = num
                 except (ValueError, TypeError):
                     pass
-        return f"{prefix}{max_num + 1:04d}"
+        return f"{prefix}{max_num + 1 + offset:04d}"
 
     def clean(self):
         super().clean()
@@ -365,13 +440,28 @@ class User(AbstractUser):
     def save(self, *args, **kwargs):
         if self.username:
             self.normalized_username = self.username.strip().lower()
-        if not self.employee_id and self.role != self.Role.CUSTOMER:
-            self.employee_id = self.generate_next_employee_id()
+        auto_gen_emp_id = not self.employee_id and self.role != self.Role.CUSTOMER
         if not self.is_on_duty and self.availability_status == self.AvailabilityStatus.AVAILABLE:
             self.availability_status = self.AvailabilityStatus.OFF_DUTY
         elif self.is_on_duty and self.availability_status == self.AvailabilityStatus.OFF_DUTY:
             self.availability_status = self.AvailabilityStatus.AVAILABLE
-        super().save(*args, **kwargs)
+
+        if not auto_gen_emp_id:
+            return super().save(*args, **kwargs)
+
+        # Retry up to 5 times if a concurrent worker claims the same generated employee_id.
+        last_exc = None
+        for attempt in range(5):
+            self.employee_id = self.generate_next_employee_id(offset=attempt)
+            try:
+                with transaction.atomic():
+                    return super().save(*args, **kwargs)
+            except IntegrityError as exc:
+                last_exc = exc
+                if not User.objects.filter(employee_id=self.employee_id).exists() and 'employee_id' not in str(exc).lower():
+                    raise
+                self.employee_id = None
+        raise last_exc
 
     @property
     def is_available_for_service(self):
@@ -430,6 +520,10 @@ class User(AbstractUser):
         return self.is_superuser or self.role == self.Role.ADMIN
 
     @property
+    def is_strict_admin_or_manager(self):
+        return self.is_superuser or self.role in [self.Role.ADMIN, self.Role.MANAGER]
+
+    @property
     def is_admin_or_manager(self):
         return self.is_superuser or self.role in [self.Role.ADMIN, self.Role.MANAGER, self.Role.CASHIER]
 
@@ -440,6 +534,14 @@ class User(AbstractUser):
     @property
     def is_kitchen_staff(self):
         return self.role in [self.Role.CHEF, self.Role.KITCHEN]
+
+    @property
+    def is_packing_staff(self):
+        return self.role == self.Role.PACKING
+
+    @property
+    def is_delivery_staff(self):
+        return self.role == self.Role.DELIVERY
 
     @property
     def is_waiter_staff(self):

@@ -311,7 +311,7 @@
                             </button>
                         </form>
                     {% elif order.status in 'READY,READY_FOR_PACKING,PACKING,PACKED,READY_FOR_PICKUP,PICKUP_ACCEPTED,COLLECTED,OUT_FOR_SERVING' %}
-                        <div class="alert alert-success bg-success-subtle border-success-subtle text-success-emphasis p-3 rounded-3 small mb-2">
+                        <div class="alert alert-success bg-success-subtle border-success-subtle text-success-emphasis p-3 rounded-3 small mb-2" data-keep="true">
                             <div class="fw-bold d-flex align-items-center gap-1.5 mb-1">
                                 <i class="bi bi-bell-fill"></i> {% if order.is_parcel %}Food Ready at Packing Pass{% else %}Food Ready &amp; Handed to Service{% endif %}
                             </div>

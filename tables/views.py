@@ -3,7 +3,7 @@ import datetime
 from decimal import Decimal
 from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse, HttpResponse
+from django.http import JsonResponse, HttpResponse, Http404
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST, require_http_methods
 from django.contrib import messages
@@ -14,11 +14,13 @@ from django.core.paginator import Paginator
 from accounts.models import User, Restaurant
 from accounts.decorators import role_required
 from menu.models import Category, MenuItem, FoodCombo, FoodComboItem
-from orders.models import Order, OrderItem, OrderStatusHistory, OrderCancellationLog
+from orders.models import Order, OrderItem, OrderStatusHistory, OrderCancellationLog, ServingTask
 from billing.models import Invoice, Payment, BillRequest
 from .models import (
     DiningTable, Reservation, CustomerSession, SessionCart, SessionCartItem,
-    RestaurantSeat, SessionSeatAllocation, SeatAuditLog, GroupMember, get_lan_ip, build_table_qr_url
+    RestaurantSeat, SessionSeatAllocation, SeatAuditLog, GroupMember,
+    TableQRRevokedToken, TableAuthorization, TableQRSecurityLog,
+    get_lan_ip, build_table_qr_url
 )
 from .consumers import broadcast_group_cart_update
 from superadmin.models import RestaurantConfig
@@ -29,7 +31,35 @@ from accounts.tenant_utils import (
     get_tenant_object_or_404,
     filter_by_tenant,
 )
-from .services import get_dining_table_or_404
+from .services import (
+    get_dining_table_or_404,
+    haversine_distance_meters,
+    log_qr_security_event,
+    verify_table_authorization,
+    create_table_authorization,
+)
+
+
+def _resolve_table_with_revocation(request, table_number, is_active=True):
+    """Wraps get_dining_table_or_404 and renders a branded 410 Gone page if a revoked token was scanned."""
+    try:
+        table = get_dining_table_or_404(request, table_number, is_active=is_active)
+        return table, None
+    except Http404:
+        revoked = getattr(request, '_revoked_qr_token', None)
+        if revoked:
+            resp = render(
+                request,
+                'tables/qr_revoked.html',
+                {
+                    'revoked': revoked,
+                    'table_number': table_number,
+                    'restaurant': revoked.restaurant or (revoked.table.restaurant if revoked.table else None),
+                },
+                status=410,
+            )
+            return None, resp
+        raise
 
 
 # ============================================================================
@@ -95,6 +125,8 @@ def floor_plan(request):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def table_update_status(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
     if request.method == 'POST':
@@ -172,15 +204,18 @@ def table_delete(request, table_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_regenerate_qr(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
-    table.regenerate_qr_token()
-    messages.success(request, f"New QR code and security token generated for Table {table.table_number}.")
+    table.regenerate_qr_token(performed_by=request.user, reason="Manual QR rotation by staff")
+    messages.success(request, f"New QR code and security token generated for Table {table.table_number}. Previous QR code revoked.")
     return redirect(request.META.get('HTTP_REFERER', 'tables:floor_plan'))
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def table_release(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
     table.release_and_set_available(performed_by=request.user)
@@ -193,6 +228,7 @@ def table_release(request, table_id):
 # ============================================================================
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def seat_management(request):
     location_filter = request.GET.get('location')
     status_filter = request.GET.get('status')
@@ -554,6 +590,7 @@ def seat_audit_logs(request):
 # ============================================================================
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def session_list(request):
     status_filter = request.GET.get('status')
     table_id = request.GET.get('table')
@@ -590,6 +627,7 @@ def session_list(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def session_detail(request, session_id):
     session = get_tenant_object_or_404(
         CustomerSession.objects.select_related('table').prefetch_related('orders__items__menu_item', 'invoices__payments'),
@@ -615,6 +653,8 @@ def session_detail(request, session_id):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def session_close(request, session_id):
     session = get_tenant_object_or_404(CustomerSession, request, id=session_id)
     session.close_session()
@@ -627,6 +667,7 @@ def session_close(request, session_id):
 # ============================================================================
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def reservation_list(request):
     filter_type = request.GET.get('filter', 'today')
     today = timezone.localdate()
@@ -651,6 +692,7 @@ def reservation_list(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def reservation_create(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     if request.method == 'POST':
@@ -673,6 +715,8 @@ def reservation_create(request):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def reservation_update_status(request, reservation_id):
     res = get_tenant_object_or_404(Reservation, request, id=reservation_id)
     if request.method == 'POST':
@@ -784,17 +828,48 @@ def _clear_customer_table_session(request, response, table_id):
 def customer_table_order(request, table_number):
     """
     Public customer-facing digital menu loaded when dining guests scan the table QR code.
-    Supports Group Ordering and Shared Cart:
+    Supports Smart Table QR Location Verification, Group Ordering and Shared Cart:
+      - Blocks revoked QR tokens with 410 Gone.
+      - Enforces Smart Location Verification if enabled for the restaurant.
       - If no active session or guest requests switch/join, displays the Group Selection screen.
       - If active session, loads the shared digital menu with real-time cart.
     """
-    table = get_dining_table_or_404(request, table_number, is_active=True)
+    table, revoked_resp = _resolve_table_with_revocation(request, table_number, is_active=True)
+    if revoked_resp is not None:
+        return revoked_resp
 
     if table.restaurant and table.restaurant.status == Restaurant.RestaurantStatus.SUSPENDED:
         return render(request, 'accounts/tenant_suspended.html', {
             'restaurant': table.restaurant,
             'reason': table.restaurant.suspension_reason or "Account suspended by Super Administrator."
         }, status=403)
+
+    config = RestaurantConfig.get_config(table.restaurant)
+
+    # Record initial table QR scan audit once per session per table token
+    scan_token = request.GET.get('token')
+    if scan_token and scan_token == table.qr_token and hasattr(request, 'session'):
+        scan_key = f'_qr_scan_logged_{table.id}_{scan_token[:8]}'
+        if not request.session.get(scan_key):
+            log_qr_security_event(
+                restaurant=table.restaurant,
+                table=table,
+                event_type=TableQRSecurityLog.EventType.SCAN,
+                request=request,
+                details=f"Valid table QR scanned for {table.table_number}",
+            )
+            request.session[scan_key] = True
+
+    # Smart Table QR Location Verification gate (when enabled on tenant config)
+    is_loc_ok, _, _ = verify_table_authorization(request, table, config)
+    if not is_loc_ok:
+        return render(request, 'tables/table_location_verify.html', {
+            'table': table,
+            'restaurant': table.restaurant,
+            'config': config,
+            'qr_token': scan_token or table.qr_token,
+            'max_attempts': config.max_verification_attempts,
+        })
 
     table.sync_seats()
 
@@ -806,6 +881,20 @@ def customer_table_order(request, table_number):
     if request.method == 'POST':
         action = request.POST.get('action')
 
+        if action in ['start_session', 'create_group', 'create_split_groups', 'place_order']:
+            if not config.dine_in_enabled:
+                err_msg = "Dine-in ordering is currently disabled by the restaurant."
+                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                    return JsonResponse({'status': 'error', 'message': err_msg}, status=403)
+                messages.error(request, err_msg)
+                return redirect('tables:customer_order', table_number=table.table_number)
+            open_ok, open_reason = config.is_currently_open()
+            if not open_ok:
+                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                    return JsonResponse({'status': 'error', 'message': open_reason}, status=403)
+                messages.error(request, open_reason)
+                return redirect('tables:customer_order', table_number=table.table_number)
+
         # Action A: CREATE A NEW SHARED GROUP OR 1-PERSON SESSION
         if action in ['start_session', 'create_group']:
             try:
@@ -813,50 +902,66 @@ def customer_table_order(request, table_number):
             except (ValueError, TypeError):
                 guest_count = 1
 
-            if guest_count > table.capacity:
-                err_msg = f"Party size ({guest_count}) exceeds table capacity ({table.capacity} seats)."
-                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
-                messages.error(request, err_msg)
-                return redirect('tables:customer_order', table_number=table.table_number)
+            with transaction.atomic():
+                locked_table = DiningTable.objects.select_for_update().get(id=table.id)
+                occupied_guests = locked_table.total_active_guests()
+                remaining_seats = max(0, locked_table.capacity - occupied_guests)
+                if guest_count > locked_table.capacity:
+                    err_msg = (
+                        f"Party size ({guest_count}) exceeds table capacity ({locked_table.capacity}) at {locked_table.display_name} "
+                        f"({remaining_seats} of {locked_table.capacity} seats available)."
+                    )
+                elif guest_count > remaining_seats:
+                    err_msg = (
+                        f"Party size ({guest_count}) exceeds remaining seats at {locked_table.display_name} "
+                        f"({remaining_seats} of {locked_table.capacity} seats available)."
+                    )
+                else:
+                    err_msg = None
+                if err_msg:
+                    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                        return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+                    messages.error(request, err_msg)
+                    return redirect('tables:customer_order', table_number=locked_table.table_number)
 
-            existing_count = table.sessions.filter(
-                status=CustomerSession.Status.ACTIVE
-            ).count()
+                existing_count = locked_table.sessions.filter(
+                    status=CustomerSession.Status.ACTIVE
+                ).count()
 
-            if guest_count == 1:
-                default_group_name = f"Table {table.table_number}"
-                custom_name = request.POST.get('session_name', '').strip()
-                group_name = custom_name if custom_name else default_group_name
-                customer_name = request.POST.get('customer_name', '').strip() or "Guest"
-            else:
-                default_group_name = f"Group {chr(65 + (existing_count % 26))}"
-                custom_name = request.POST.get('session_name', '').strip()
-                group_name = custom_name if custom_name else default_group_name
-                customer_name = request.POST.get('customer_name', '').strip() or f"{group_name} Leader"
+                if guest_count == 1:
+                    default_group_name = f"Table {locked_table.table_number}"
+                    custom_name = request.POST.get('session_name', '').strip()
+                    group_name = custom_name if custom_name else default_group_name
+                    customer_name = request.POST.get('customer_name', '').strip() or "Guest"
+                else:
+                    default_group_name = f"Group {chr(65 + (existing_count % 26))}"
+                    custom_name = request.POST.get('session_name', '').strip()
+                    group_name = custom_name if custom_name else default_group_name
+                    customer_name = request.POST.get('customer_name', '').strip() or f"{group_name} Leader"
 
-            customer_phone = request.POST.get('customer_phone', '').strip()
-            special_requests = request.POST.get('special_requests', '').strip()
+                customer_phone = request.POST.get('customer_phone', '').strip()
+                special_requests = request.POST.get('special_requests', '').strip()
 
-            new_session = CustomerSession.objects.create(
-                table=table,
-                session_name=group_name,
-                customer_name=customer_name,
-                customer_phone=customer_phone,
-                guest_count=guest_count,
-                special_requests=special_requests,
-                status=CustomerSession.Status.ACTIVE
-            )
-            # Create Group Leader
-            leader = GroupMember.objects.create(
-                session=new_session,
-                name=customer_name,
-                role=GroupMember.Role.LEADER,
-                can_submit_order=True,
-                is_active=True
-            )
-            # Create Shared Cart
-            SessionCart.objects.get_or_create(session=new_session)
+                new_session = CustomerSession.objects.create(
+                    restaurant=locked_table.restaurant,
+                    table=locked_table,
+                    session_name=group_name,
+                    customer_name=customer_name,
+                    customer_phone=customer_phone,
+                    guest_count=guest_count,
+                    special_requests=special_requests,
+                    status=CustomerSession.Status.ACTIVE
+                )
+                # Create Group Leader
+                leader = GroupMember.objects.create(
+                    session=new_session,
+                    name=customer_name,
+                    role=GroupMember.Role.LEADER,
+                    can_submit_order=True,
+                    is_active=True
+                )
+                # Create Shared Cart
+                SessionCart.objects.get_or_create(session=new_session)
 
             request.session[f'table_{table.id}_session_token'] = new_session.session_token
             request.session[f'table_{table.id}_member_token'] = leader.member_token
@@ -1025,10 +1130,11 @@ def customer_table_order(request, table_number):
                     messages.error(request, err_msg)
                     return redirect('tables:customer_order', table_number=table.table_number)
 
-            elif session_id:
+            elif session_id and candidate_code:
                 target_session = CustomerSession.objects.filter(
                     table=table,
-                    id=session_id
+                    id=session_id,
+                    join_code=candidate_code,
                 ).first()
 
             if not target_session:
@@ -1073,17 +1179,13 @@ def customer_table_order(request, table_number):
                 messages.error(request, err_msg)
                 return redirect('tables:customer_order', table_number=table.table_number)
 
-            is_creator = bool(
-                target_session.customer_name and
-                display_name.strip().lower() == target_session.customer_name.strip().lower()
-            )
             has_active_leader = target_session.members.filter(
                 role=GroupMember.Role.LEADER,
                 is_active=True
             ).exists()
             is_first_member = (active_cnt == 0)
 
-            should_be_leader = is_creator or (not has_active_leader) or is_first_member
+            should_be_leader = (not has_active_leader) or is_first_member
 
             if existing_member:
                 new_member = existing_member
@@ -1365,6 +1467,8 @@ def customer_table_order(request, table_number):
                             fallback_menu_item = first_dish.menu_item if first_dish else MenuItem.objects.first()
                             oi = OrderItem.objects.create(
                                 order=order,
+                                batch=batch,
+                                batch_number=batch.batch_number,
                                 menu_item=fallback_menu_item,
                                 combo=ci.combo,
                                 combo_name=ci.combo_name or ci.combo.name,
@@ -1382,6 +1486,8 @@ def customer_table_order(request, table_number):
                             for c_item in ci.combo.items.all():
                                 OrderItem.objects.create(
                                     order=order,
+                                    batch=batch,
+                                    batch_number=batch.batch_number,
                                     menu_item=c_item.menu_item,
                                     combo=ci.combo,
                                     combo_name=ci.combo_name or ci.combo.name,
@@ -1409,6 +1515,8 @@ def customer_table_order(request, table_number):
                             else:
                                 oi = OrderItem.objects.create(
                                     order=order,
+                                    batch=batch,
+                                    batch_number=batch.batch_number,
                                     menu_item=ci.menu_item,
                                     quantity=ci.quantity,
                                     initial_quantity=0,
@@ -1782,6 +1890,10 @@ def api_group_cart_add(request, table_number):
         return JsonResponse({'status': 'error', 'message': 'Method not allowed.'}, status=405)
 
     table = get_dining_table_or_404(request, table_number, is_active=True)
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config)
+    if not loc_ok:
+        return JsonResponse({'status': 'error', 'message': 'Location verification required for this table QR.'}, status=403)
     current_session, current_member = _get_active_session_and_member(request, table)
 
     if not current_session or not current_member:
@@ -2082,6 +2194,11 @@ def api_group_submit_order(request, table_number):
         locked_table = DiningTable.objects.select_for_update().get(id=table.id)
         locked_table.sync_seats()
 
+        config = RestaurantConfig.get_config(locked_table.restaurant)
+        loc_ok, _, _ = verify_table_authorization(request, locked_table, config)
+        if not loc_ok:
+            return JsonResponse({'status': 'error', 'message': 'Table location verification expired or required.'}, status=403)
+
         # Seat allocation on order submission if not already allocated
         has_seats = current_session.seat_allocations.filter(status='ACTIVE').exists()
         if not has_seats:
@@ -2091,6 +2208,11 @@ def api_group_submit_order(request, table_number):
             ).order_by('seat_number'))
 
             alloc_count = max(current_session.guest_count, current_session.active_members.count(), 1)
+            if len(available_seats) < alloc_count:
+                return JsonResponse({
+                    'status': 'error',
+                    'message': f"Only {len(available_seats)} seat(s) remain available at {locked_table.display_name}, cannot seat {alloc_count} guest(s)."
+                }, status=400)
             to_allocate = available_seats[:alloc_count]
 
             for seat in to_allocate:
@@ -2323,17 +2445,24 @@ def api_group_cart_sync(request, table_number):
         }, status=200)
 
     cart, _ = SessionCart.objects.get_or_create(session=current_session)
-    active_items = cart.items.filter(status=SessionCartItem.Status.ACTIVE).select_related('menu_item', 'added_by').order_by('added_at')
+    active_items = cart.items.filter(status=SessionCartItem.Status.ACTIVE).select_related('menu_item', 'combo', 'added_by').order_by('added_at')
 
     items_data = []
     subtotal = Decimal('0.00')
 
     for item in active_items:
         subtotal += item.total_price
+        item_name = (
+            item.combo_name or (item.combo.name if item.combo else 'Combo Meal')
+            if item.is_combo
+            else (item.menu_item.name if item.menu_item else 'Item')
+        )
         items_data.append({
             'id': item.id,
             'menu_item_id': item.menu_item_id,
-            'name': item.menu_item.name,
+            'combo_id': item.combo_id,
+            'is_combo': item.is_combo,
+            'name': item_name,
             'quantity': item.quantity,
             'unit_price': str(item.unit_price),
             'total_price': str(item.total_price),
@@ -2343,8 +2472,10 @@ def api_group_cart_sync(request, table_number):
             'can_edit': (item.added_by_id == current_member.id) or current_member.is_leader,
         })
 
-    tax_rate = Decimal('0.0825')
-    service_rate = Decimal('0.05')
+    from superadmin.models import RestaurantConfig
+    rest_cfg = RestaurantConfig.get_config(table.restaurant)
+    tax_rate = rest_cfg.tax_rate if rest_cfg else Decimal('0.0825')
+    service_rate = rest_cfg.service_charge_rate if rest_cfg else Decimal('0.05')
     tax_amount = round(subtotal * tax_rate, 2)
     service_amount = round(subtotal * service_rate, 2)
     grand_total = subtotal + tax_amount + service_amount
@@ -2616,15 +2747,33 @@ def customer_request_bill(request, table_number, session_token):
 
 
 def customer_pay_bill(request, table_number, session_token):
-    """Customer pays their group bill or split share online (UPI / Card / Cash at counter)."""
+    """Customer group bill & split share portal; authenticates active session/staff and verifies online signatures."""
     table = get_dining_table_or_404(request, table_number, is_active=None)
     session = get_object_or_404(CustomerSession, table=table, session_token=session_token)
     current_session, current_member = _get_active_session_and_member(request, table)
 
+    # Ensure caller is an active session participant, holds matching cookie/session token, or is tenant staff
+    user = getattr(request, 'user', None)
+    is_staff = bool(user and getattr(user, 'is_authenticated', False) and (user.is_superuser or (user.role != User.Role.CUSTOMER and user.restaurant_id == table.restaurant_id)))
+    has_session_token = bool(
+        (current_session and current_session.id == session.id)
+        or request.COOKIES.get(f'rms_session_{table.id}') == session_token
+        or (hasattr(request, 'session') and request.session.get(f'table_{table.id}_session_token') == session_token)
+    )
+    if not is_staff and not has_session_token:
+        return JsonResponse({'error': 'Unauthorized session access.'}, status=403) if request.headers.get('X-Requested-With') == 'XMLHttpRequest' else redirect('tables:customer_order', table_number=table.table_number)
+
     invoice, _ = Invoice.objects.get_or_create(
         session=session,
-        defaults={'table': table, 'invoice_type': Invoice.InvoiceType.SESSION_BILL}
+        defaults={
+            'restaurant': table.restaurant or session.restaurant,
+            'table': table,
+            'invoice_type': Invoice.InvoiceType.SESSION_BILL,
+        }
     )
+    if not invoice.restaurant and (table.restaurant or session.restaurant):
+        invoice.restaurant = table.restaurant or session.restaurant
+        invoice.save(update_fields=['restaurant'])
     invoice.recalculate(save=True)
 
     member_name = current_member.name if current_member else (request.GET.get('member_name') or session.customer_name or 'Guest')
@@ -2653,6 +2802,10 @@ def customer_pay_bill(request, table_number, session_token):
     equal_balance_due = max(Decimal('0.00'), equal_share - my_paid)
 
     if request.method == 'POST':
+        if invoice.status == Invoice.Status.MERGED or invoice.consolidated_bill_id:
+            messages.error(request, "This bill has been merged into a consolidated invoice. Please ask the cashier for assistance.")
+            return redirect('tables:customer_shop', table_number=table.table_number)
+
         payment_method = request.POST.get('payment_method', Payment.PaymentMethod.UPI)
         split_type = request.POST.get('split_type', 'FULL')
         try:
@@ -2661,15 +2814,35 @@ def customer_pay_bill(request, table_number, session_token):
             amount = invoice.balance_due
 
         amount = max(Decimal('1.00'), min(amount, invoice.balance_due))
-        tx_ref = request.POST.get('tx_ref', f"ONLINE-{uuid_str()[:8].upper()}")
+
+        # Fail-closed check for ONLINE gateway payments (must carry verified HMAC signature)
+        from billing.razorpay_service import verify_razorpay_payment_signature
+        rp_order_id = (request.POST.get('razorpay_order_id') or '').strip()
+        rp_payment_id = (request.POST.get('razorpay_payment_id') or '').strip()
+        rp_signature = (request.POST.get('razorpay_signature') or '').strip()
+        sig_verified = False
+
+        if payment_method == Payment.PaymentMethod.ONLINE or rp_payment_id or rp_signature:
+            if not verify_razorpay_payment_signature(rp_order_id, rp_payment_id, rp_signature):
+                messages.error(request, "Online payment could not be verified. Please complete gateway checkout or pay at the cashier counter.")
+                return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
+            sig_verified = True
+            tx_ref = rp_payment_id
+        else:
+            tx_ref = request.POST.get('tx_ref', f"ONLINE-{uuid_str()[:8].upper()}")
 
         Payment.objects.create(
+            restaurant=invoice.restaurant or table.restaurant or session.restaurant,
             invoice=invoice,
             payment_method=payment_method,
             amount=amount,
             tendered_amount=amount,
             change_returned=Decimal('0.00'),
             transaction_reference=tx_ref,
+            gateway_provider='RAZORPAY' if sig_verified else '',
+            gateway_order_id=rp_order_id[:120],
+            gateway_payment_id=rp_payment_id[:120],
+            gateway_signature_verified=sig_verified,
             status=Payment.Status.COMPLETED,
             paid_by_name=member_name,
             split_type=split_type,
@@ -2720,7 +2893,9 @@ def customer_shop(request, table_number):
     Dedicated Customer Shop Page for mobile QR ordering.
     Displays submitted items attributed to group members, kitchen status, bill, and split options.
     """
-    table = get_dining_table_or_404(request, table_number, is_active=True)
+    table, revoked_resp = _resolve_table_with_revocation(request, table_number, is_active=True)
+    if revoked_resp is not None:
+        return revoked_resp
     current_session, current_member = _get_active_session_and_member(request, table)
     session_cookie_key = f'rms_session_{table.id}'
     member_cookie_key = f'rms_member_{table.id}'
@@ -2993,8 +3168,12 @@ def uuid_str():
 def _verify_order_session_access(request, table, order):
     """Strictly validates that a guest belongs to the session owning this order."""
     session = order.session
+    user = getattr(request, 'user', None)
+    if user and getattr(user, 'is_authenticated', False):
+        if user.is_superuser or getattr(user, 'restaurant_id', None) == table.restaurant_id:
+            return True, session.session_token if session else None
     if not session:
-        return True, None
+        return False, None
     session_cookie_key = f'rms_session_{table.id}'
     client_token = (
         request.GET.get('session') or
@@ -3004,10 +3183,6 @@ def _verify_order_session_access(request, table, order):
     )
     if client_token and client_token == session.session_token:
         return True, client_token
-    user = getattr(request, 'user', None)
-    if user and getattr(user, 'is_authenticated', False):
-        if user.is_superuser or getattr(user, 'restaurant_id', None) == table.restaurant_id:
-            return True, session.session_token
     return False, client_token
 
 
@@ -3117,6 +3292,7 @@ def api_customer_order_live(request, table_number, order_id):
     return JsonResponse(payload)
 
 
+@require_POST
 def customer_cancel_item(request, table_number, order_id, item_id):
     """
     Cancel an individual food item from the customer mobile interface.
@@ -3128,13 +3304,8 @@ def customer_cancel_item(request, table_number, order_id, item_id):
     table = get_dining_table_or_404(request, table_number, is_active=True)
     order = get_object_or_404(Order, id=order_id, table=table)
 
-    session_cookie_key = f'rms_session_{table.id}'
-    client_token = (
-        request.POST.get('session_token') or
-        request.session.get(f'table_{table.id}_session_token') or
-        request.COOKIES.get(session_cookie_key)
-    )
-    if order.session and client_token and order.session.session_token != client_token:
+    allowed, _ = _verify_order_session_access(request, table, order)
+    if not allowed:
         if request.headers.get('x-requested-with') == 'XMLHttpRequest':
             return JsonResponse({'success': False, 'message': 'Unauthorized session access.'}, status=403)
         messages.error(request, "Unauthorized session access.")
@@ -3313,6 +3484,9 @@ def customer_cancel_order(request, table_number, order_id):
             order.calculate_totals(save=False)
             order.save()
             order.batches.all().update(status=Order.Status.CANCELLED)
+            ServingTask.objects.filter(order=order).exclude(
+                status__in=[ServingTask.TaskStatus.SERVED, ServingTask.TaskStatus.CANCELLED]
+            ).update(status=ServingTask.TaskStatus.CANCELLED, cancelled_at=timezone.now())
 
             if order.session:
                 for inv in order.session.invoices.all():
@@ -3322,6 +3496,7 @@ def customer_cancel_order(request, table_number, order_id):
                     inv.recalculate(save=True)
 
             OrderCancellationLog.objects.create(
+                restaurant=order.restaurant or table.restaurant,
                 order=order,
                 cancellation_type=OrderCancellationLog.CancellationType.ORDER,
                 quantity=cancelled_count,
@@ -3445,9 +3620,10 @@ def customer_thank_you(request, table_number):
 # ============================================================================
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_qr_card(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
-    config = RestaurantConfig.get_config()
+    config = RestaurantConfig.get_config(table.restaurant)
     persistent_domain = (config.qr_domain or '').strip()
     raw_host = request.get_host()
     lan_ip = get_lan_ip()
@@ -3460,8 +3636,9 @@ def table_qr_card(request, table_id):
             config.qr_domain = new_domain
             config.save(update_fields=['qr_domain'])
 
-            # Automatically re-generate and save server QR images for all active tables
-            for t in DiningTable.objects.filter(is_active=True):
+            # Automatically re-generate and save server QR images only for this restaurant's active tables
+            tables_to_refresh = DiningTable.objects.filter(restaurant=table.restaurant, is_active=True) if table.restaurant else DiningTable.objects.filter(id=table.id)
+            for t in tables_to_refresh:
                 t.generate_and_save_qr()
 
             if new_domain:
@@ -3477,8 +3654,8 @@ def table_qr_card(request, table_id):
             return redirect('tables:table_qr_card', table_id=table.id)
 
         elif action == 'regenerate_qr':
-            table.regenerate_qr_token()
-            messages.success(request, f"Table {table.table_number} QR code regenerated with a new secure token.")
+            table.regenerate_qr_token(performed_by=request.user, reason="Manual QR regeneration from QR Card")
+            messages.success(request, f"Table {table.table_number} QR code regenerated with a new secure token. Previous QR revoked.")
             return redirect('tables:table_qr_card', table_id=table.id)
 
     # Check for temporary preview host via GET param ?host=...
@@ -3517,8 +3694,9 @@ def table_qr_card(request, table_id):
 @login_required
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_qr_print_all(request):
+    restaurant = get_current_restaurant(request)
     tables = filter_by_tenant(DiningTable.objects.filter(is_active=True), request).order_by('table_number')
-    config = RestaurantConfig.get_config()
+    config = RestaurantConfig.get_config(restaurant)
     persistent_domain = (config.qr_domain or '').strip()
     raw_host = request.get_host()
     lan_ip = get_lan_ip()
@@ -3548,4 +3726,290 @@ def table_qr_print_all(request):
         'active_host': active_host,
         'persistent_domain': persistent_domain,
         'is_persistent': bool(persistent_domain),
+        'restaurant': restaurant,
+        'general_qr_base64': restaurant.get_general_qr_base64(host=active_host) if restaurant else None,
+        'general_qr_url': restaurant.get_general_qr_url(host=active_host) if restaurant else None,
+    })
+
+
+# ============================================================================
+# GENERAL RESTAURANT QR & SMART TABLE LOCATION VERIFICATION ENDPOINTS
+# ============================================================================
+
+def general_restaurant_qr_landing(request, token):
+    """
+    Universal Restaurant QR entry point (/r/<token>/).
+    Lets guests pick Dine-In (enter table / join waitlist), Parcel Takeaway, or Home Delivery.
+    Respects tenant fulfilment toggles and operational status.
+    """
+    restaurant = get_object_or_404(Restaurant, general_qr_token=token)
+    if restaurant.status == Restaurant.RestaurantStatus.SUSPENDED:
+        return render(request, 'accounts/tenant_suspended.html', {
+            'restaurant': restaurant,
+            'reason': restaurant.suspension_reason or "Account suspended by Super Administrator."
+        }, status=403)
+    if restaurant.status != Restaurant.RestaurantStatus.ACTIVE:
+        return render(request, 'accounts/tenant_suspended.html', {
+            'restaurant': restaurant,
+            'reason': "This restaurant is currently inactive."
+        }, status=403)
+
+    config = RestaurantConfig.get_config(restaurant)
+    open_ok, open_reason = config.is_currently_open()
+
+    from parcel.models import ParcelQRConfiguration, ParcelSettings
+    parcel_qr = ParcelQRConfiguration.get_or_create_for_restaurant(restaurant)
+    parcel_settings = ParcelSettings.get_for_restaurant(restaurant)
+    parcel_active = bool(parcel_qr.is_active and parcel_settings.is_parcel_enabled and parcel_settings.is_parcel_qr_enabled)
+
+    if request.method == 'POST':
+        table_num = (request.POST.get('table_number') or '').strip()
+        if table_num:
+            table_obj = DiningTable.objects.filter(
+                restaurant=restaurant,
+                table_number__iexact=table_num,
+                is_active=True,
+            ).first()
+            if table_obj:
+                url = f"/tables/{table_obj.table_number}/order/"
+                if table_obj.qr_token:
+                    url += f"?token={table_obj.qr_token}"
+                return redirect(url)
+            messages.error(request, f"Active table '{table_num}' was not found at {restaurant.name}.")
+
+    return render(request, 'tables/general_qr_landing.html', {
+        'restaurant': restaurant,
+        'config': config,
+        'is_open': open_ok,
+        'open_reason': open_reason,
+        'parcel_qr': parcel_qr if parcel_active else None,
+        'takeaway_enabled': config.takeaway_enabled and parcel_active,
+        'delivery_enabled': config.delivery_enabled and parcel_active,
+        'dine_in_enabled': config.dine_in_enabled,
+        'active_tables': DiningTable.objects.filter(restaurant=restaurant, is_active=True).order_by('table_number'),
+    })
+
+
+@require_POST
+def table_verify_location(request, table_number):
+    """
+    Handles GPS geofence check, Staff PIN-assisted verification, or NFC tag tap verification
+    when RestaurantConfig.location_verification_enabled is True.
+    """
+    table, revoked_resp = _resolve_table_with_revocation(request, table_number, is_active=True)
+    if revoked_resp is not None:
+        return JsonResponse({'status': 'error', 'message': 'This table QR token has been revoked.'}, status=410)
+
+    config = RestaurantConfig.get_config(table.restaurant)
+
+    try:
+        data = json.loads(request.body) if request.body else request.POST
+    except Exception:
+        data = request.POST
+
+    method = (data.get('method') or 'gps').strip().lower()
+
+    # Check sliding window verification attempt rate limit per guest session (last 15 minutes)
+    max_attempts = int(config.max_verification_attempts or 5)
+    window_cutoff_ts = (timezone.now() - datetime.timedelta(minutes=15)).timestamp()
+    sess_key = f'_qr_fail_ts_{table.id}'
+    fail_timestamps = [
+        ts for ts in (request.session.get(sess_key, []) if hasattr(request, 'session') else [])
+        if ts >= window_cutoff_ts
+    ]
+    if method == 'gps' and len(fail_timestamps) >= max_attempts:
+        log_qr_security_event(
+            restaurant=table.restaurant,
+            table=table,
+            event_type=TableQRSecurityLog.EventType.RATE_LIMIT,
+            request=request,
+            details=f"Exceeded {max_attempts} location attempts in 15m.",
+        )
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Too many failed location checks. Please ask a staff member to verify your table.',
+        }, status=429)
+
+    def _record_session_fail():
+        if hasattr(request, 'session'):
+            fail_timestamps.append(timezone.now().timestamp())
+            request.session[sess_key] = fail_timestamps
+
+    auth_obj = None
+    msg = ''
+
+    if method == 'staff':
+        if not config.allow_staff_assisted_verification:
+            return JsonResponse({'status': 'error', 'message': 'Staff-assisted verification is disabled.'}, status=403)
+        pin = (data.get('staff_pin') or data.get('pin') or '').strip()
+        if not pin:
+            return JsonResponse({'status': 'error', 'message': 'Please enter a staff verification PIN.'}, status=400)
+        staff_qs = User.objects.filter(
+            restaurant=table.restaurant,
+            is_active=True,
+            is_suspended=False,
+        ).exclude(role=User.Role.CUSTOMER)
+        matched_staff = None
+        for st in staff_qs:
+            if st.check_pin(pin):
+                matched_staff = st
+                break
+        if not matched_staff:
+            log_qr_security_event(
+                restaurant=table.restaurant,
+                table=table,
+                event_type=TableQRSecurityLog.EventType.GPS_FAIL,
+                request=request,
+                details="Invalid staff PIN attempt for table verification.",
+            )
+            return JsonResponse({'status': 'error', 'message': 'Invalid staff verification PIN.'}, status=403)
+
+        auth_obj = create_table_authorization(
+            request=request,
+            table=table,
+            config=config,
+            method=TableAuthorization.Method.STAFF,
+            verified_by=matched_staff,
+        )
+        log_qr_security_event(
+            restaurant=table.restaurant,
+            table=table,
+            event_type=TableQRSecurityLog.EventType.STAFF_VERIFY,
+            request=request,
+            details=f"Verified by staff {matched_staff.username}",
+        )
+        msg = f"Table verified by staff ({matched_staff.get_full_name() or matched_staff.username})."
+
+    elif method == 'nfc':
+        if not config.allow_nfc_verification:
+            return JsonResponse({'status': 'error', 'message': 'NFC verification is not enabled.'}, status=403)
+        nfc_uid = (data.get('nfc_uid') or '').strip()
+        if not nfc_uid or not table.nfc_tag_uid or nfc_uid.lower() != table.nfc_tag_uid.strip().lower():
+            return JsonResponse({'status': 'error', 'message': 'NFC tag does not match this table.'}, status=403)
+        auth_obj = create_table_authorization(
+            request=request,
+            table=table,
+            config=config,
+            method=TableAuthorization.Method.NFC,
+        )
+        log_qr_security_event(
+            restaurant=table.restaurant,
+            table=table,
+            event_type=TableQRSecurityLog.EventType.NFC_VERIFY,
+            request=request,
+            details=f"NFC UID verified for table {table.table_number}",
+        )
+        msg = "Table NFC tag verified."
+
+    else:
+        if config.latitude is None or config.longitude is None:
+            return JsonResponse({'status': 'error', 'message': 'Restaurant GPS coordinates are not configured.'}, status=400)
+        try:
+            guest_lat = float(data.get('latitude'))
+            guest_lng = float(data.get('longitude'))
+        except (TypeError, ValueError):
+            return JsonResponse({'status': 'error', 'message': 'Valid GPS coordinates are required.'}, status=400)
+
+        accuracy = None
+        if data.get('accuracy') is not None and str(data.get('accuracy')).strip() != '':
+            try:
+                accuracy = float(data.get('accuracy'))
+            except (TypeError, ValueError):
+                accuracy = None
+
+        max_acc = float(config.max_gps_accuracy_meters or 100)
+        if accuracy is not None and accuracy > max_acc:
+            _record_session_fail()
+            log_qr_security_event(
+                restaurant=table.restaurant,
+                table=table,
+                event_type=TableQRSecurityLog.EventType.GPS_FAIL,
+                request=request,
+                accuracy_meters=accuracy,
+                details=f"GPS accuracy {accuracy:.1f}m exceeds limit {max_acc:.0f}m.",
+            )
+            return JsonResponse({
+                'status': 'error',
+                'message': f"GPS accuracy (±{accuracy:.0f}m) is too imprecise (max ±{max_acc:.0f}m). Move near a window or ask staff for PIN verification.",
+            }, status=400)
+
+        distance = haversine_distance_meters(guest_lat, guest_lng, config.latitude, config.longitude)
+        max_radius = float(config.geofence_radius_meters or 80)
+        if distance > max_radius:
+            _record_session_fail()
+            log_qr_security_event(
+                restaurant=table.restaurant,
+                table=table,
+                event_type=TableQRSecurityLog.EventType.GPS_FAIL,
+                request=request,
+                distance_meters=distance,
+                accuracy_meters=accuracy,
+                details=f"Outside geofence: {distance:.1f}m > {max_radius:.0f}m",
+            )
+            return JsonResponse({
+                'status': 'error',
+                'message': f"You appear to be {distance:.0f}m away from the restaurant (allowed radius: {max_radius:.0f}m).",
+            }, status=403)
+
+        auth_obj = create_table_authorization(
+            request=request,
+            table=table,
+            config=config,
+            method=TableAuthorization.Method.GPS,
+            latitude=Decimal(f"{guest_lat:.6f}"),
+            longitude=Decimal(f"{guest_lng:.6f}"),
+            accuracy_meters=accuracy,
+            distance_meters=distance,
+        )
+        log_qr_security_event(
+            restaurant=table.restaurant,
+            table=table,
+            event_type=TableQRSecurityLog.EventType.GPS_PASS,
+            request=request,
+            distance_meters=distance,
+            accuracy_meters=accuracy,
+            details=f"GPS verified ({distance:.1f}m from restaurant)",
+        )
+        msg = "Location verified! Unlocking digital menu."
+
+    next_url = f"/tables/{table.table_number}/order/"
+    if table.qr_token:
+        next_url += f"?token={table.qr_token}"
+
+    resp = JsonResponse({'status': 'success', 'message': msg, 'redirect_url': next_url})
+    max_age_sec = max(300, int(getattr(config, 'qr_auth_expiry_minutes', 120) or 120) * 60)
+    resp.set_cookie(f'rms_table_auth_{table.id}', auth_obj.auth_token, max_age=max_age_sec, httponly=True, samesite='Lax')
+    return resp
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def table_qr_security_logs(request):
+    """Admin dashboard for monitoring Smart Table QR verification logs, revoked tokens, and General Restaurant QR."""
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    logs_qs = TableQRSecurityLog.objects.select_related('table', 'restaurant').order_by('-created_at')
+    logs_qs = filter_by_tenant(logs_qs, request)[:120]
+
+    auths_qs = TableAuthorization.objects.select_related('table', 'verified_by').filter(is_active=True).order_by('-created_at')
+    auths_qs = filter_by_tenant(auths_qs, request)[:50]
+
+    revoked_qs = TableQRRevokedToken.objects.select_related('table', 'revoked_by').order_by('-revoked_at')
+    revoked_qs = filter_by_tenant(revoked_qs, request)[:50]
+
+    config = RestaurantConfig.get_config(restaurant) if restaurant else RestaurantConfig.get_config()
+    host = (config.qr_domain or '').strip() or request.get_host()
+
+    if request.method == 'POST' and request.POST.get('action') == 'regenerate_general_qr' and restaurant:
+        restaurant.regenerate_general_qr_token()
+        messages.success(request, "General Restaurant QR token regenerated successfully.")
+        return redirect('tables:qr_security_logs')
+
+    return render(request, 'tables/qr_security_logs.html', {
+        'restaurant': restaurant,
+        'config': config,
+        'logs': logs_qs,
+        'authorizations': auths_qs,
+        'revoked_tokens': revoked_qs,
+        'general_qr_url': restaurant.get_general_qr_url(host=host) if restaurant else None,
+        'general_qr_base64': restaurant.get_general_qr_base64(host=host) if restaurant else None,
     })

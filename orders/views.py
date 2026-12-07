@@ -20,7 +20,7 @@ from accounts.tenant_utils import (
     filter_by_tenant,
 )
 from menu.models import Category, MenuItem
-from tables.models import DiningTable
+from tables.models import DiningTable, CustomerSession
 from .models import Order, OrderItem, OrderCancellationLog, OrderStatusHistory, ExtraFoodOrderLog, ServingTask
 from .forms import OrderCreateForm, OrderItemAddForm
 from .services import (
@@ -50,6 +50,7 @@ def _compute_monitor_metrics(base_qs):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def order_list(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -164,6 +165,7 @@ def order_list(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def api_order_monitor_live(request):
     """Live JSON metrics and active order statuses for Admin/Staff Live Order Monitoring."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
@@ -188,6 +190,7 @@ def api_order_monitor_live(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN, User.Role.PACKING])
 def order_detail(request, order_id):
     order = get_tenant_object_or_404(
         Order.objects.select_related('table', 'session', 'server', 'accepted_by', 'assigned_waiter').prefetch_related('items__menu_item', 'batches', 'serving_tasks'),
@@ -298,21 +301,24 @@ def cancelled_orders(request):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def api_mark_cancellations_seen(request):
     """AJAX endpoint to mark all cancellation notifications as seen for active tenant."""
-    if request.method == 'POST':
-        restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
-        if restaurant:
-            OrderCancellationLog.objects.filter(order__restaurant=restaurant, is_seen=False).update(is_seen=True)
-            Order.objects.filter(restaurant=restaurant, has_unseen_cancellation=True).update(has_unseen_cancellation=False)
-        else:
-            OrderCancellationLog.objects.filter(is_seen=False).update(is_seen=True)
-            Order.objects.filter(has_unseen_cancellation=True).update(has_unseen_cancellation=False)
-        return JsonResponse({'success': True, 'count': 0})
-    return JsonResponse({'success': False}, status=400)
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    is_imp = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
+    if restaurant:
+        OrderCancellationLog.objects.filter(order__restaurant=restaurant, is_seen=False).update(is_seen=True)
+        Order.objects.filter(restaurant=restaurant, has_unseen_cancellation=True).update(has_unseen_cancellation=False)
+    elif request.user.is_superuser and not is_imp:
+        OrderCancellationLog.objects.filter(is_seen=False).update(is_seen=True)
+        Order.objects.filter(has_unseen_cancellation=True).update(has_unseen_cancellation=False)
+    return JsonResponse({'success': True, 'count': 0})
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def order_dismiss_extra_notification(request, order_id):
     """Dismiss extra items notification banner directly from card without navigating."""
     if request.method == 'POST':
@@ -392,6 +398,8 @@ def extra_food_orders(request):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def api_mark_single_extra_food_seen(request, log_id):
     """Marks a single extra food notification as seen (or toggles), scoped to tenant."""
     if request.method == 'POST':
@@ -442,35 +450,40 @@ def api_mark_single_extra_food_seen(request, log_id):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def api_mark_extra_food_seen(request):
     """Marks all unseen extra food notifications as seen for active tenant."""
-    if request.method == 'POST':
-        restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
-        if restaurant:
-            ExtraFoodOrderLog.objects.filter(order__restaurant=restaurant, is_seen=False).update(
-                is_seen=True,
-                seen_at=timezone.now(),
-                seen_by=request.user
-            )
-            Order.objects.filter(restaurant=restaurant, has_unseen_extra=True).update(has_unseen_extra=False)
-        else:
-            ExtraFoodOrderLog.objects.filter(is_seen=False).update(
-                is_seen=True,
-                seen_at=timezone.now(),
-                seen_by=request.user
-            )
-            Order.objects.filter(has_unseen_extra=True).update(has_unseen_extra=False)
-        return JsonResponse({'success': True, 'remaining_count': 0})
-    return JsonResponse({'error': 'POST required'}, status=400)
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    is_imp = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
+    if restaurant:
+        ExtraFoodOrderLog.objects.filter(order__restaurant=restaurant, is_seen=False).update(
+            is_seen=True,
+            seen_at=timezone.now(),
+            seen_by=request.user
+        )
+        Order.objects.filter(restaurant=restaurant, has_unseen_extra=True).update(has_unseen_extra=False)
+    elif request.user.is_superuser and not is_imp:
+        ExtraFoodOrderLog.objects.filter(is_seen=False).update(
+            is_seen=True,
+            seen_at=timezone.now(),
+            seen_by=request.user
+        )
+        Order.objects.filter(has_unseen_extra=True).update(has_unseen_extra=False)
+    return JsonResponse({'success': True, 'remaining_count': 0})
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def api_poll_extra_food(request):
     """Real-time polling endpoint returning unseen extra food count for active tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    is_imp = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
     unseen_qs = ExtraFoodOrderLog.objects.filter(is_seen=False).select_related('order', 'table').order_by('-created_at')
     if restaurant:
         unseen_qs = unseen_qs.filter(order__restaurant=restaurant)
+    elif not request.user.is_superuser or is_imp:
+        unseen_qs = unseen_qs.none()
 
     count = unseen_qs.count()
     latest_data = None
@@ -503,6 +516,8 @@ def order_pos_submit(request):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
 def order_update_status(request, order_id):
     order = get_tenant_object_or_404(Order, request, id=order_id)
     if request.method == 'POST':
@@ -525,8 +540,16 @@ def order_update_status(request, order_id):
                 impersonated_restaurant=impersonated,
             )
             if new_status in [Order.Status.COMPLETED, Order.Status.CANCELLED] and order.table:
-                order.table.status = DiningTable.Status.CLEANING
-                order.table.save(update_fields=['status'])
+                other_active_groups = order.table.sessions.filter(
+                    status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
+                )
+                if order.session_id:
+                    other_active_groups = other_active_groups.exclude(id=order.session_id)
+                if not other_active_groups.exists():
+                    order.table.status = DiningTable.Status.CLEANING
+                    order.table.save(update_fields=['status'])
+                else:
+                    order.table.sync_status()
 
             msg = f"Order #{order.order_number} marked as {order.get_status_display()}."
             if new_status == Order.Status.SERVED:
@@ -582,6 +605,8 @@ def order_manual_override(request, order_id):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.CHEF, User.Role.KITCHEN])
 def order_item_update_status(request, item_id):
     item = get_tenant_object_or_404(OrderItem, request, id=item_id)
     if request.method == 'POST':
@@ -617,17 +642,29 @@ def order_item_update_status(request, item_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.CASHIER])
 def kitchen_display(request):
     """Live Kitchen Display System (KDS) showing active orders strictly for active tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    is_imp = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
     active_orders = Order.objects.filter(
-        status__in=[Order.Status.PLACED, Order.Status.IN_KITCHEN]
+        status__in=[
+            Order.Status.PENDING,
+            Order.Status.PLACED,
+            Order.Status.ORDER_PLACED,
+            Order.Status.CONFIRMED,
+            Order.Status.RECEIVED,
+            Order.Status.RECEIVED_BY_KITCHEN,
+            Order.Status.ACCEPTED,
+            Order.Status.IN_KITCHEN,
+            Order.Status.PREPARING,
+            Order.Status.PARTIALLY_READY,
+        ]
     ).prefetch_related('items__menu_item').order_by('created_at')
 
     if restaurant:
         active_orders = active_orders.filter(restaurant=restaurant)
-    elif not request.user.is_superuser:
+    elif not request.user.is_superuser or is_imp:
         active_orders = active_orders.none()
 
     return render(request, 'orders/kitchen_display.html', {
@@ -636,14 +673,23 @@ def kitchen_display(request):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def order_add_item(request, order_id):
     order = get_tenant_object_or_404(Order, request, id=order_id)
-    if request.method == 'POST':
-        form = OrderItemAddForm(request.POST)
-        if form.is_valid():
-            order_item = form.save(commit=False)
-            order_item.order = order
-            order_item.unit_price = order_item.menu_item.price
-            order_item.save()
-            messages.success(request, f"Added {order_item.quantity}x {order_item.menu_item.name} to order.")
+    form = OrderItemAddForm(request.POST)
+    if form.is_valid():
+        order_item = form.save(commit=False)
+        # Verify menu item belongs to same tenant
+        if order.restaurant_id and order_item.menu_item.restaurant_id not in (None, order.restaurant_id):
+            messages.error(request, "Invalid menu item for this restaurant.")
+            return redirect('orders:detail', order_id=order.id)
+        order_item.order = order
+        order_item.unit_price = order_item.menu_item.price
+        order_item.save()
+        order.calculate_totals(save=True)
+        if order.session:
+            for inv in order.session.invoices.all():
+                inv.recalculate(save=True)
+        messages.success(request, f"Added {order_item.quantity}x {order_item.menu_item.name} to order.")
     return redirect('orders:detail', order_id=order.id)

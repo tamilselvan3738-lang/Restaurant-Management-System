@@ -63,7 +63,7 @@ class MenuItemForm(forms.ModelForm):
     def clean_diet_type(self):
         val = self.cleaned_data.get('diet_type')
         if not val:
-            return MenuItem.DietType.UNSPECIFIED
+            return 'UNSPECIFIED'
         return val
 
     def clean_image(self):

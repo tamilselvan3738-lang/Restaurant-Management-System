@@ -504,7 +504,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body p-4">
-                    <div class="alert alert-success border-success-subtle mb-3">
+                    <div class="alert alert-success border-success-subtle mb-3" data-keep="true">
                         <p class="fw-bold mb-2">Reactivate Admin Account</p>
                         <p class="mb-2">
                             This will reactivate <strong>{{ admin_user.get_full_name|default:admin_user.username }}</strong> and restore <strong>{{ admin_user.restaurant.name|default:"the restaurant" }}</strong> status to Active.

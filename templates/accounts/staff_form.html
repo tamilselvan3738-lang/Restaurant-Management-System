@@ -137,8 +137,21 @@
                         {% if form.role.errors %}
                             <div class="text-danger small mt-1">{{ form.role.errors|striptags }}</div>
                         {% endif %}
-                        <div class="form-text small" style="font-size: 0.72rem;">Determines portal access (Manager, Waiter, Kitchen, Cashier).</div>
+                        <div class="form-text small" style="font-size: 0.72rem;">Determines portal access (Manager, Waiter, Kitchen, Packing, Delivery, Cashier).</div>
                     </div>
+
+                    {% if form.pin_code %}
+                    <div class="col-12 col-md-6">
+                        <label class="form-label fw-semibold small text-dark" for="{{ form.pin_code.id_for_label }}">
+                            <i class="bi bi-key text-primary me-1"></i>{{ form.pin_code.label }}
+                        </label>
+                        {{ form.pin_code }}
+                        {% if form.pin_code.errors %}
+                            <div class="text-danger small mt-1">{{ form.pin_code.errors|striptags }}</div>
+                        {% endif %}
+                        <div class="form-text small" style="font-size: 0.72rem;">Optional 4–6 digit PIN for fast POS / terminal login.</div>
+                    </div>
+                    {% endif %}
 
                     {% if form.restaurant %}
                     <div class="col-12 col-md-6">

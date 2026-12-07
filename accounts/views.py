@@ -6,8 +6,12 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db.models import Q
 from django.core.paginator import Paginator
+from django.urls import NoReverseMatch
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 from .models import Restaurant
 from .tenant_utils import get_current_restaurant
 from .forms import CustomLoginForm, StaffCreationForm, StaffUpdateForm, UserProfileForm
@@ -16,21 +20,52 @@ from .decorators import role_required
 User = get_user_model()
 
 
+def _home_redirect_for_user(user):
+    if user.is_superuser:
+        return redirect('superadmin:admin_list')
+    elif user.role in [User.Role.CHEF, User.Role.KITCHEN]:
+        return redirect('chef:dashboard')
+    elif user.role == User.Role.PACKING:
+        return redirect('parcel:packing_dashboard')
+    elif user.role == User.Role.DELIVERY:
+        try:
+            return redirect('parcel:delivery_dashboard')
+        except NoReverseMatch:
+            return redirect('accounts:profile')
+    elif user.role == User.Role.CASHIER:
+        return redirect('dashboard:cashier')
+    elif user.role == User.Role.WAITER:
+        return redirect('tables:waiter_requests')
+    elif user.role == User.Role.CUSTOMER:
+        return redirect('accounts:profile')
+    return redirect('dashboard:index')
+
+
+def _get_max_login_attempts():
+    try:
+        from superadmin.models import SystemSetting
+        return max(3, int(SystemSetting.get_settings().max_login_attempts or 5))
+    except Exception:
+        return 5
+
+
 def user_login(request):
     if request.user.is_authenticated:
-        if request.user.is_superuser:
-            return redirect('superadmin:admin_list')
-        elif request.user.role in [User.Role.CHEF, User.Role.KITCHEN]:
-            return redirect('chef:dashboard')
-        elif request.user.role == User.Role.CASHIER:
-            return redirect('dashboard:cashier')
-        elif request.user.role == User.Role.WAITER:
-            return redirect('tables:waiter_requests')
-        return redirect('dashboard:index')
+        return _home_redirect_for_user(request.user)
 
     if request.method == 'POST':
+        client_ip = (request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+                     or request.META.get('REMOTE_ADDR') or 'unknown')
+        raw_ident = (request.POST.get('username') or '').strip().lower()
+        lock_key = f"login_fail:{client_ip}:{raw_ident}"
+        max_attempts = _get_max_login_attempts()
+        if cache.get(lock_key, 0) >= max_attempts:
+            messages.error(request, "Too many failed login attempts. Please wait a few minutes and try again.")
+            return render(request, 'accounts/login.html', {'form': CustomLoginForm(request)})
+
         form = CustomLoginForm(request, data=request.POST)
         if form.is_valid():
+            cache.delete(lock_key)
             user = form.get_user()
             if not user.is_active or user.is_suspended:
                 messages.error(request, "This account is inactive or suspended. Please contact your restaurant administrator.")
@@ -44,18 +79,14 @@ def user_login(request):
             emp_str = f" [{user.employee_id}]" if user.employee_id else ""
             messages.success(request, f"Welcome back, {user.first_name or user.username}{emp_str}!")
             next_url = request.GET.get('next') or request.POST.get('next')
-            if not next_url:
-                if user.is_superuser:
-                    return redirect('superadmin:admin_list')
-                elif user.role in [User.Role.CHEF, User.Role.KITCHEN]:
-                    return redirect('chef:dashboard')
-                elif user.role == User.Role.CASHIER:
-                    return redirect('dashboard:cashier')
-                elif user.role == User.Role.WAITER:
-                    return redirect('tables:waiter_requests')
-                return redirect('dashboard:index')
-            return redirect(next_url)
+            if next_url and url_has_allowed_host_and_scheme(
+                next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+            ):
+                return redirect(next_url)
+            return _home_redirect_for_user(user)
         else:
+            fails = cache.get(lock_key, 0) + 1
+            cache.set(lock_key, fails, timeout=300)
             messages.error(
                 request,
                 "Invalid credentials. Please enter your valid Username or Email Address and password."
@@ -293,6 +324,7 @@ def staff_edit(request, user_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER])
 def staff_toggle_duty(request, user_id):
     staff_base = User.objects.exclude(role__in=[User.Role.ADMIN, User.Role.CUSTOMER]).exclude(is_superuser=True)
@@ -303,16 +335,20 @@ def staff_toggle_duty(request, user_id):
             staff_base = staff_base.filter(restaurant__isnull=True)
     staff_member = get_object_or_404(staff_base, id=user_id)
     staff_member.is_on_duty = not staff_member.is_on_duty
-    staff_member.save(update_fields=['is_on_duty'])
+    staff_member.save()
     status = "On Duty" if staff_member.is_on_duty else "Off Duty"
     messages.info(request, f"{staff_member.username} [{staff_member.employee_id}] is now marked {status}.")
     return redirect('accounts:staff_list')
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER])
 def staff_delete(request, user_id):
-    staff_base = User.objects.exclude(is_superuser=True)
+    if not request.user.is_superuser and not getattr(request.user, 'can_manage_staff', True):
+        messages.error(request, "You do not have permission to delete staff accounts.")
+        return redirect('accounts:staff_list')
+    staff_base = User.objects.exclude(role__in=[User.Role.ADMIN, User.Role.CUSTOMER]).exclude(is_superuser=True)
     if not request.user.is_superuser:
         if request.user.restaurant:
             staff_base = staff_base.filter(restaurant=request.user.restaurant)

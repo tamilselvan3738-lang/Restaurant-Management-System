@@ -67,13 +67,24 @@ INSTALLED_APPS = [
     'dashboard.apps.DashboardConfig',
 ]
 
+import importlib.util
+
 ASGI_APPLICATION = 'restaurant_management.asgi.application'
 
-CHANNEL_LAYERS = {
-    'default': {
-        'BACKEND': 'channels.layers.InMemoryChannelLayer',
-    },
-}
+_REDIS_URL = os.getenv('REDIS_URL') or os.getenv('CACHE_URL')
+if _REDIS_URL and importlib.util.find_spec('channels_redis') is not None:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {'hosts': [_REDIS_URL]},
+        }
+    }
+else:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -312,12 +323,16 @@ OTP_RESET_TOKEN_EXPIRY_SECONDS = int(os.getenv('OTP_RESET_TOKEN_EXPIRY_SECONDS',
 OTP_DIGITS_COUNT = int(os.getenv('OTP_DIGITS_COUNT', '4'))
 
 
-# Security Hardening
+# Security Hardening (X_FRAME_OPTIONS = 'SAMEORIGIN' set below)
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
-X_FRAME_OPTIONS = 'DENY'
 CSRF_COOKIE_HTTPONLY = True
 SESSION_COOKIE_HTTPONLY = True
+
+# Razorpay Gateway Configuration (Server-Verified Checkout & Webhooks)
+RAZORPAY_KEY_ID = os.getenv('RAZORPAY_KEY_ID', '')
+RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '')
+RAZORPAY_WEBHOOK_SECRET = os.getenv('RAZORPAY_WEBHOOK_SECRET', '')
 
 # HTTPS, Proxy SSL & CSRF Configuration for Render & Production
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

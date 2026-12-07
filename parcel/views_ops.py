@@ -17,12 +17,15 @@ from billing.models import Invoice, Payment
 from menu.models import MenuItem
 from orders.models import Order
 from orders.services import OrderTransitionError, is_admin_or_manager
-from parcel.models import PackagingItem, ParcelPackingSession, ParcelPickupVerification, ParcelSettings
+from parcel.models import DeliveryAssignment, PackagingItem, ParcelPackingSession, ParcelPickupVerification, ParcelSettings
 from parcel.services import (
     PARCEL_ACTIVE_STATUSES,
+    assign_delivery_partner,
     cancel_parcel_order,
     complete_parcel_packing,
     create_parcel_order_transaction,
+    regenerate_pickup_code,
+    transition_delivery_status,
     transition_parcel_order_status,
     verify_and_complete_parcel_pickup,
 )
@@ -33,7 +36,7 @@ def _get_tenant_restaurant(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.PACKING])
 def parcel_orders_list(request):
     restaurant = _get_tenant_restaurant(request)
     if not restaurant:
@@ -44,8 +47,8 @@ def parcel_orders_list(request):
 
     qs = Order.objects.filter(
         restaurant=restaurant,
-        order_type=Order.OrderType.PARCEL_PICKUP,
-    ).select_related('accepted_by', 'packing_session__packed_by', 'pickup_verification').prefetch_related('items__menu_item', 'invoices')
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+    ).select_related('accepted_by', 'packing_session__packed_by', 'pickup_verification', 'delivery_assignment__delivery_person').prefetch_related('items__menu_item', 'invoices')
 
     if stage == 'active':
         qs = qs.filter(status__in=PARCEL_ACTIVE_STATUSES)
@@ -56,9 +59,9 @@ def parcel_orders_list(request):
     elif stage == 'packing':
         qs = qs.filter(status=Order.Status.PACKING)
     elif stage == 'ready_for_pickup':
-        qs = qs.filter(status__in=[Order.Status.PACKED, Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION])
+        qs = qs.filter(status__in=[Order.Status.PACKED, Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION, Order.Status.READY_FOR_DELIVERY, Order.Status.ASSIGNED_TO_DELIVERY, Order.Status.OUT_FOR_DELIVERY])
     elif stage == 'completed':
-        qs = qs.filter(status__in=[Order.Status.HANDED_OVER, Order.Status.COMPLETED])
+        qs = qs.filter(status__in=[Order.Status.HANDED_OVER, Order.Status.DELIVERED, Order.Status.COMPLETED])
     elif stage == 'cancelled':
         qs = qs.filter(status__in=[Order.Status.CANCELLED, Order.Status.REJECTED])
 
@@ -78,19 +81,27 @@ def parcel_orders_list(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.KITCHEN, User.Role.CHEF])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.KITCHEN, User.Role.CHEF, User.Role.PACKING])
 def parcel_order_detail(request, order_id):
     restaurant = _get_tenant_restaurant(request)
     order = get_object_or_404(
-        Order.objects.select_related('restaurant', 'accepted_by', 'packing_session', 'pickup_verification').prefetch_related('items__menu_item', 'status_history__changed_by', 'invoices__payments'),
+        Order.objects.select_related('restaurant', 'accepted_by', 'packing_session', 'pickup_verification', 'delivery_assignment__delivery_person').prefetch_related('items__menu_item', 'status_history__changed_by', 'invoices__payments'),
         id=order_id,
-        order_type=Order.OrderType.PARCEL_PICKUP,
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
         **({'restaurant': restaurant} if restaurant and not request.user.is_superuser else {}),
     )
     invoice = order.invoices.first()
+    delivery_staff = User.objects.filter(
+        restaurant=order.restaurant,
+        role=User.Role.DELIVERY,
+        is_active=True,
+        is_suspended=False,
+    ).order_by('first_name', 'username') if order.restaurant else User.objects.none()
     return render(request, 'parcel/ops_order_detail.html', {
         'order': order,
         'invoice': invoice,
+        'delivery_staff': delivery_staff,
+        'delivery_assignment': getattr(order, 'delivery_assignment', None),
         'status_history': order.status_history.all()[:40],
         'can_override': is_admin_or_manager(request.user) or request.user.is_superuser,
         'parcel_statuses': [
@@ -120,13 +131,13 @@ def parcel_manual_override(request, order_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER, User.Role.PACKING])
 def parcel_packing_dashboard(request):
     restaurant = _get_tenant_restaurant(request)
     if not restaurant:
         return redirect('dashboard:index')
 
-    base = Order.objects.filter(restaurant=restaurant, order_type=Order.OrderType.PARCEL_PICKUP).select_related('packing_session').prefetch_related('items__menu_item')
+    base = Order.objects.filter(restaurant=restaurant, order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY]).select_related('packing_session').prefetch_related('items__menu_item')
     awaiting_packing = list(base.filter(status=Order.Status.READY_FOR_PACKING).order_by('ready_for_packing_at', 'created_at'))
     packing_in_progress = list(base.filter(status=Order.Status.PACKING).order_by('packing_started_at'))
     packed_orders = list(base.filter(status=Order.Status.PACKED).order_by('-packed_at')[:20])
@@ -151,13 +162,13 @@ def parcel_packing_dashboard(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER, User.Role.PACKING])
 def parcel_packing_detail(request, order_id):
     restaurant = _get_tenant_restaurant(request)
     order = get_object_or_404(
         Order.objects.select_related('restaurant', 'packing_session').prefetch_related('items__menu_item', 'packaging_usages__packaging_item'),
         id=order_id,
-        order_type=Order.OrderType.PARCEL_PICKUP,
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
         **({'restaurant': restaurant} if restaurant and not request.user.is_superuser else {}),
     )
     packing_sess, _ = ParcelPackingSession.objects.get_or_create(order=order, defaults={'restaurant': order.restaurant})
@@ -216,13 +227,13 @@ def parcel_packing_detail(request, order_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.CHEF, User.Role.CASHIER, User.Role.PACKING])
 def parcel_packing_label(request, order_id):
     restaurant = _get_tenant_restaurant(request)
     order = get_object_or_404(
         Order.objects.select_related('restaurant', 'packing_session').prefetch_related('items__menu_item'),
         id=order_id,
-        order_type=Order.OrderType.PARCEL_PICKUP,
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
         **({'restaurant': restaurant} if restaurant and not request.user.is_superuser else {}),
     )
     if hasattr(order, 'packing_session'):
@@ -232,7 +243,7 @@ def parcel_packing_label(request, order_id):
 
 
 @login_required
-@role_required([User.Role.CASHIER, User.Role.ADMIN, User.Role.MANAGER])
+@role_required([User.Role.CASHIER, User.Role.ADMIN, User.Role.MANAGER, User.Role.PACKING])
 def parcel_pickup_verification(request):
     restaurant = _get_tenant_restaurant(request)
     if not restaurant:
@@ -261,6 +272,10 @@ def parcel_pickup_verification(request):
                 order = verify_and_complete_parcel_pickup(order_id, raw_code, request.user, override_reason=override_reason)
                 messages.success(request, f"Physical handover confirmed for Parcel #{order.order_number} ({order.get_status_display()}).")
                 return redirect('parcel:pickup_verification')
+            elif action == 'regenerate_code' and order_id:
+                order, new_code = regenerate_pickup_code(order_id, request.user)
+                messages.success(request, f"Fresh pickup verification code issued for Parcel #{order.order_number}: {new_code}")
+                return redirect(f"{request.path}?q={order.order_number}")
             elif action == 'collect_payment' and order_id:
                 order = get_object_or_404(Order, id=order_id, restaurant=restaurant, order_type=Order.OrderType.PARCEL_PICKUP)
                 inv = order.invoices.first()
@@ -354,3 +369,79 @@ def parcel_cashier_pos(request):
         'accepted_methods': p_settings.accepted_payment_methods or ['CASH', 'UPI', 'CREDIT_CARD', 'DEBIT_CARD'],
         'idempotency_key': str(uuid.uuid4()),
     })
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.PACKING])
+def parcel_assign_delivery(request, order_id):
+    rider_id = request.POST.get('delivery_person_id')
+    try:
+        order, assignment = assign_delivery_partner(order_id, rider_id, request.user)
+        messages.success(
+            request,
+            f"Delivery Order #{order.order_number} assigned to {assignment.delivery_person.get_full_name() or assignment.delivery_person.username}.",
+        )
+    except OrderTransitionError as exc:
+        messages.error(request, exc.message)
+    return redirect('parcel:order_detail', order_id=order_id)
+
+
+@login_required
+@role_required([User.Role.DELIVERY, User.Role.ADMIN, User.Role.MANAGER])
+def delivery_dashboard(request):
+    restaurant = _get_tenant_restaurant(request)
+    if not restaurant:
+        return redirect('dashboard:index')
+
+    base_qs = Order.objects.filter(
+        restaurant=restaurant,
+        order_type=Order.OrderType.DELIVERY,
+    ).select_related('delivery_assignment__delivery_person', 'accepted_by').prefetch_related('items__menu_item', 'invoices')
+
+    if request.user.role == User.Role.DELIVERY:
+        assigned_qs = base_qs.filter(delivery_assignment__delivery_person=request.user)
+    else:
+        assigned_qs = base_qs
+
+    active_deliveries = list(assigned_qs.filter(
+        status__in=[
+            Order.Status.READY_FOR_DELIVERY,
+            Order.Status.ASSIGNED_TO_DELIVERY,
+            Order.Status.OUT_FOR_DELIVERY,
+            Order.Status.DELIVERY_FAILED,
+        ]
+    ).order_by('-created_at'))
+    completed_deliveries = list(assigned_qs.filter(
+        status__in=[Order.Status.DELIVERED, Order.Status.COMPLETED, Order.Status.RETURNED]
+    ).order_by('-updated_at')[:20])
+
+    return render(request, 'parcel/delivery_dashboard.html', {
+        'restaurant': restaurant,
+        'active_deliveries': active_deliveries,
+        'completed_deliveries': completed_deliveries,
+        'delivery_staff': User.objects.filter(restaurant=restaurant, role=User.Role.DELIVERY, is_active=True, is_suspended=False),
+    })
+
+
+@login_required
+@require_POST
+@role_required([User.Role.DELIVERY, User.Role.ADMIN, User.Role.MANAGER])
+def delivery_update_status(request, order_id):
+    to_status = request.POST.get('status', '').strip()
+    otp_code = request.POST.get('otp_code', '').strip()
+    reason = request.POST.get('reason', '').strip()
+    proof_notes = request.POST.get('proof_notes', '').strip()
+    try:
+        order, _ = transition_delivery_status(
+            order_id=order_id,
+            to_status=to_status,
+            actor=request.user,
+            otp_code=otp_code,
+            reason=reason,
+            proof_notes=proof_notes,
+        )
+        messages.success(request, f"Delivery Order #{order.order_number} updated to {order.get_status_display()}.")
+    except OrderTransitionError as exc:
+        messages.error(request, exc.message)
+    return redirect('parcel:delivery_dashboard')

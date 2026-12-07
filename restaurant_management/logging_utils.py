@@ -27,11 +27,16 @@ class SensitiveDataMaskingFilter(logging.Filter):
                 for pattern, repl in SENSITIVE_PATTERNS:
                     msg = pattern.sub(repl, msg)
                 record.msg = msg
-            elif isinstance(record.args, dict):
+
+            if isinstance(record.args, dict):
                 cleaned_args = dict(record.args)
                 for k, v in cleaned_args.items():
                     if any(term in k.lower() for term in ['password', 'otp', 'token', 'secret', 'key', 'pickup_code']):
                         cleaned_args[k] = '[MASKED]'
+                    elif isinstance(v, str):
+                        for pattern, repl in SENSITIVE_PATTERNS:
+                            v = pattern.sub(repl, v)
+                        cleaned_args[k] = v
                 record.args = cleaned_args
             elif isinstance(record.args, tuple):
                 cleaned_args = list(record.args)

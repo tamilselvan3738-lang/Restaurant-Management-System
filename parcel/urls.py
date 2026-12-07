@@ -26,9 +26,15 @@ urlpatterns = [
 
     # Secure Customer Tracking & Webhook (keep fixed prefixes before <qr_token> catch-all)
     path('track/<str:tracking_token>/', views_public.parcel_customer_track, name='customer_track'),
+    path('track/<str:tracking_token>/pickup-qr/', views_public.parcel_customer_pickup_qr, name='customer_pickup_qr'),
     path('track/<str:tracking_token>/live/', views_public.parcel_customer_track_live, name='customer_track_live'),
     path('track/<str:tracking_token>/cancel/', views_public.parcel_customer_cancel, name='customer_cancel'),
     path('webhook/payment/', views_public.parcel_payment_webhook, name='payment_webhook'),
+
+    # Delivery Operations Dashboard & Actions
+    path('delivery/', views_ops.delivery_dashboard, name='delivery_dashboard'),
+    path('delivery/<int:order_id>/status/', views_ops.delivery_update_status, name='delivery_update_status'),
+    path('ops/orders/<int:order_id>/assign-delivery/', views_ops.parcel_assign_delivery, name='assign_delivery'),
 
     # Direct Customer Parcel QR Entry, Cart & Checkout
     path('<str:qr_token>/', views_public.parcel_qr_entry, name='qr_entry'),

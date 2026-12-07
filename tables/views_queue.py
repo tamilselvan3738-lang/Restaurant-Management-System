@@ -7,7 +7,7 @@ from django.http import JsonResponse, HttpResponseBadRequest
 from django.views.decorators.http import require_POST
 from django.db.models import Q, Count
 from django.utils import timezone
-from accounts.models import User
+from accounts.models import User, Restaurant
 from accounts.decorators import role_required
 from accounts.tenant_utils import get_current_restaurant, get_tenant_object_or_404, filter_by_tenant
 from .models import (
@@ -30,6 +30,24 @@ from .forms import WaitingQueueForm
 # 1. CUSTOMER-FACING DIGITAL WAITING LIST & LIVE QUEUE
 # ============================================================================
 
+def _resolve_public_queue_restaurant(request):
+    restaurant = getattr(request, 'restaurant', None)
+    if not restaurant and getattr(request, 'user', None) and request.user.is_authenticated:
+        restaurant = getattr(request.user, 'restaurant', None)
+    if not restaurant:
+        r_code = (request.GET.get('restaurant_code') or request.POST.get('restaurant_code') or request.GET.get('code') or '').strip()
+        r_id = (request.GET.get('restaurant_id') or request.POST.get('restaurant_id') or request.GET.get('restaurant') or '').strip()
+        if r_code:
+            restaurant = Restaurant.objects.filter(code__iexact=r_code, status=Restaurant.RestaurantStatus.ACTIVE).first()
+        elif r_id and r_id.isdigit():
+            restaurant = Restaurant.objects.filter(id=int(r_id), status=Restaurant.RestaurantStatus.ACTIVE).first()
+    if not restaurant:
+        active_qs = Restaurant.objects.filter(status=Restaurant.RestaurantStatus.ACTIVE)
+        if active_qs.count() == 1:
+            restaurant = active_qs.first()
+    return restaurant
+
+
 def public_queue_view(request):
     """
     Public Digital Waiting List Page.
@@ -37,25 +55,30 @@ def public_queue_view(request):
     Shows current restaurant availability, queue length, estimated wait times,
     and a registration form to join the digital queue.
     """
-    restaurant = getattr(request.user, 'restaurant', None) if request.user.is_authenticated else None
+    restaurant = _resolve_public_queue_restaurant(request)
 
     # Check if this browser already has an active waiting queue token
     saved_token = request.session.get('rms_queue_token') or request.COOKIES.get('rms_queue_token')
     existing_entry = None
     if saved_token:
-        existing_entry = TableWaitingQueue.objects.filter(
+        entry_qs = TableWaitingQueue.objects.filter(
             queue_token=saved_token,
             status__in=[
                 TableWaitingQueue.Status.WAITING,
                 TableWaitingQueue.Status.CALLED,
                 TableWaitingQueue.Status.TABLE_ASSIGNED
             ]
-        ).first()
+        )
+        if restaurant:
+            entry_qs = entry_qs.filter(restaurant=restaurant)
+        existing_entry = entry_qs.first()
 
-    # Tables overview
+    # Tables overview (strictly scoped to resolved restaurant)
     tables_qs = DiningTable.objects.filter(is_active=True)
     if restaurant:
-        tables_qs = tables_qs.filter(Q(restaurant=restaurant) | Q(restaurant__isnull=True))
+        tables_qs = tables_qs.filter(restaurant=restaurant)
+    else:
+        tables_qs = tables_qs.none()
 
     total_tables = tables_qs.count()
     available_tables = tables_qs.filter(status=DiningTable.Status.AVAILABLE, sessions__status=CustomerSession.Status.ACTIVE).distinct()
@@ -65,7 +88,9 @@ def public_queue_view(request):
     # Active waiting queue count
     queue_qs = TableWaitingQueue.objects.filter(status=TableWaitingQueue.Status.WAITING)
     if restaurant:
-        queue_qs = queue_qs.filter(Q(restaurant=restaurant) | Q(restaurant__isnull=True))
+        queue_qs = queue_qs.filter(restaurant=restaurant)
+    else:
+        queue_qs = queue_qs.none()
     waiting_groups_count = queue_qs.count()
 
     # Live estimated wait times for standard party sizes
@@ -78,6 +103,7 @@ def public_queue_view(request):
     form = WaitingQueueForm()
 
     context = {
+        'restaurant': restaurant,
         'total_tables': total_tables,
         'available_count': available_count,
         'occupied_count': occupied_count,
@@ -110,11 +136,11 @@ def customer_join_queue(request):
     guest_count = form.cleaned_data['guest_count']
     special_requirements = (form.cleaned_data.get('special_requirements') or '').strip()
 
-    restaurant = getattr(request.user, 'restaurant', None) if request.user.is_authenticated else None
+    restaurant = _resolve_public_queue_restaurant(request)
 
-    # Check for active duplicate entry for the same phone number on the same day
+    # Check for active duplicate entry for the same phone number on the same day within tenant
     today = timezone.now().date()
-    existing_active = TableWaitingQueue.objects.filter(
+    dup_qs = TableWaitingQueue.objects.filter(
         customer_phone=customer_phone,
         created_at__date=today,
         status__in=[
@@ -122,7 +148,10 @@ def customer_join_queue(request):
             TableWaitingQueue.Status.CALLED,
             TableWaitingQueue.Status.TABLE_ASSIGNED
         ]
-    ).first()
+    )
+    if restaurant:
+        dup_qs = dup_qs.filter(restaurant=restaurant)
+    existing_active = dup_qs.first()
 
     if existing_active:
         messages.info(request, f"You already have an active queue ticket ({existing_active.queue_token}). Welcome back!")
@@ -423,6 +452,7 @@ def admin_queue_cancel(request, queue_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER])
 def admin_queue_poll_api(request):
     """
     Live polling endpoint for Admin waiting list management dashboard.

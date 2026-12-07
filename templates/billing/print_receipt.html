@@ -239,6 +239,24 @@
         <span>Service Charge ({{ invoice.service_charge_rate|floatformat:2 }}%)</span>
         <span>{{ RESTAURANT_CURRENCY }}{{ invoice.service_charge_amount|floatformat:2 }}</span>
     </div>
+    {% if invoice.packaging_charge_amount > 0 %}
+    <div class="totals-row">
+        <span>Packaging Fee</span>
+        <span>{{ RESTAURANT_CURRENCY }}{{ invoice.packaging_charge_amount|floatformat:2 }}</span>
+    </div>
+    {% endif %}
+    {% if invoice.delivery_fee_amount > 0 %}
+    <div class="totals-row">
+        <span>Delivery Fee</span>
+        <span>{{ RESTAURANT_CURRENCY }}{{ invoice.delivery_fee_amount|floatformat:2 }}</span>
+    </div>
+    {% endif %}
+    {% if invoice.refund_amount > 0 %}
+    <div class="totals-row">
+        <span>Refund ({{ invoice.get_refund_status_display }})</span>
+        <span>-{{ RESTAURANT_CURRENCY }}{{ invoice.refund_amount|floatformat:2 }}</span>
+    </div>
+    {% endif %}
     {% if invoice.discount_amount > 0 %}
     <div class="totals-row">
         <span>Discount ({{ invoice.discount_notes }})</span>

@@ -1,0 +1,165 @@
+{% extends 'base.html' %}
+{% block title %}QR Security &amp; General Restaurant QR{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1"><i class="bi bi-shield-check me-2" style="color: var(--ma-copper-text);"></i>Smart Table QR Security &amp; General QR</h3>
+            <p class="text-muted small mb-0">Monitor table geofence verifications, revoked QR stickers, and your universal Restaurant QR hub.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{% url 'dashboard:restaurant_settings' %}" class="btn btn-outline-light btn-sm rounded-pill px-3">
+                <i class="bi bi-geo-alt me-1"></i> Configure Geofence Rules
+            </a>
+            <a href="{% url 'tables:table_qr_print_all' %}" class="btn btn-primary btn-sm rounded-pill px-3">
+                <i class="bi bi-qr-code me-1"></i> Table QR Print Center
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        {% if restaurant %}
+        <div class="col-lg-4">
+            <div class="card h-100 border-secondary">
+                <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-qr-code me-2"></i>General Restaurant QR</span>
+                    <span class="badge bg-success">Dine-In / Parcel / Delivery</span>
+                </div>
+                <div class="card-body text-center">
+                    {% if general_qr_base64 %}
+                    <div class="p-3 bg-white rounded-3 d-inline-block mb-3">
+                        <img src="{{ general_qr_base64 }}" alt="General Restaurant QR" style="width: 170px; height: 170px;">
+                    </div>
+                    {% endif %}
+                    <p class="small text-muted mb-2">Place this QR at reception, storefronts, or flyers so guests can choose Dine-In, Takeaway, or Delivery.</p>
+                    {% if general_qr_url %}
+                    <div class="input-group input-group-sm mb-3">
+                        <input type="text" class="form-control font-monospace" value="{{ general_qr_url }}" readonly>
+                        <a href="{{ general_qr_url }}" target="_blank" class="btn btn-outline-secondary">Open</a>
+                    </div>
+                    {% endif %}
+                    <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="regenerate_general_qr">
+                        <button type="submit" class="btn btn-sm btn-outline-warning w-100">
+                            <i class="bi bi-arrow-repeat me-1"></i> Regenerate General QR Token
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="col-lg-{% if restaurant %}8{% else %}12{% endif %}">
+            <div class="card h-100 border-secondary">
+                <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+                    <span><i class="bi bi-activity me-2"></i>Recent QR Security Events</span>
+                    <span class="badge {% if config.location_verification_enabled %}bg-success{% else %}bg-secondary{% endif %}">
+                        Geofence: {% if config.location_verification_enabled %}Enabled ({{ config.geofence_radius_meters }}m){% else %}Off{% endif %}
+                    </span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th>Time</th>
+                                    <th>Table</th>
+                                    <th>Event</th>
+                                    <th>Distance / Accuracy</th>
+                                    <th>Details</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in logs %}
+                                <tr>
+                                    <td class="text-nowrap">{{ log.created_at|date:"M d, H:i:s" }}</td>
+                                    <td>{% if log.table %}{{ log.table.table_number }}{% else %}-{% endif %}</td>
+                                    <td><span class="badge bg-dark border border-secondary">{{ log.get_event_type_display }}</span></td>
+                                    <td>
+                                        {% if log.distance_meters is not None %}{{ log.distance_meters|floatformat:1 }}m{% endif %}
+                                        {% if log.accuracy_meters is not None %} (&plusmn;{{ log.accuracy_meters|floatformat:0 }}m){% endif %}
+                                        {% if log.distance_meters is None and log.accuracy_meters is None %}-{% endif %}
+                                    </td>
+                                    <td>{{ log.details }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="5" class="text-center text-muted py-4">No QR verification events logged yet.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card border-secondary">
+                <div class="card-header fw-semibold">Active Table Authorizations</div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th>Table</th>
+                                    <th>Method</th>
+                                    <th>Staff / Distance</th>
+                                    <th>Expires</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for auth in authorizations %}
+                                <tr>
+                                    <td>{{ auth.table.table_number }}</td>
+                                    <td>{{ auth.get_verified_method_display }}</td>
+                                    <td>{% if auth.verified_by %}{{ auth.verified_by.username }}{% elif auth.distance_meters is not None %}{{ auth.distance_meters|floatformat:1 }}m{% else %}-{% endif %}</td>
+                                    <td>{{ auth.expires_at|date:"M d, H:i" }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="4" class="text-center text-muted py-3">No active device authorizations.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card border-secondary">
+                <div class="card-header fw-semibold">Revoked Table QR Tokens</div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0 small">
+                            <thead>
+                                <tr>
+                                    <th>Table</th>
+                                    <th>Token Prefix</th>
+                                    <th>Revoked By</th>
+                                    <th>Revoked At</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for rev in revoked_tokens %}
+                                <tr>
+                                    <td>{{ rev.table.table_number }}</td>
+                                    <td class="font-monospace">{{ rev.token|truncatechars:14 }}</td>
+                                    <td>{% if rev.revoked_by %}{{ rev.revoked_by.username }}{% else %}System{% endif %}</td>
+                                    <td>{{ rev.revoked_at|date:"M d, H:i" }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr><td colspan="4" class="text-center text-muted py-3">No revoked table QR tokens yet.</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

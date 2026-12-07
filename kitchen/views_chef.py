@@ -292,7 +292,7 @@ def chef_order_list(request, status_filter=None):
 @chef_required
 def chef_order_detail(request, order_id):
     profile = get_chef_profile(request.user)
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
 
     order_qs = Order.objects.select_related('table', 'session', 'server').prefetch_related('items__menu_item')
     if restaurant and not request.user.is_superuser:
@@ -385,7 +385,7 @@ def chef_accept_order(request, order_id):
 @require_POST
 def chef_reject_order(request, order_id):
     profile = get_chef_profile(request.user)
-    if not profile.can_reject_orders and not request.user.is_admin_or_manager and not request.user.is_superuser:
+    if not profile.can_reject_orders and not request.user.is_strict_admin_or_manager and not request.user.is_superuser:
         messages.error(request, "Permission denied: you are not authorized to reject orders.")
         return redirect('chef:order_detail', order_id=order_id)
 
@@ -568,10 +568,12 @@ def chef_cancel_item(request, item_id):
         messages.error(request, "Permission denied to cancel food items.")
         return redirect('chef:dashboard')
 
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
     item_filter = {'id': item_id}
-    if restaurant and not request.user.is_superuser:
+    if restaurant:
         item_filter['order__restaurant'] = restaurant
+    elif not request.user.is_superuser:
+        raise Http404("Tenant context required.")
     item = get_object_or_404(OrderItem.objects.select_related('order', 'menu_item'), **item_filter)
     order = item.order
     reason_code = request.POST.get('reason_code', 'Other')
@@ -646,7 +648,7 @@ def chef_cancel_item(request, item_id):
 
         # Notify Admin / Floor Staff
         KitchenNotification.objects.create(
-            restaurant=get_user_restaurant(request.user),
+            restaurant=order.restaurant or get_user_restaurant(request.user, request=request),
             notification_type=KitchenNotification.NotificationType.ORDER_CANCELLED,
             title=f"Item Cancelled: {item.menu_item.name}",
             message=f"Kitchen cancelled {item.quantity}x {item.menu_item.name} for {order.order_number}. Reason: {full_reason}",
@@ -681,10 +683,12 @@ def chef_request_order_cancel(request, order_id):
         messages.error(request, "Permission denied to request order cancellation.")
         return redirect('chef:order_detail', order_id=order_id)
 
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
     order_filter = {'id': order_id}
-    if restaurant and not request.user.is_superuser:
+    if restaurant:
         order_filter['restaurant'] = restaurant
+    elif not request.user.is_superuser:
+        raise Http404("Tenant context required.")
     order = get_object_or_404(Order, **order_filter)
     reason = request.POST.get('reason', '').strip()
     if not reason:
@@ -726,7 +730,7 @@ def chef_request_order_cancel(request, order_id):
 
             # Notification
             KitchenNotification.objects.create(
-                restaurant=get_user_restaurant(request.user),
+                restaurant=order.restaurant or get_user_restaurant(request.user, request=request),
                 notification_type=KitchenNotification.NotificationType.ORDER_CANCELLED,
                 title=f"Order Cancelled: {order.order_number}",
                 message=f"Entire order {order.order_number} cancelled by Chef {request.user.get_full_name()}. Reason: {reason}",
@@ -784,11 +788,16 @@ def chef_cancellations(request):
 @chef_required
 def chef_notifications(request):
     profile = get_chef_profile(request.user)
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
 
-    notifications_qs = KitchenNotification.objects.filter(
-        Q(restaurant=restaurant) | Q(restaurant__isnull=True)
-    ).select_related('related_order').order_by('-created_at')
+    if restaurant:
+        notifications_qs = KitchenNotification.objects.filter(
+            restaurant=restaurant
+        ).select_related('related_order').order_by('-created_at')
+    elif request.user.is_superuser:
+        notifications_qs = KitchenNotification.objects.select_related('related_order').order_by('-created_at')
+    else:
+        notifications_qs = KitchenNotification.objects.none()
 
     unread_count = notifications_qs.filter(is_read=False).count()
 
@@ -807,10 +816,12 @@ def chef_notifications(request):
 @chef_required
 @require_POST
 def chef_mark_notification_read(request, notif_id):
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
     notif_filter = {'id': notif_id}
-    if restaurant and not request.user.is_superuser:
+    if restaurant:
         notif_filter['restaurant'] = restaurant
+    elif not request.user.is_superuser:
+        raise Http404("Tenant context required.")
     notif = get_object_or_404(KitchenNotification, **notif_filter)
     notif.is_read = True
     notif.save(update_fields=['is_read'])
@@ -822,11 +833,11 @@ def chef_mark_notification_read(request, notif_id):
 @chef_required
 @require_POST
 def chef_mark_all_read(request):
-    restaurant = get_user_restaurant(request.user)
-    KitchenNotification.objects.filter(
-        Q(restaurant=restaurant) | Q(restaurant__isnull=True),
-        is_read=False
-    ).update(is_read=True)
+    restaurant = get_user_restaurant(request.user, request=request)
+    if restaurant:
+        KitchenNotification.objects.filter(restaurant=restaurant, is_read=False).update(is_read=True)
+    elif request.user.is_superuser:
+        KitchenNotification.objects.filter(is_read=False).update(is_read=True)
     if request.headers.get('x-requested-with') == 'XMLHttpRequest':
         return JsonResponse({'success': True})
     messages.success(request, "All notifications marked as read.")
@@ -839,7 +850,7 @@ def chef_mark_all_read(request):
 @chef_required
 def chef_report_unavailable(request):
     profile = get_chef_profile(request.user)
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
 
     if request.method == 'POST':
         if not profile.can_report_unavailable and not request.user.is_superuser:
@@ -853,11 +864,13 @@ def chef_report_unavailable(request):
             messages.error(request, "Please select an item and provide a reason.")
         else:
             item_filter = {'id': item_id}
-            if restaurant and not request.user.is_superuser:
+            if restaurant:
                 item_filter['restaurant'] = restaurant
+            elif not request.user.is_superuser:
+                raise Http404("Tenant context required.")
             menu_item = get_object_or_404(MenuItem, **item_filter)
             report = ItemAvailabilityReport.objects.create(
-                restaurant=restaurant,
+                restaurant=restaurant or menu_item.restaurant,
                 menu_item=menu_item,
                 reported_by=request.user,
                 reason=reason,
@@ -866,7 +879,7 @@ def chef_report_unavailable(request):
 
             # Notify Admin
             KitchenNotification.objects.create(
-                restaurant=restaurant,
+                restaurant=restaurant or menu_item.restaurant,
                 notification_type=KitchenNotification.NotificationType.ITEM_UNAVAILABLE,
                 title=f"Item Shortage Report: {menu_item.name}",
                 message=f"Kitchen reported {menu_item.name} as unavailable: '{reason}'. Awaiting admin approval to take off digital menu.",
@@ -875,10 +888,15 @@ def chef_report_unavailable(request):
             messages.success(request, f"Report for '{menu_item.name}' submitted to Restaurant Admin.")
             return redirect('chef:report_unavailable')
 
-    menu_items = MenuItem.objects.filter(is_available=True).order_by('category__name', 'name')
-    past_reports = ItemAvailabilityReport.objects.filter(
-        Q(restaurant=restaurant) | Q(restaurant__isnull=True)
-    ).select_related('menu_item', 'reported_by', 'reviewed_by').order_by('-created_at')[:20]
+    if restaurant:
+        menu_items = MenuItem.objects.filter(restaurant=restaurant, is_available=True).order_by('category__name', 'name')
+        past_reports = ItemAvailabilityReport.objects.filter(restaurant=restaurant).select_related('menu_item', 'reported_by', 'reviewed_by').order_by('-created_at')[:20]
+    elif request.user.is_superuser:
+        menu_items = MenuItem.objects.filter(is_available=True).order_by('category__name', 'name')
+        past_reports = ItemAvailabilityReport.objects.select_related('menu_item', 'reported_by', 'reviewed_by').order_by('-created_at')[:20]
+    else:
+        menu_items = MenuItem.objects.none()
+        past_reports = ItemAvailabilityReport.objects.none()
 
     context = {
         'profile': profile,

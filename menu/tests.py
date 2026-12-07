@@ -301,3 +301,37 @@ class MenuActiveDeactiveTests(TestCase):
         list_html = list_resp.content.decode('utf-8')
         self.assertNotIn('Cost:', list_html)
         self.assertNotIn('margin', list_html)
+
+    def test_menu_item_form_renders_diet_and_parcel_fields_and_defaults_optional_diet_type(self):
+        self.client.force_login(self.admin)
+        get_resp = self.client.get(reverse('menu:item_create'))
+        self.assertEqual(get_resp.status_code, 200)
+        html = get_resp.content.decode('utf-8')
+        self.assertIn('name="diet_type"', html)
+        self.assertIn('name="is_available_for_parcel"', html)
+
+        # Submitting without diet_type or is_available_for_parcel must succeed without validation error
+        post_ok = self.client.post(reverse('menu:item_create'), {
+            'category': self.cat_active.id,
+            'name': 'Truffle Arancini',
+            'price': '16.50',
+            'is_available': 'on',
+        })
+        self.assertEqual(post_ok.status_code, 302)
+        created = MenuItem.objects.get(restaurant=self.restaurant, name='Truffle Arancini')
+        self.assertEqual(created.diet_type, 'UNSPECIFIED')
+        self.assertFalse(created.is_available_for_parcel)
+
+        # Submitting with explicit diet_type and parcel flag persists both
+        post_parcel = self.client.post(reverse('menu:item_create'), {
+            'category': self.cat_active.id,
+            'name': 'Herb Focaccia Box',
+            'price': '12.00',
+            'diet_type': 'VEG',
+            'is_available': 'on',
+            'is_available_for_parcel': 'on',
+        })
+        self.assertEqual(post_parcel.status_code, 302)
+        parcel_item = MenuItem.objects.get(restaurant=self.restaurant, name='Herb Focaccia Box')
+        self.assertEqual(parcel_item.diet_type, 'VEG')
+        self.assertTrue(parcel_item.is_available_for_parcel)

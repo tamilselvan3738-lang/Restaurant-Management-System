@@ -1,11 +1,15 @@
+import csv
+import io
+import json
 from decimal import Decimal
 from datetime import datetime, timedelta
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import JsonResponse, Http404
+from django.http import JsonResponse, Http404, HttpResponse
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.utils import timezone
 from django.db.models import Sum, Avg, Count, Max, Q, F
+from django.db.models.functions import TruncDate
 from accounts.models import User, Restaurant
 from orders.models import Order, OrderItem, ExtraFoodOrderLog
 from tables.models import DiningTable, Reservation, CustomerSession
@@ -23,10 +27,16 @@ def index(request):
     # Role-based redirection
     if user.role in [User.Role.CHEF, User.Role.KITCHEN] and not user.is_superuser:
         return redirect('chef:dashboard')
+    if user.role == User.Role.PACKING and not user.is_superuser:
+        return redirect('parcel:packing_dashboard')
+    if user.role == User.Role.DELIVERY and not user.is_superuser:
+        return redirect('parcel:delivery_dashboard')
     if user.role == User.Role.CASHIER and not user.is_superuser:
         return redirect('dashboard:cashier')
     if user.role == User.Role.WAITER and not user.is_superuser:
         return redirect('tables:waiter_requests')
+    if user.role == User.Role.CUSTOMER and not user.is_superuser:
+        return redirect('accounts:profile')
 
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -204,11 +214,12 @@ def index(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
 def customers_view(request):
     """Customer Directory & Management View with Calendar & Payment Method Filtering strictly scoped by tenant."""
-    if request.user.role == User.Role.CASHIER and not request.user.is_superuser:
-        messages.warning(request, "Access restricted: Cashier accounts do not have permission to access Guests & Hospitality.")
-        return redirect('dashboard:cashier')
+    if not request.user.is_superuser and not getattr(request.user, 'can_view_financials', True):
+        messages.warning(request, "Access restricted: Your account does not have permission to access Guests & Hospitality.")
+        return redirect('dashboard:index')
 
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -530,33 +541,52 @@ def customers_view(request):
     return render(request, 'dashboard/customers.html', context)
 
 
-@login_required
-def analytics_view(request):
-    """Sales & Analytics Executive Report strictly scoped by tenant."""
-    if request.user.role == User.Role.CASHIER and not request.user.is_superuser:
-        messages.warning(request, "Access restricted: Cashier accounts do not have permission to access Analytics & System Reports.")
-        return redirect('dashboard:cashier')
-
+def _build_analytics_context(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
-
     today = timezone.localdate()
+
+    period = request.GET.get('period', '30d')
+    start_str = request.GET.get('start_date', '').strip()
+    end_str = request.GET.get('end_date', '').strip()
+
+    if period == 'today':
+        start_date, end_date = today, today
+    elif period == '7d':
+        start_date, end_date = today - timedelta(days=6), today
+    elif period == 'month':
+        start_date, end_date = today.replace(day=1), today
+    elif period == 'custom' and start_str and end_str:
+        try:
+            start_date = datetime.strptime(start_str, '%Y-%m-%d').date()
+            end_date = datetime.strptime(end_str, '%Y-%m-%d').date()
+            if end_date < start_date:
+                start_date, end_date = end_date, start_date
+        except ValueError:
+            period = '30d'
+            start_date, end_date = today - timedelta(days=29), today
+    else:
+        period = '30d'
+        start_date, end_date = today - timedelta(days=29), today
 
     if restaurant:
         inv_base = Invoice.objects.filter(restaurant=restaurant)
         orders_base = Order.objects.filter(restaurant=restaurant)
         cat_base = Category.objects.filter(restaurant=restaurant)
         items_base = OrderItem.objects.filter(order__restaurant=restaurant)
+        pay_base = Payment.objects.filter(restaurant=restaurant, status=Payment.Status.COMPLETED)
     elif request.user.is_superuser and not is_impersonating:
         inv_base = Invoice.objects.all()
         orders_base = Order.objects.all()
         cat_base = Category.objects.all()
         items_base = OrderItem.objects.all()
+        pay_base = Payment.objects.filter(status=Payment.Status.COMPLETED)
     else:
         inv_base = Invoice.objects.none()
         orders_base = Order.objects.none()
         cat_base = Category.objects.none()
         items_base = OrderItem.objects.none()
+        pay_base = Payment.objects.none()
 
     today_invoices = inv_base.filter(paid_at__date=today, status=Invoice.Status.PAID)
     today_revenue = today_invoices.aggregate(total=Sum('total_amount'))['total'] or Decimal('0.00')
@@ -568,41 +598,192 @@ def analytics_view(request):
     total_lifetime_revenue = all_paid_invoices.aggregate(total=Sum('total_amount'))['total'] or monthly_revenue
     avg_order_value = all_paid_invoices.aggregate(avg=Avg('total_amount'))['avg'] or Decimal('0.00')
 
-    # Top selling dishes
-    top_dishes = items_base.values('menu_item__name', 'menu_item__price')\
-        .annotate(total_qty=Sum('quantity'), total_sales=Sum(F('quantity') * F('unit_price')))\
-        .order_by('-total_qty')[:6]
+    period_orders = orders_base.filter(created_at__date__gte=start_date, created_at__date__lte=end_date)
+    period_paid = inv_base.filter(status=Invoice.Status.PAID, created_at__date__gte=start_date, created_at__date__lte=end_date)
+    period_revenue = period_paid.aggregate(total=Sum('total_amount'))['total'] or Decimal('0.00')
+    tax_collected = period_paid.aggregate(total=Sum('tax_amount'))['total'] or Decimal('0.00')
+    service_charge_collected = period_paid.aggregate(total=Sum('service_charge_amount'))['total'] or Decimal('0.00')
+    packaging_fees = period_paid.aggregate(total=Sum('packaging_charge_amount'))['total'] or Decimal('0.00')
+    delivery_fees = period_paid.aggregate(total=Sum('delivery_fee_amount'))['total'] or Decimal('0.00')
+    discounts_given = inv_base.filter(created_at__date__gte=start_date, created_at__date__lte=end_date).aggregate(total=Sum('discount_amount'))['total'] or Decimal('0.00')
+    refunds_issued = inv_base.filter(refund_status='COMPLETED', created_at__date__gte=start_date, created_at__date__lte=end_date).aggregate(total=Sum('refund_amount'))['total'] or Decimal('0.00')
 
-    # Category breakdown
+    # Payment method distribution within range
+    period_payments = pay_base.filter(payment_date__date__gte=start_date, payment_date__date__lte=end_date)
+    payment_breakdown = list(
+        period_payments.values('payment_method').annotate(total=Sum('amount'), tx_count=Count('id')).order_by('-total')
+    )
+
+    # Daily revenue trend across selected range
+    daily_rows = (
+        period_paid.annotate(day=TruncDate('created_at'))
+        .values('day')
+        .annotate(day_total=Sum('total_amount'))
+        .order_by('day')
+    )
+    daily_map = {r['day']: float(r['day_total'] or 0) for r in daily_rows if r['day']}
+    span_days = min(31, (end_date - start_date).days + 1)
+    trend_labels = []
+    trend_values = []
+    for offset in range(span_days):
+        d = end_date - timedelta(days=span_days - 1 - offset)
+        trend_labels.append(d.strftime('%b %d'))
+        trend_values.append(round(daily_map.get(d, 0.0), 2))
+
+    top_dishes = list(
+        items_base.filter(order__created_at__date__gte=start_date, order__created_at__date__lte=end_date)
+        .exclude(status__in=['CANCELLED', 'UNAVAILABLE'])
+        .values('menu_item__name', 'menu_item__price')
+        .annotate(total_qty=Sum('quantity'), total_sales=Sum(F('quantity') * F('unit_price')))
+        .order_by('-total_qty')[:8]
+    )
+
     categories_stats = cat_base.annotate(items_count=Count('items'))
 
-    # Order type breakdown
-    dine_in_count = orders_base.filter(order_type=Order.OrderType.DINE_IN).count()
-    takeaway_count = orders_base.filter(order_type=Order.OrderType.TAKEAWAY).count()
-    delivery_count = orders_base.filter(order_type=Order.OrderType.DELIVERY).count()
+    dine_in_count = period_orders.filter(order_type=Order.OrderType.DINE_IN).count()
+    takeaway_count = period_orders.filter(order_type__in=[Order.OrderType.TAKEAWAY, Order.OrderType.PARCEL_PICKUP]).count()
+    delivery_count = period_orders.filter(order_type=Order.OrderType.DELIVERY).count()
 
-    context = {
+    # Staff & Delivery Metrics
+    staff_perf = list(
+        period_orders.filter(accepted_by__isnull=False)
+        .values('accepted_by__username', 'accepted_by__first_name', 'accepted_by__last_name', 'accepted_by__role')
+        .annotate(orders_handled=Count('id'), revenue_handled=Sum('total_amount'))
+        .order_by('-orders_handled')[:6]
+    )
+    delivery_delivered = period_orders.filter(order_type=Order.OrderType.DELIVERY, status__in=[Order.Status.DELIVERED, Order.Status.COMPLETED]).count()
+    delivery_failed = period_orders.filter(order_type=Order.OrderType.DELIVERY, status__in=[Order.Status.DELIVERY_FAILED, Order.Status.RETURNED]).count()
+
+    return {
+        'restaurant': restaurant,
         'today': today,
+        'period': period,
+        'start_date': start_date,
+        'end_date': end_date,
         'today_revenue': today_revenue,
         'monthly_revenue': monthly_revenue,
+        'period_revenue': period_revenue,
         'total_lifetime_revenue': total_lifetime_revenue,
         'avg_order_value': round(avg_order_value, 2),
+        'tax_collected': tax_collected,
+        'service_charge_collected': service_charge_collected,
+        'packaging_fees': packaging_fees,
+        'delivery_fees': delivery_fees,
+        'discounts_given': discounts_given,
+        'refunds_issued': refunds_issued,
+        'payment_breakdown': payment_breakdown,
+        'trend_labels_json': json.dumps(trend_labels),
+        'trend_values_json': json.dumps(trend_values),
         'top_dishes': top_dishes,
         'categories_stats': categories_stats,
         'dine_in_count': dine_in_count,
         'takeaway_count': takeaway_count,
         'delivery_count': delivery_count,
-        'total_orders': orders_base.count(),
+        'total_orders': period_orders.count(),
+        'staff_performance': staff_perf,
+        'delivery_delivered': delivery_delivered,
+        'delivery_failed': delivery_failed,
     }
-    return render(request, 'dashboard/analytics.html', context)
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def analytics_view(request):
+    """Sales & Analytics Executive Report strictly scoped by tenant and date filter."""
+    if not request.user.is_superuser and not getattr(request.user, 'can_view_financials', True):
+        messages.warning(request, "Access restricted: Your account does not have permission to access Analytics & System Reports.")
+        return redirect('dashboard:index')
+    return render(request, 'dashboard/analytics.html', _build_analytics_context(request))
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def analytics_export_csv(request):
+    if not request.user.is_superuser and not getattr(request.user, 'can_view_financials', True):
+        return HttpResponse(status=403)
+    ctx = _build_analytics_context(request)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    rest_name = ctx['restaurant'].name if ctx['restaurant'] else 'Platform Summary'
+    writer.writerow(['Growwpark Analytics Report', rest_name, f"{ctx['start_date']} to {ctx['end_date']}"])
+    writer.writerow([])
+    writer.writerow(['Metric', 'Value'])
+    writer.writerow(['Period Revenue', f"{ctx['period_revenue']:.2f}"])
+    writer.writerow(['Today Revenue', f"{ctx['today_revenue']:.2f}"])
+    writer.writerow(['Monthly Revenue', f"{ctx['monthly_revenue']:.2f}"])
+    writer.writerow(['Average Order Value', f"{ctx['avg_order_value']:.2f}"])
+    writer.writerow(['Tax Collected', f"{ctx['tax_collected']:.2f}"])
+    writer.writerow(['Service Charges', f"{ctx['service_charge_collected']:.2f}"])
+    writer.writerow(['Packaging Fees', f"{ctx['packaging_fees']:.2f}"])
+    writer.writerow(['Delivery Fees', f"{ctx['delivery_fees']:.2f}"])
+    writer.writerow(['Discounts Given', f"{ctx['discounts_given']:.2f}"])
+    writer.writerow(['Refunds Issued', f"{ctx['refunds_issued']:.2f}"])
+    writer.writerow(['Dine-In Orders', ctx['dine_in_count']])
+    writer.writerow(['Takeaway / Parcel Orders', ctx['takeaway_count']])
+    writer.writerow(['Delivery Orders', ctx['delivery_count']])
+    writer.writerow([])
+    writer.writerow(['Top Selling Dish', 'Unit Price', 'Qty Sold', 'Gross Sales'])
+    for d in ctx['top_dishes']:
+        writer.writerow([d['menu_item__name'], d['menu_item__price'], d['total_qty'], d['total_sales']])
+
+    resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="analytics_{ctx["start_date"]}_{ctx["end_date"]}.csv"'
+    return resp
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def analytics_export_pdf(request):
+    if not request.user.is_superuser and not getattr(request.user, 'can_view_financials', True):
+        return HttpResponse(status=403)
+    from PIL import Image, ImageDraw
+    ctx = _build_analytics_context(request)
+    rest_name = ctx['restaurant'].name if ctx['restaurant'] else 'Growwpark Platform'
+
+    img = Image.new('RGB', (1240, 1754), '#FFFFFF')
+    draw = ImageDraw.Draw(img)
+    y = 60
+    draw.text((60, y), f"GROWWPARK ANALYTICS REPORT - {rest_name.upper()}", fill='#191520')
+    y += 36
+    draw.text((60, y), f"Date Range: {ctx['start_date']} to {ctx['end_date']} | Generated: {ctx['today']}", fill='#49404F')
+    y += 50
+
+    rows = [
+        ("Period Revenue", f"{ctx['period_revenue']:.2f}"),
+        ("Today's Revenue", f"{ctx['today_revenue']:.2f}"),
+        ("Monthly Revenue", f"{ctx['monthly_revenue']:.2f}"),
+        ("Average Order Value", f"{ctx['avg_order_value']:.2f}"),
+        ("Total Orders Placed", str(ctx['total_orders'])),
+        ("Dine-In / Parcel / Delivery", f"{ctx['dine_in_count']} / {ctx['takeaway_count']} / {ctx['delivery_count']}"),
+        ("Tax Collected", f"{ctx['tax_collected']:.2f}"),
+        ("Service Charge Collected", f"{ctx['service_charge_collected']:.2f}"),
+        ("Packaging & Delivery Fees", f"{ctx['packaging_fees'] + ctx['delivery_fees']:.2f}"),
+        ("Discounts Given", f"{ctx['discounts_given']:.2f}"),
+        ("Refunds Completed", f"{ctx['refunds_issued']:.2f}"),
+    ]
+    for label, val in rows:
+        draw.text((60, y), f"{label}:", fill='#211B2B')
+        draw.text((520, y), val, fill='#24534E')
+        y += 32
+
+    y += 30
+    draw.text((60, y), "TOP SELLING DISHES", fill='#B77B60')
+    y += 30
+    for d in ctx['top_dishes'][:10]:
+        draw.text((60, y), f"- {d['menu_item__name']} (Qty: {d['total_qty']}) -> Gross: {d['total_sales']}", fill='#191520')
+        y += 28
+
+    pdf_buf = io.BytesIO()
+    img.save(pdf_buf, format='PDF', resolution=150.0)
+    resp = HttpResponse(pdf_buf.getvalue(), content_type='application/pdf')
+    resp['Content-Disposition'] = f'attachment; filename="analytics_{ctx["start_date"]}_{ctx["end_date"]}.pdf"'
+    return resp
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
 def reviews_view(request):
     """Customer Reviews & Feedback Ratings View strictly scoped by tenant."""
-    if request.user.role == User.Role.CASHIER and not request.user.is_superuser:
-        messages.warning(request, "Access restricted: Cashier accounts do not have permission to access Reviews.")
-        return redirect('dashboard:cashier')
 
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -643,6 +824,7 @@ def reviews_view(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN, User.Role.PACKING, User.Role.DELIVERY])
 def notifications_view(request):
     """Real-Time Notifications & Activity Log strictly filtered by restaurant tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
@@ -673,6 +855,9 @@ def notifications_view(request):
     recent_bill_reqs = bill_reqs_qs[:15]
     recent_extra_food = extra_food_qs[:15]
 
+    from superadmin.models import RestaurantConfig
+    curr_sym = RestaurantConfig.get_config(restaurant).currency if restaurant else '$'
+
     events = []
     for br in recent_bill_reqs:
         table_num = br.table.table_number if br.table else 'N/A'
@@ -682,7 +867,7 @@ def notifications_view(request):
             'icon': 'bi-bell-fill',
             'color': 'warning',
             'title': f"Bill Requested: Table {table_num}",
-            'desc': f"{cust_name} at Table {table_num} requested their bill of ₹{br.total_amount} [Status: {br.get_status_display()}]",
+            'desc': f"{cust_name} at Table {table_num} requested their bill of {curr_sym}{br.total_amount} [Status: {br.get_status_display()}]",
             'time': br.requested_at,
             'link': f"/billing/requests/{br.id}/",
         })
@@ -694,7 +879,7 @@ def notifications_view(request):
             'icon': 'bi-fire',
             'color': 'warning',
             'title': f"Extra Food Ordered: Table {table_str}",
-            'desc': f"{ef.added_by_name} added extra {ef.quantity}x {ef.item_name} for Table {table_str} (₹{ef.total_price})",
+            'desc': f"{ef.added_by_name} added extra {ef.quantity}x {ef.item_name} for Table {table_str} ({curr_sym}{ef.total_price})",
             'time': ef.created_at,
             'link': f"/orders/{ef.order_id}/",
         })
@@ -706,7 +891,7 @@ def notifications_view(request):
             'icon': 'bi-bag-check-fill',
             'color': 'primary',
             'title': f"Order {o.order_number} ({table_str})",
-            'desc': f"{o.customer_name} placed order for ₹{o.total_amount} [{o.get_status_display()}]",
+            'desc': f"{o.customer_name} placed order for {curr_sym}{o.total_amount} [{o.get_status_display()}]",
             'time': o.created_at,
             'link': f"/orders/{o.id}/",
         })
@@ -718,10 +903,10 @@ def notifications_view(request):
             'type': 'payment',
             'icon': 'bi-cash-coin',
             'color': 'success',
-            'title': f"Payment Received: ₹{p.amount}",
+            'title': f"Payment Received: {curr_sym}{p.amount}",
             'desc': f"Settled via {p.get_payment_method_display()} for {table_str}",
             'time': p.payment_date,
-            'link': f"/billing/invoices/{p.invoice_id}/",
+            'link': f"/billing/{p.invoice_id}/",
         })
 
     for s in recent_sessions:
@@ -746,6 +931,7 @@ def notifications_view(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def cashier_dashboard(request):
     """Dedicated Cashier Operations Desk strictly scoped by restaurant tenant."""
     today = timezone.localdate()
@@ -827,3 +1013,76 @@ def cashier_dashboard(request):
         'table_filter': table_filter,
     }
     return render(request, 'dashboard/cashier.html', context)
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def restaurant_settings_view(request):
+    """Tenant-scoped Restaurant Profile, Hours, Holidays, Fulfilment, Charges & Smart QR Security Settings."""
+    import base64
+    from superadmin.models import RestaurantConfig
+    from .forms import TenantRestaurantSettingsForm
+
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    if not restaurant:
+        messages.info(request, "Please impersonate or assign a restaurant tenant to edit tenant-specific settings.")
+        return redirect('superadmin:general_settings' if request.user.is_superuser else 'dashboard:index')
+
+    config = RestaurantConfig.get_config(restaurant)
+
+    if request.method == 'POST':
+        form = TenantRestaurantSettingsForm(request.POST, request.FILES, instance=config, restaurant=restaurant)
+        if form.is_valid():
+            cfg = form.save()
+            # Sync primary restaurant profile fields & logo safely
+            rest_changed = False
+            if cfg.restaurant_name and cfg.restaurant_name != restaurant.name:
+                if not Restaurant.objects.filter(name=cfg.restaurant_name).exclude(pk=restaurant.pk).exists():
+                    restaurant.name = cfg.restaurant_name
+                    rest_changed = True
+            for field_name in ('phone', 'email', 'address'):
+                val = getattr(cfg, field_name, '')
+                if val != getattr(restaurant, field_name, ''):
+                    setattr(restaurant, field_name, val)
+                    rest_changed = True
+
+            if request.POST.get('remove_restaurant_logo') == '1':
+                if restaurant.logo:
+                    try:
+                        if restaurant.logo.storage.exists(restaurant.logo.name):
+                            restaurant.logo.delete(save=False)
+                    except Exception:
+                        pass
+                    restaurant.logo = None
+                restaurant.logo_base64 = ''
+                rest_changed = True
+            else:
+                logo_file = form.cleaned_data.get('restaurant_logo')
+                if logo_file:
+                    restaurant.logo = logo_file
+                    try:
+                        logo_file.seek(0)
+                        raw = logo_file.read()
+                        logo_file.seek(0)
+                        ext = (logo_file.name.rsplit('.', 1)[-1] or '').lower()
+                        mime = 'image/svg+xml' if ext == 'svg' else ('image/png' if ext == 'png' else ('image/webp' if ext == 'webp' else 'image/jpeg'))
+                        restaurant.logo_base64 = f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+                    except Exception:
+                        pass
+                    rest_changed = True
+
+            if rest_changed:
+                restaurant.save()
+
+            messages.success(request, f"Settings saved for {restaurant.name}.")
+            return redirect('dashboard:restaurant_settings')
+        else:
+            messages.error(request, "Please correct the errors in your restaurant settings.")
+    else:
+        form = TenantRestaurantSettingsForm(instance=config, restaurant=restaurant)
+
+    return render(request, 'dashboard/restaurant_settings.html', {
+        'form': form,
+        'config': config,
+        'restaurant': restaurant,
+    })

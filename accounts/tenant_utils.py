@@ -106,7 +106,7 @@ def get_tenant_object_or_404(model_class, request, **kwargs):
                 rel_found = True
 
             if rel_found:
-                q_rel = Q(**kwargs) & (q_entities | Q(restaurant__isnull=True))
+                q_rel = Q(**kwargs) & q_entities
                 candidate = qs.filter(q_rel).first()
                 if candidate:
                     if hasattr(candidate, 'restaurant') and candidate.restaurant is None:
@@ -128,7 +128,7 @@ def get_tenant_object_or_404(model_class, request, **kwargs):
     elif 'category' in fields:
         filter_kwargs = {'category__restaurant': restaurant, **kwargs}
     else:
-        filter_kwargs = kwargs
+        raise Http404("Tenant ownership cannot be verified for this resource.")
 
     return get_object_or_404(model_class, **filter_kwargs)
 

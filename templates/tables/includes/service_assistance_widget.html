@@ -745,7 +745,7 @@
                     `;
                 }
 
-                // Auto-close popup message and modal automatically after 2 seconds (2000ms)
+                // Auto-close popup message and modal automatically after 1 second (1000ms)
                 if (window._serviceAlertTimer) {
                     clearTimeout(window._serviceAlertTimer);
                 }
@@ -770,7 +770,7 @@
                         }
                     }
                     window._serviceAlertTimer = null;
-                }, 2000);
+                }, 1000);
 
                 pollServiceStatus();
             } else {

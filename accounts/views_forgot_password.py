@@ -105,7 +105,7 @@ def forgot_password_channel(request):
     recovery_user_id = request.session.get('recovery_user_id')
     recovery_user = None
     if recovery_user_id:
-        recovery_user = User.objects.filter(id=recovery_user_id, is_active=True).first()
+        recovery_user = User.objects.filter(id=recovery_user_id, is_active=True, is_suspended=False).first()
 
     # If GET request and no valid recovery_user, require username verification first
     if request.method == 'GET' and not recovery_user:
@@ -123,12 +123,12 @@ def forgot_password_channel(request):
             if not user:
                 if channel == 'EMAIL':
                     email = form.cleaned_data['email']
-                    user = User.objects.filter(email__iexact=email, is_active=True).first()
+                    user = User.objects.filter(email__iexact=email, is_active=True, is_suspended=False).first()
                 elif channel == 'SMS':
                     phone = form.cleaned_data['phone_number']
                     cleaned_digits = re.sub(r'\D', '', phone)
                     cleaned_10 = cleaned_digits[-10:] if len(cleaned_digits) >= 10 else cleaned_digits
-                    user = User.objects.filter(is_active=True).filter(
+                    user = User.objects.filter(is_active=True, is_suspended=False).filter(
                         models.Q(phone_number__iexact=phone) |
                         models.Q(phone_number__endswith=cleaned_10)
                     ).first()
@@ -145,9 +145,12 @@ def forgot_password_channel(request):
                             'page_title': 'Reset Your Password'
                         })
                 elif user and not user.email:
-                    # Account has no registered email yet; bind the entered email to this user
-                    user.email = email.strip().lower()
-                    user.save(update_fields=['email'])
+                    messages.error(request, f"Account @{user.username} has no registered email address. Please recover via Mobile SMS or contact your administrator.")
+                    return render(request, 'accounts/forgot_password_request.html', {
+                        'form': form,
+                        'recovery_user': user,
+                        'page_title': 'Reset Your Password'
+                    })
 
             elif channel == 'SMS':
                 phone = form.cleaned_data['phone_number']
@@ -427,7 +430,28 @@ def forgot_password_resend_otp(request):
             'remaining_seconds': expiry_secs
         })
     else:
-        # Dummy resend: simulate success
+        # Dummy resend: enforce symmetric cooldown & resend limits to avoid timing/response oracle
+        from django.utils.dateparse import parse_datetime
+        last_resend_raw = dummy_challenge.get('last_resend_at')
+        last_resend_dt = parse_datetime(last_resend_raw) if last_resend_raw else None
+        resend_count = int(dummy_challenge.get('resend_count', 0))
+        if last_resend_dt:
+            elapsed = (timezone.now() - last_resend_dt).total_seconds()
+            if elapsed < 60:
+                cooldown = int(60 - elapsed)
+                return JsonResponse({
+                    'success': False,
+                    'message': f"Please wait {cooldown} seconds before requesting a new code.",
+                    'cooldown': cooldown
+                }, status=429)
+        if resend_count >= 3:
+            return JsonResponse({
+                'success': False,
+                'message': "Maximum resend limit reached for this session. Please initiate recovery again."
+            }, status=429)
+        dummy_challenge['resend_count'] = resend_count + 1
+        dummy_challenge['last_resend_at'] = timezone.now().isoformat()
+        request.session['dummy_otp_challenge'] = dummy_challenge
         return JsonResponse({
             'success': True,
             'message': "A new verification code has been dispatched.",
@@ -444,9 +468,12 @@ def forgot_password_reset(request):
     if request.user.is_authenticated:
         return redirect('dashboard:index')
 
-    token = request.session.get('reset_token') or request.GET.get('token')
+    token = request.session.get('reset_token')
     if not token:
-        messages.error(request, "Authorization token is missing. Please complete OTP verification first.")
+        if request.GET.get('token'):
+            messages.error(request, "Your password reset authorization token has expired or is invalid. Please start again.")
+        else:
+            messages.error(request, "Authorization token is missing. Please complete OTP verification first.")
         return redirect('accounts:forgot_password')
 
     challenge = PasswordResetOTP.objects.filter(

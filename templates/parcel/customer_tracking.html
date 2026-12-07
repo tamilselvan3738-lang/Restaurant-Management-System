@@ -48,22 +48,45 @@
 
     <main class="container my-3" style="max-width: 680px;">
         {% if messages %}
+        <div class="messages">
             {% for msg in messages %}
-            <div class="alert alert-{{ msg.tags }} py-2 small rounded-3">{{ msg }}</div>
+            <div class="alert alert-{% if msg.tags == 'error' %}danger{% else %}{{ msg.tags|default:'info' }}{% endif %} alert-dismissible fade show py-2 small rounded-3">{{ msg }}<button type="button" class="btn-close py-2" data-bs-dismiss="alert"></button></div>
             {% endfor %}
+        </div>
         {% endif %}
 
-        <!-- Pickup Code Alert (Displayed ONLY when Ready for Pickup & Unused) -->
+        <!-- Pickup Code & QR Alert (Displayed ONLY when Ready for Pickup & Unused) -->
         <div class="card border-success border-2 rounded-4 p-3 mb-3 bg-success-subtle text-success-emphasis {% if not live_payload.pickup_code %}d-none{% endif %}" id="pickupCodeCard">
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
                 <div>
                     <div class="small fw-bold text-uppercase">Present This Single-Use Pickup Code</div>
                     <div class="display-6 fw-bold ma-mono text-success mb-0" id="pickupCodeText">{{ live_payload.pickup_code }}</div>
                     <div class="small text-muted">Valid until <span id="pickupCodeExpiry">{{ live_payload.pickup_code_expires_at|default:"pickup" }}</span> &bull; Show at Parcel Counter</div>
                 </div>
-                <span class="badge bg-success fs-6 px-3 py-2">READY FOR PICKUP</span>
+                <div class="d-flex align-items-center gap-2">
+                    <img src="{% url 'parcel:customer_pickup_qr' order.customer_tracking_token %}" alt="Pickup QR" class="rounded-2 bg-white p-1" style="width: 78px; height: 78px;">
+                    <span class="badge bg-success fs-6 px-3 py-2">READY FOR PICKUP</span>
+                </div>
             </div>
         </div>
+
+        {% if order.order_type == 'DELIVERY' %}
+        <div class="card border-info border-1 rounded-4 p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                    <div class="small fw-bold text-uppercase text-info">Home Delivery Status</div>
+                    <div class="small text-muted">Address: {{ order.delivery_address }}</div>
+                    {% if live_payload.delivery_partner %}<div class="small mt-1">Rider: <strong>{{ live_payload.delivery_partner }}</strong></div>{% endif %}
+                </div>
+                {% if live_payload.delivery_otp %}
+                <div class="text-end">
+                    <div class="small text-muted">Delivery Handover OTP</div>
+                    <div class="fs-3 fw-bold ma-mono text-warning">{{ live_payload.delivery_otp }}</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
 
         <!-- Status & 9-Stage Timeline -->
         <div class="card border-0 shadow-sm rounded-4 p-3 mb-3">
@@ -78,12 +101,12 @@
                 </div>
             </div>
 
-            <div class="alert alert-warning py-2 px-3 small rounded-3 {% if not live_payload.is_delayed %}d-none{% endif %}" id="parcelDelayBox">
+            <div class="alert alert-warning py-2 px-3 small rounded-3 {% if not live_payload.is_delayed %}d-none{% endif %}" id="parcelDelayBox" data-keep="true">
                 <strong>Delay Notice:</strong> <span id="parcelDelayText">{{ live_payload.delay_reason }}</span>
             </div>
 
             {% if order.status == 'CANCELLED' or order.status == 'REJECTED' %}
-            <div class="alert alert-danger py-2.5 px-3 rounded-3 small mb-0">
+            <div class="alert alert-danger py-2.5 px-3 rounded-3 small mb-0" data-keep="true">
                 <strong>{{ order.get_status_display }}</strong>
                 <div class="mt-0.5">{{ order.rejection_reason|default:order.cancellation_reason }}</div>
             </div>

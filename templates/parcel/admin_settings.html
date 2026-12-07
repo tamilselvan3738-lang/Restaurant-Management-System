@@ -118,16 +118,47 @@
         </div>
 
         <div class="card border-0 rounded-4 shadow-sm p-4">
-            <h6 class="ma-display fw-bold mb-3">Create Scheduled Pickup Slot</h6>
-            <form method="post" class="row g-2">
+            <h6 class="ma-display fw-bold mb-3">Create &amp; Bulk-Generate Pickup Slots</h6>
+            <form method="post" class="row g-2 mb-3">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="create_slot">
                 <div class="col-6"><input type="date" name="slot_date" class="form-control form-control-sm" required></div>
                 <div class="col-6"><input type="number" name="max_orders" class="form-control form-control-sm" value="{{ parcel_settings.max_orders_per_slot }}" placeholder="Max orders"></div>
                 <div class="col-6"><input type="time" name="start_time" class="form-control form-control-sm" required></div>
                 <div class="col-6"><input type="time" name="end_time" class="form-control form-control-sm" required></div>
-                <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-warning rounded-pill w-100">Create Pickup Slot</button></div>
+                <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-warning rounded-pill w-100">Create Single Slot</button></div>
             </form>
+
+            <form method="post" class="row g-2 pt-3 border-top mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="bulk_generate_slots">
+                <div class="col-12 small fw-semibold text-muted">Bulk Generate Time Slots</div>
+                <div class="col-6"><input type="date" name="slot_date" class="form-control form-control-sm" required></div>
+                <div class="col-6"><input type="number" name="interval_minutes" class="form-control form-control-sm" value="{{ parcel_settings.pickup_slot_duration_minutes }}" min="10" max="180" placeholder="Mins/slot"></div>
+                <div class="col-4"><input type="time" name="window_start" value="11:00" class="form-control form-control-sm" required></div>
+                <div class="col-4"><input type="time" name="window_end" value="22:00" class="form-control form-control-sm" required></div>
+                <div class="col-4"><input type="number" name="max_orders" value="{{ parcel_settings.max_orders_per_slot }}" class="form-control form-control-sm" min="1"></div>
+                <div class="col-12"><button type="submit" class="btn btn-sm btn-outline-info rounded-pill w-100">Generate Day Slots</button></div>
+            </form>
+
+            {% if slots %}
+            <div style="max-height: 200px; overflow-y: auto;" class="d-flex flex-column gap-1.5 small">
+                {% for s in slots %}
+                <div class="d-flex justify-content-between align-items-center p-2 rounded-3 bg-body-tertiary border">
+                    <div>
+                        <strong>{{ s.slot_date }}</strong> &bull; {{ s.start_time|time:"H:i" }}–{{ s.end_time|time:"H:i" }}
+                        <span class="badge {% if s.is_active %}bg-success{% else %}bg-secondary{% endif %} ms-1">{{ s.booked_count }}/{{ s.max_orders }}</span>
+                    </div>
+                    <form method="post" class="m-0">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete_slot">
+                        <input type="hidden" name="slot_id" value="{{ s.id }}">
+                        <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-2">&times;</button>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
         </div>
     </div>
 </div>

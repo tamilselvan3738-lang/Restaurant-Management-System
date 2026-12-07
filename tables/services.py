@@ -1,4 +1,7 @@
 import logging
+import math
+import secrets
+from datetime import timedelta
 from decimal import Decimal
 from django.db import models, transaction
 from django.db.models import Q, Count
@@ -15,6 +18,9 @@ from .models import (
     ServiceSLAConfig,
     ServiceRequestEscalation,
     TableWaitingQueue,
+    TableQRRevokedToken,
+    TableAuthorization,
+    TableQRSecurityLog,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,6 +68,19 @@ def get_dining_table_or_404(request, table_number, is_active=None):
         if not token and hasattr(request, 'POST'):
             token = request.POST.get('token')
     if token:
+        revoked = TableQRRevokedToken.objects.filter(token=token).select_related('table__restaurant').first()
+        if revoked:
+            log_qr_security_event(
+                restaurant=revoked.restaurant or (revoked.table.restaurant if revoked.table else None),
+                table=revoked.table,
+                event_type=TableQRSecurityLog.EventType.REVOKED_TOKEN,
+                request=request,
+                details=f"Blocked scan of revoked QR token {token[:10]}...",
+            )
+            if request is not None:
+                request._revoked_qr_token = revoked
+            raise Http404("This table QR code has been revoked and replaced.")
+
         table_by_token = base_qs.filter(qr_token=token).first()
         if table_by_token:
             session = getattr(request, 'session', None)
@@ -712,6 +731,11 @@ def resolve_guest_escalation(escalation_id, status, resolution_notes='', resolve
     """
     with transaction.atomic():
         esc = ServiceRequestEscalation.objects.select_for_update().get(id=escalation_id)
+        if resolved_by and not resolved_by.is_superuser:
+            actor_rest_id = getattr(resolved_by, 'restaurant_id', None)
+            if esc.restaurant_id and actor_rest_id != esc.restaurant_id:
+                return esc, False, "Cross-restaurant escalation update denied."
+
         esc.status = status
         esc.resolution_notes = resolution_notes.strip()
         esc.resolved_by = resolved_by
@@ -719,7 +743,10 @@ def resolve_guest_escalation(escalation_id, status, resolution_notes='', resolve
             esc.resolved_at = timezone.now()
 
         if reassign_waiter_id:
-            new_w = User.objects.filter(id=reassign_waiter_id, role=User.Role.WAITER).first()
+            waiter_qs = User.objects.filter(id=reassign_waiter_id, role=User.Role.WAITER, is_active=True)
+            if esc.restaurant_id:
+                waiter_qs = waiter_qs.filter(restaurant_id=esc.restaurant_id)
+            new_w = waiter_qs.first()
             if new_w:
                 esc.assigned_staff = new_w
                 esc.status = ServiceRequestEscalation.EscalationStatus.REASSIGNED
@@ -752,6 +779,11 @@ def reassign_service_request(service_req_id, new_waiter_id, performed_by=None, r
     """
     with transaction.atomic():
         req = ServiceRequest.objects.select_for_update().get(id=service_req_id)
+        if performed_by and not performed_by.is_superuser:
+            actor_rest_id = getattr(performed_by, 'restaurant_id', None)
+            if req.restaurant_id and actor_rest_id != req.restaurant_id:
+                return req, False, "Cross-restaurant reassignment denied."
+
         if req.status in [ServiceRequest.Status.COMPLETED, ServiceRequest.Status.CANCELLED]:
             return req, False, f"Cannot reassign a {req.get_status_display().lower()} request."
 
@@ -1311,3 +1343,133 @@ def broadcast_queue_event(queue_entry, event_type='queue_updated'):
             )
     except Exception as exc:
         logger.debug(f"Queue channels broadcast notice (using polling fallback): {exc}")
+
+
+# ============================================================================
+# MODULE 3: SMART TABLE QR LOCATION & SECURITY SERVICES
+# ============================================================================
+
+def get_client_ip(request):
+    if not request:
+        return None
+    xff = request.META.get('HTTP_X_FORWARDED_FOR')
+    if xff:
+        return xff.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR')
+
+
+def haversine_distance_meters(lat1, lon1, lat2, lon2):
+    """Returns great-circle distance in meters between two WGS84 coordinates."""
+    r = 6371000.0
+    phi1 = math.radians(float(lat1))
+    phi2 = math.radians(float(lat2))
+    d_phi = math.radians(float(lat2) - float(lat1))
+    d_lambda = math.radians(float(lon2) - float(lon1))
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * (math.sin(d_lambda / 2.0) ** 2)
+    )
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return r * c
+
+
+def log_qr_security_event(
+    *,
+    restaurant=None,
+    table=None,
+    event_type,
+    request=None,
+    distance_meters=None,
+    accuracy_meters=None,
+    details='',
+):
+    try:
+        ua = ''
+        ip = None
+        if request is not None:
+            ip = get_client_ip(request)
+            ua = (request.META.get('HTTP_USER_AGENT') or '')[:255]
+        return TableQRSecurityLog.objects.create(
+            restaurant=restaurant,
+            table=table,
+            event_type=event_type,
+            distance_meters=distance_meters,
+            accuracy_meters=accuracy_meters,
+            ip_address=ip,
+            user_agent=ua,
+            details=details,
+        )
+    except Exception as exc:
+        logger.warning(f"Failed to persist TableQRSecurityLog: {exc}")
+        return None
+
+
+def verify_table_authorization(request, table, config):
+    """
+    Checks whether request has valid temporary authorization for location-protected Table QR.
+    Returns (is_authorized: bool, reason: str, auth_obj: TableAuthorization | None).
+    """
+    if not config or not config.location_verification_enabled:
+        return True, '', None
+    if config.latitude is None or config.longitude is None:
+        return True, '', None
+
+    # Authenticated staff of the same restaurant can bypass table geofence for assistance/testing
+    user = getattr(request, 'user', None)
+    if user and getattr(user, 'is_authenticated', False):
+        if user.is_superuser or (user.role != User.Role.CUSTOMER and user.restaurant_id == table.restaurant_id):
+            return True, 'staff_session', None
+
+    auth_token = (
+        request.COOKIES.get(f'rms_table_auth_{table.id}')
+        or (request.session.get(f'rms_table_auth_{table.id}') if hasattr(request, 'session') else None)
+    )
+    if auth_token:
+        auth_obj = TableAuthorization.objects.filter(
+            table=table,
+            auth_token=auth_token,
+            is_active=True,
+            expires_at__gt=timezone.now(),
+        ).first()
+        if auth_obj:
+            return True, auth_obj.verified_method, auth_obj
+
+    return False, 'location_verification_required', None
+
+
+def create_table_authorization(
+    *,
+    request,
+    table,
+    config,
+    method=TableAuthorization.Method.GPS,
+    latitude=None,
+    longitude=None,
+    accuracy_meters=None,
+    distance_meters=None,
+    verified_by=None,
+):
+    expiry_minutes = max(5, int(getattr(config, 'qr_auth_expiry_minutes', 120) or 120))
+    session_key = ''
+    if hasattr(request, 'session'):
+        if not request.session.session_key:
+            request.session.save()
+        session_key = request.session.session_key or ''
+
+    auth_obj = TableAuthorization.objects.create(
+        table=table,
+        restaurant=table.restaurant,
+        auth_token=secrets.token_urlsafe(24),
+        session_key=session_key,
+        verified_method=method,
+        latitude=latitude,
+        longitude=longitude,
+        accuracy_meters=accuracy_meters,
+        distance_meters=distance_meters,
+        verified_by=verified_by,
+        is_active=True,
+        expires_at=timezone.now() + timedelta(minutes=expiry_minutes),
+    )
+    if hasattr(request, 'session'):
+        request.session[f'rms_table_auth_{table.id}'] = auth_obj.auth_token
+    return auth_obj

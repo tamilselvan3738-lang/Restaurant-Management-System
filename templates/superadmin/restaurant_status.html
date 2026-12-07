@@ -17,7 +17,7 @@
                 <form method="post">
                     {% csrf_token %}
 
-                    <div class="alert {% if config.is_open %}alert-success border-success{% else %}alert-danger border-danger{% endif %} d-flex align-items-center mb-4 p-3">
+                    <div class="alert {% if config.is_open %}alert-success border-success{% else %}alert-danger border-danger{% endif %} d-flex align-items-center mb-4 p-3" data-keep="true">
                         <i class="bi {% if config.is_open %}bi-door-open-fill text-success{% else %}bi-door-closed-fill text-danger{% endif %} fs-2 me-3"></i>
                         <div>
                             <div class="fw-bold fs-6">

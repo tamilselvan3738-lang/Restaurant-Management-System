@@ -17,6 +17,7 @@ urlpatterns = [
     path('table/<int:table_id>/qr/', views.table_qr_card, name='table_qr_card'),
     path('table/<int:table_id>/capacity/', views.table_update_capacity, name='table_update_capacity'),
     path('qr/print-all/', views.table_qr_print_all, name='table_qr_print_all'),
+    path('qr/security-logs/', views.table_qr_security_logs, name='qr_security_logs'),
 
     # Seat-wise Occupancy Management & Audits
     path('seats/', views.seat_management, name='seat_management'),
@@ -39,6 +40,8 @@ urlpatterns = [
     # Customer QR Ordering & Session Actions
     path('<str:table_number>/order/', views.customer_table_order, name='customer_order'),
     path('table/<str:table_number>/order/', views.customer_table_order),
+    path('<str:table_number>/verify-location/', views.table_verify_location, name='table_verify_location'),
+    path('table/<str:table_number>/verify-location/', views.table_verify_location),
     path('<str:table_number>/shop/', views.customer_shop, name='customer_shop'),
     path('table/<str:table_number>/shop/', views.customer_shop),
     path('<str:table_number>/shop/live/', views.api_customer_shop_live, name='customer_shop_live'),

@@ -15,6 +15,12 @@ class EnhancedSecurityPasswordValidator:
         self.min_length = min_length
 
     def validate(self, password, user=None):
+        try:
+            from superadmin.models import SystemSetting
+            if not SystemSetting.get_settings().enforce_strong_password:
+                return
+        except Exception:
+            pass
         errors = []
         if len(password) < self.min_length:
             errors.append(

@@ -42,7 +42,7 @@ def build_table_qr_url(table, host=None):
     if not target:
         try:
             from superadmin.models import RestaurantConfig
-            config = RestaurantConfig.get_config()
+            config = RestaurantConfig.get_config(getattr(table, 'restaurant', None))
             if config and config.qr_domain and config.qr_domain.strip():
                 target = config.qr_domain.strip()
         except Exception:
@@ -105,6 +105,7 @@ class DiningTable(models.Model):
     status = models.CharField(max_length=25, choices=Status.choices, default=Status.AVAILABLE)
     is_active = models.BooleanField(default=True)
     qr_token = models.CharField(max_length=64, unique=True, blank=True, null=True, help_text="Anti-tampering secure token for QR access")
+    nfc_tag_uid = models.CharField(max_length=64, blank=True, default='', help_text="Optional NFC tag UID for table tap verification")
     qr_code = models.ImageField(upload_to='table_qrs/', blank=True, null=True, help_text="QR Code for Table Digital Ordering")
 
     class Meta:
@@ -277,7 +278,16 @@ class DiningTable(models.Model):
         self.save(update_fields=['status'])
         return self.status
 
-    def regenerate_qr_token(self):
+    def regenerate_qr_token(self, performed_by=None, reason='QR Regenerated'):
+        old_token = self.qr_token
+        if old_token:
+            TableQRRevokedToken.objects.create(
+                table=self,
+                restaurant=self.restaurant,
+                token=old_token,
+                revoked_by=performed_by,
+                reason=reason,
+            )
         self.qr_token = uuid.uuid4().hex[:20]
         self.save(update_fields=['qr_token'])
         self.generate_and_save_qr()
@@ -729,10 +739,6 @@ class SessionCartItem(models.Model):
         if self.menu_item:
             return self.menu_item.price
         return Decimal('0.00')
-
-    @property
-    def total_price(self):
-        return self.quantity * self.unit_price
 
     @property
     def total_price(self):
@@ -1530,13 +1536,17 @@ class TableWaitingQueue(models.Model):
 
     @classmethod
     def generate_next_token(cls, restaurant=None):
-        prefix = "Q-"
+        prefix = f"Q-{restaurant.id}-" if restaurant and restaurant.id else "Q-"
         today = timezone.now().date()
         qs = cls.objects.filter(created_at__date=today)
         if restaurant:
             qs = qs.filter(restaurant=restaurant)
         count = qs.count() + 1
-        return f"{prefix}{count:03d}"
+        candidate = f"{prefix}{count:03d}"
+        while cls.objects.filter(queue_token=candidate).exists():
+            count += 1
+            candidate = f"{prefix}{count:03d}"
+        return candidate
 
     def save(self, *args, **kwargs):
         if not self.queue_token:
@@ -1572,3 +1582,77 @@ class TableWaitingQueue(models.Model):
         if self.estimated_wait_minutes_min == self.estimated_wait_minutes_max:
             return f"~{self.estimated_wait_minutes_min} mins"
         return f"{self.estimated_wait_minutes_min}–{self.estimated_wait_minutes_max} mins"
+
+
+# ============================================================================
+# MODULE 3: SMART TABLE QR SECURITY & LOCATION VERIFICATION
+# ============================================================================
+
+class TableQRRevokedToken(models.Model):
+    """Tracks previously invalidated DiningTable QR tokens so old stickers/links are blocked."""
+    table = models.ForeignKey(DiningTable, on_delete=models.CASCADE, related_name='revoked_qr_tokens')
+    restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.CASCADE, null=True, blank=True, related_name='revoked_table_qr_tokens')
+    token = models.CharField(max_length=64, db_index=True)
+    revoked_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True)
+    reason = models.CharField(max_length=255, default='QR Regenerated')
+    revoked_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-revoked_at']
+
+    def __str__(self):
+        return f"Revoked {self.table.table_number} ({self.token[:8]}...)"
+
+
+class TableAuthorization(models.Model):
+    """Temporary device authorization unlocked via GPS geofence, Staff PIN assist, or NFC tap."""
+    class Method(models.TextChoices):
+        GPS = 'GPS', 'GPS Geofence'
+        STAFF = 'STAFF', 'Staff Assisted Verification'
+        NFC = 'NFC', 'NFC Tap Verification'
+
+    table = models.ForeignKey(DiningTable, on_delete=models.CASCADE, related_name='qr_authorizations')
+    restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.CASCADE, null=True, blank=True, related_name='table_authorizations')
+    auth_token = models.CharField(max_length=64, unique=True, db_index=True)
+    session_key = models.CharField(max_length=64, blank=True, default='')
+    verified_method = models.CharField(max_length=20, choices=Method.choices, default=Method.GPS)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    accuracy_meters = models.FloatField(null=True, blank=True)
+    distance_meters = models.FloatField(null=True, blank=True)
+    verified_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='table_qr_verifications')
+    is_active = models.BooleanField(default=True, db_index=True)
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    @property
+    def is_valid(self):
+        return self.is_active and self.expires_at > timezone.now()
+
+
+class TableQRSecurityLog(models.Model):
+    """Audit trail for table QR scans, geofence failures, revoked tokens, and overrides."""
+    class EventType(models.TextChoices):
+        SCAN = 'SCAN', 'QR Scan'
+        GPS_PASS = 'GPS_PASS', 'GPS Verified'
+        GPS_FAIL = 'GPS_FAIL', 'GPS Rejected (Distance / Accuracy)'
+        REVOKED_TOKEN = 'REVOKED_TOKEN', 'Revoked QR Token Blocked'
+        RATE_LIMIT = 'RATE_LIMIT', 'Verification Rate Limit Triggered'
+        STAFF_VERIFY = 'STAFF_VERIFY', 'Staff Assisted Override'
+        NFC_VERIFY = 'NFC_VERIFY', 'NFC Tap Verified'
+
+    restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.CASCADE, null=True, blank=True, related_name='qr_security_logs')
+    table = models.ForeignKey(DiningTable, on_delete=models.CASCADE, null=True, blank=True, related_name='qr_security_logs')
+    event_type = models.CharField(max_length=25, choices=EventType.choices, db_index=True)
+    distance_meters = models.FloatField(null=True, blank=True)
+    accuracy_meters = models.FloatField(null=True, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True, default='')
+    details = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']

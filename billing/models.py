@@ -41,6 +41,7 @@ class Invoice(models.Model):
     service_charge_rate = models.DecimalField(max_digits=5, decimal_places=4, default=Decimal('0.05'))
     service_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     packaging_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    delivery_fee_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     discount_notes = models.CharField(max_length=150, blank=True)
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
@@ -62,7 +63,11 @@ class Invoice(models.Model):
         if not self.invoice_number:
             date_str = timezone.now().strftime('%Y%m%d')
             count_today = Invoice.objects.filter(created_at__date=timezone.now().date()).count() + 1
-            self.invoice_number = f"INV-{date_str}-{count_today:04d}"
+            candidate = f"INV-{date_str}-{count_today:04d}"
+            while Invoice.objects.filter(invoice_number=candidate).exists():
+                count_today += 1
+                candidate = f"INV-{date_str}-{count_today:04d}"
+            self.invoice_number = candidate
         if not self.restaurant:
             if self.order and hasattr(self.order, 'restaurant') and self.order.restaurant:
                 self.restaurant = self.order.restaurant
@@ -90,18 +95,20 @@ class Invoice(models.Model):
             sub = self.order.subtotal
             self.subtotal = sub
             self.tax_amount = round(sub * self.tax_rate, 2)
-            if self.order.is_parcel or self.invoice_type == self.InvoiceType.PARCEL_ORDER:
+            if self.order.is_off_premise or self.invoice_type == self.InvoiceType.PARCEL_ORDER:
                 self.service_charge_rate = Decimal('0.00')
                 self.service_charge_amount = Decimal('0.00')
                 self.packaging_charge_amount = self.order.packaging_charge_amount
+                self.delivery_fee_amount = getattr(self.order, 'delivery_fee_amount', Decimal('0.00')) or Decimal('0.00')
                 self.table = None
             else:
                 self.service_charge_amount = round(sub * self.service_charge_rate, 2)
                 self.packaging_charge_amount = Decimal('0.00')
+                self.delivery_fee_amount = Decimal('0.00')
                 self.table = self.order.table
             self.total_amount = max(
                 Decimal('0.00'),
-                self.subtotal + self.tax_amount + self.service_charge_amount + self.packaging_charge_amount - self.discount_amount
+                self.subtotal + self.tax_amount + self.service_charge_amount + self.packaging_charge_amount + self.delivery_fee_amount - self.discount_amount
             )
             self.customer_name = self.order.customer_name
             self.customer_phone = self.order.customer_phone
@@ -135,7 +142,7 @@ class Invoice(models.Model):
         if save and self.pk:
             self.save(update_fields=[
                 'subtotal', 'tax_amount', 'service_charge_rate', 'service_charge_amount',
-                'packaging_charge_amount', 'total_amount',
+                'packaging_charge_amount', 'delivery_fee_amount', 'total_amount',
                 'customer_name', 'customer_phone', 'table', 'status', 'paid_at',
                 'refund_amount', 'refund_status'
             ])
@@ -244,7 +251,7 @@ class Payment(models.Model):
                 # Only mark food orders COMPLETED if they have actually been physically SERVED
                 self.invoice.session.orders.filter(status=Order.Status.SERVED).update(status=Order.Status.COMPLETED)
             elif self.invoice.order and self.invoice.status == Invoice.Status.PAID:
-                if self.invoice.order.status in [Order.Status.SERVED, Order.Status.HANDED_OVER]:
+                if self.invoice.order.status in [Order.Status.SERVED, Order.Status.HANDED_OVER, Order.Status.DELIVERED]:
                     self.invoice.order.status = Order.Status.COMPLETED
                     self.invoice.order.save(update_fields=['status'])
             
@@ -305,11 +312,12 @@ class ConsolidatedBill(models.Model):
         sub = sum(inv.subtotal for inv in active_invoices)
         tax = sum(inv.tax_amount for inv in active_invoices)
         service = sum(inv.service_charge_amount for inv in active_invoices)
+        packaging = sum(inv.packaging_charge_amount for inv in active_invoices)
         discount = sum(inv.discount_amount for inv in active_invoices) + self.discount_amount
         self.subtotal = sub
         self.tax_amount = tax
         self.service_charge_amount = service
-        self.total_amount = max(Decimal('0.00'), sub + tax + service - discount)
+        self.total_amount = max(Decimal('0.00'), sub + tax + service + packaging - discount)
 
         if self.status != self.Status.VOIDED:
             if self.total_paid >= self.total_amount and self.total_amount > Decimal('0.00'):

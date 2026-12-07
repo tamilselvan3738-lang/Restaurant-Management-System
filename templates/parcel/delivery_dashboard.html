@@ -1,0 +1,147 @@
+{% extends 'base.html' %}
+{% block title %}Delivery Dispatch Desk | {{ RESTAURANT_NAME }}{% endblock %}
+{% block page_title %}Home Delivery Dispatch &amp; Rider Desk{% endblock %}
+{% block page_subtitle %}Manage assigned doorstep deliveries, dispatch out-for-delivery runs, verify customer OTP, and log delivery outcomes.{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-12">
+        <div class="card border-0 rounded-4 shadow-sm p-4 mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="ma-display fw-bold mb-0"><i class="bi bi-truck me-2 text-warning"></i>Active Doorstep Deliveries ({{ active_deliveries|length }})</h6>
+                <a href="{% url 'parcel:orders_list' %}" class="btn btn-sm btn-outline-secondary rounded-pill">All Parcel &amp; Delivery Orders</a>
+            </div>
+            {% if active_deliveries %}
+            <div class="row g-3">
+                {% for o in active_deliveries %}
+                {% with da=o.delivery_assignment %}
+                <div class="col-12 col-lg-6">
+                    <div class="p-3 rounded-4 border bg-body-tertiary h-100 d-flex flex-column justify-content-between gap-3">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div>
+                                    <span class="ma-mono fw-bold fs-6">#{{ o.order_number }}</span>
+                                    <div class="small fw-semibold">{{ o.customer_name }} &bull; {{ o.customer_phone }}</div>
+                                </div>
+                                <span class="badge bg-{{ o.badge_class }} rounded-pill">{{ o.get_status_display }}</span>
+                            </div>
+                            <div class="small text-muted mb-2">
+                                <i class="bi bi-geo-alt me-1 text-warning"></i>{{ o.delivery_address }}
+                                {% if o.delivery_landmark %} &bull; {{ o.delivery_landmark }}{% endif %}
+                                {% if o.delivery_pincode %} ({{ o.delivery_pincode }}){% endif %}
+                            </div>
+                            <div class="small mb-2">
+                                Items:
+                                {% for it in o.items.all %}
+                                    {% if not it.is_combo_component %}
+                                        <span class="badge bg-dark border border-secondary me-1">{{ it.quantity }}x {% if it.is_combo_header %}{{ it.combo_name }}{% else %}{{ it.menu_item.name }}{% endif %}</span>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
+                            <div class="small text-muted">
+                                Total: <strong class="ma-mono text-body">{{ RESTAURANT_CURRENCY }}{{ o.total_amount|floatformat:2 }}</strong>
+                                &bull; Rider: <strong>{% if da and da.delivery_person %}{{ da.delivery_person.get_full_name|default:da.delivery_person.username }}{% else %}Unassigned{% endif %}</strong>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-column gap-2 pt-2 border-top">
+                            {% if not da or not da.delivery_person %}
+                            {% if delivery_staff %}
+                            <form method="post" action="{% url 'parcel:assign_delivery' o.id %}" class="d-flex gap-2">
+                                {% csrf_token %}
+                                <select name="delivery_person_id" class="form-select form-select-sm" required>
+                                    <option value="">Assign Rider...</option>
+                                    {% for rider in delivery_staff %}
+                                    <option value="{{ rider.id }}">{{ rider.get_full_name|default:rider.username }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn btn-sm btn-primary text-nowrap">Assign Rider</button>
+                            </form>
+                            {% endif %}
+                            {% endif %}
+
+                            {% if da and da.delivery_person %}
+                            <div class="d-flex flex-wrap gap-2">
+                                {% if o.status in 'READY_FOR_DELIVERY,ASSIGNED_TO_DELIVERY' %}
+                                <form method="post" action="{% url 'parcel:delivery_update_status' o.id %}" class="m-0">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="COLLECTED">
+                                    <button type="submit" class="btn btn-sm btn-outline-info rounded-pill">Mark Collected</button>
+                                </form>
+                                <form method="post" action="{% url 'parcel:delivery_update_status' o.id %}" class="m-0">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="status" value="OUT_FOR_DELIVERY">
+                                    <button type="submit" class="btn btn-sm btn-warning rounded-pill fw-semibold">Start Dispatch</button>
+                                </form>
+                                {% endif %}
+                            </div>
+
+                            {% if o.status in 'OUT_FOR_DELIVERY,ASSIGNED_TO_DELIVERY' %}
+                            <form method="post" action="{% url 'parcel:delivery_update_status' o.id %}" class="row g-2 align-items-center mt-1">
+                                {% csrf_token %}
+                                <input type="hidden" name="status" value="DELIVERED">
+                                <div class="col-5">
+                                    <input type="text" name="otp_code" class="form-control form-control-sm ma-mono" placeholder="Customer OTP" maxlength="8">
+                                </div>
+                                <div class="col-4">
+                                    <input type="text" name="proof_notes" class="form-control form-control-sm" placeholder="Handover note">
+                                </div>
+                                <div class="col-3 d-grid">
+                                    <button type="submit" class="btn btn-sm btn-success fw-bold">Deliver</button>
+                                </div>
+                            </form>
+                            <form method="post" action="{% url 'parcel:delivery_update_status' o.id %}" class="row g-2 align-items-center">
+                                {% csrf_token %}
+                                <div class="col-5">
+                                    <select name="status" class="form-select form-select-sm">
+                                        <option value="FAILED">Delivery Failed</option>
+                                        <option value="RETURNED">Returned to Kitchen</option>
+                                    </select>
+                                </div>
+                                <div class="col-5">
+                                    <input type="text" name="reason" class="form-control form-control-sm" placeholder="Failure / Return reason" required>
+                                </div>
+                                <div class="col-2 d-grid">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Log</button>
+                                </div>
+                            </form>
+                            {% endif %}
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endwith %}
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="text-center py-5 text-muted small">No active doorstep delivery orders assigned right now.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card border-0 rounded-4 shadow-sm p-4">
+            <h6 class="ma-display fw-bold mb-3">Recent Completed &amp; Returned Deliveries</h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle small mb-0">
+                    <thead><tr><th>Order</th><th>Customer</th><th>Address</th><th>Rider</th><th>Status</th><th>Updated</th></tr></thead>
+                    <tbody>
+                        {% for o in completed_deliveries %}
+                        <tr>
+                            <td class="ma-mono fw-semibold">#{{ o.order_number }}</td>
+                            <td>{{ o.customer_name }} ({{ o.customer_phone }})</td>
+                            <td>{{ o.delivery_address|truncatechars:45 }}</td>
+                            <td>{% if o.delivery_assignment and o.delivery_assignment.delivery_person %}{{ o.delivery_assignment.delivery_person.username }}{% else %}-{% endif %}</td>
+                            <td><span class="badge bg-{{ o.badge_class }}">{{ o.get_status_display }}</span></td>
+                            <td>{{ o.updated_at|date:"M d, h:i A" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="text-center text-muted py-3">No completed delivery runs recorded yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

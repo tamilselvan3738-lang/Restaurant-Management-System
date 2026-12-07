@@ -7,7 +7,7 @@ from accounts.models import Restaurant, User
 from kitchen.models import ItemAvailabilityReport, KitchenNotification, KitchenStaffProfile, KitchenStation
 from menu.models import Category, MenuItem
 from orders.models import Order, OrderCancellationLog, OrderItem, OrderStatusHistory
-from tables.models import DiningTable
+from tables.models import DiningTable, CustomerSession
 
 
 class ChefPortalTests(TestCase):
@@ -292,11 +292,27 @@ class ChefPortalTests(TestCase):
 
     def test_customer_order_status_live_api(self):
         """
-        Customer live API provides real-time 5-stage tracker and countdown data.
+        Customer live API provides real-time 5-stage tracker and countdown data for authorized guest sessions.
         """
+        session = CustomerSession.objects.create(
+            restaurant=self.restaurant,
+            table=self.table,
+            session_name="Group Live Test",
+            customer_name="John Doe",
+            guest_count=2,
+        )
+        self.order.session = session
+        self.order.save(update_fields=['session'])
+
         table_num = self.table.table_number
         order_id = self.order.id
         live_url = reverse('tables:customer_order_status_live', args=[table_num, order_id])
+
+        # Unauthenticated request without session token must be rejected
+        resp_unauth = self.client.get(live_url)
+        self.assertEqual(resp_unauth.status_code, 403)
+
+        self.client.cookies[f'rms_session_{self.table.id}'] = session.session_token
 
         # Stage 1: Placed / Pending
         resp = self.client.get(live_url)

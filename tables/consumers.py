@@ -53,7 +53,7 @@ def _is_authorized_staff_for_restaurant(user, restaurant_id):
         return False
     if user.is_superuser:
         return True
-    allowed_roles = {'ADMIN', 'MANAGER', 'CHEF', 'KITCHEN', 'WAITER', 'CASHIER'}
+    allowed_roles = {'ADMIN', 'MANAGER', 'CHEF', 'KITCHEN', 'WAITER', 'CASHIER', 'PACKING', 'DELIVERY'}
     if getattr(user, 'role', None) not in allowed_roles:
         return False
     user_rest_id = getattr(user, 'restaurant_id', None)
@@ -169,6 +169,14 @@ class OrderTrackingStaffConsumer(AsyncWebsocketConsumer):
         }))
 
 
+@database_sync_to_async
+def _is_valid_queue_token(queue_token):
+    if not queue_token:
+        return False
+    from tables.models import TableWaitingQueue
+    return TableWaitingQueue.objects.filter(queue_token=queue_token).exists()
+
+
 class ServiceRequestSessionConsumer(AsyncWebsocketConsumer):
     """
     WebSocket consumer for active customer table sessions.
@@ -176,12 +184,16 @@ class ServiceRequestSessionConsumer(AsyncWebsocketConsumer):
     """
     async def connect(self):
         self.session_token = self.scope['url_route']['kwargs'].get('session_token')
+        if not await _is_valid_customer_session(None, self.session_token):
+            await self.close(code=4403)
+            return
         self.group_name = f"service_req_session_{self.session_token}"
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
 
     async def disconnect(self, close_code):
-        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def service_message(self, event):
         await self.send(text_data=json.dumps({
@@ -196,13 +208,18 @@ class ServiceRequestStaffConsumer(AsyncWebsocketConsumer):
     Receives real-time updates whenever a new service request is submitted or claimed.
     """
     async def connect(self):
-        self.restaurant_id = self.scope['url_route']['kwargs'].get('restaurant_id', 'all')
+        self.restaurant_id = self.scope['url_route']['kwargs'].get('restaurant_id')
+        user = self.scope.get('user')
+        if not self.restaurant_id or not await _is_authorized_staff_for_restaurant(user, self.restaurant_id):
+            await self.close(code=4403)
+            return
         self.group_name = f"service_req_staff_{self.restaurant_id}"
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
 
     async def disconnect(self, close_code):
-        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def service_message(self, event):
         await self.send(text_data=json.dumps({
@@ -218,12 +235,16 @@ class QueueConsumer(AsyncWebsocketConsumer):
     """
     async def connect(self):
         self.queue_token = self.scope['url_route']['kwargs'].get('queue_token')
+        if not await _is_valid_queue_token(self.queue_token):
+            await self.close(code=4403)
+            return
         self.group_name = f"queue_token_{self.queue_token}"
         await self.channel_layer.group_add(self.group_name, self.channel_name)
         await self.accept()
 
     async def disconnect(self, close_code):
-        await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def queue_message(self, event):
         await self.send(text_data=json.dumps({

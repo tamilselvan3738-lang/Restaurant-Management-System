@@ -207,7 +207,8 @@ class ParcelCartSession(models.Model):
 
 class ParcelCartItem(models.Model):
     cart = models.ForeignKey(ParcelCartSession, on_delete=models.CASCADE, related_name='items')
-    menu_item = models.ForeignKey(MenuItem, on_delete=models.CASCADE)
+    menu_item = models.ForeignKey(MenuItem, on_delete=models.CASCADE, null=True, blank=True)
+    combo = models.ForeignKey('menu.FoodCombo', on_delete=models.CASCADE, null=True, blank=True)
     size_option_id = models.PositiveIntegerField(null=True, blank=True)
     size_name = models.CharField(max_length=80, blank=True, default='')
     addon_option_ids = models.JSONField(default=list, blank=True)
@@ -382,3 +383,70 @@ class ParcelPickupVerification(models.Model):
 
     def get_customer_code(self):
         return _decrypt_pickup_code(self.encrypted_code)
+
+
+class DeliveryAssignment(models.Model):
+    """Tracks assignment, OTP handover verification, failed attempts, and return workflow for Home Delivery orders."""
+    class Status(models.TextChoices):
+        ASSIGNED = 'ASSIGNED', 'Assigned to Delivery Partner'
+        COLLECTED = 'COLLECTED', 'Collected from Restaurant'
+        OUT_FOR_DELIVERY = 'OUT_FOR_DELIVERY', 'Out for Delivery'
+        ARRIVED = 'ARRIVED', 'Arrived at Customer Location'
+        DELIVERED = 'DELIVERED', 'Delivered to Customer'
+        FAILED = 'FAILED', 'Delivery Attempt Failed'
+        RETURNED = 'RETURNED', 'Returned to Restaurant'
+
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='delivery_assignments')
+    order = models.OneToOneField('orders.Order', on_delete=models.CASCADE, related_name='delivery_assignment')
+    delivery_person = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='delivery_assignments')
+    assigned_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='assigned_deliveries')
+    status = models.CharField(max_length=25, choices=Status.choices, default=Status.ASSIGNED, db_index=True)
+
+    delivery_otp_hash = models.CharField(max_length=64, blank=True, default='')
+    delivery_otp_encrypted = models.TextField(blank=True, default='')
+    otp_verified_at = models.DateTimeField(null=True, blank=True)
+    failed_attempts = models.PositiveIntegerField(default=0)
+
+    failure_reason = models.CharField(max_length=255, blank=True, default='')
+    return_reason = models.CharField(max_length=255, blank=True, default='')
+    proof_notes = models.TextField(blank=True, default='')
+
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    collected_at = models.DateTimeField(null=True, blank=True)
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
+    returned_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def generate_otp(self):
+        code = ''.join(secrets.choice('0123456789') for _ in range(4))
+        self.delivery_otp_hash = ParcelPickupVerification.hash_code(code)
+        self.delivery_otp_encrypted = _encrypt_pickup_code(code)
+        self.save(update_fields=['delivery_otp_hash', 'delivery_otp_encrypted', 'updated_at'])
+        return code
+
+    def get_customer_otp(self):
+        return _decrypt_pickup_code(self.delivery_otp_encrypted)
+
+    def verify_otp(self, raw_code):
+        clean = str(raw_code or '').strip()
+        if not self.delivery_otp_hash:
+            return True
+        return hmac.compare_digest(self.delivery_otp_hash, ParcelPickupVerification.hash_code(clean))
+
+
+class DeliveryStatusHistory(models.Model):
+    assignment = models.ForeignKey(DeliveryAssignment, on_delete=models.CASCADE, related_name='history')
+    from_status = models.CharField(max_length=25, blank=True, default='')
+    to_status = models.CharField(max_length=25)
+    changed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    notes = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']

@@ -288,26 +288,59 @@
         });
     }
 
+    const AUTO_DISMISS_SELECTOR = [
+        '.messages .alert:not([data-keep])',
+        '.alert.alert-dismissible:not([data-keep])',
+        '[role="alert"].alert-dismissible:not([data-keep])',
+        '.alert[data-auto-dismiss]:not([data-keep])',
+        '.alert:has(.btn-close):not([data-keep])',
+        '.alert-success:not([data-keep])',
+        '.alert-info:not([data-keep])',
+        'form .alert-danger:not([data-keep])',
+        '#formErrorSummary:not([data-keep])',
+        '.alert-danger[role="alert"]:not([data-keep])'
+    ].join(', ');
+
+    function dismissAlertElement(alert) {
+        if (!alert || !alert.parentNode) return;
+        if (alert.dataset.hideOnly === 'true') {
+            alert.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+            alert.style.opacity = '0';
+            alert.style.transform = 'translateY(-4px)';
+            setTimeout(function () {
+                alert.classList.add('d-none');
+                alert.classList.remove('show');
+                alert.style.opacity = '';
+                alert.style.transform = '';
+                delete alert.dataset.autoDismissAttached;
+            }, 250);
+            return;
+        }
+        alert.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+        alert.style.opacity = '0';
+        alert.style.transform = 'translateY(-4px)';
+        setTimeout(function () {
+            if (window.bootstrap && bootstrap.Alert) {
+                try {
+                    bootstrap.Alert.getOrCreateInstance(alert).close();
+                    return;
+                } catch (err) {}
+            }
+            if (alert.parentNode) alert.remove();
+        }, 250);
+    }
+
     function autoDismissAlerts() {
-        const alerts = document.querySelectorAll('.alert-success:not([data-keep]), .alert-info:not([data-keep])');
+        const alerts = document.querySelectorAll(AUTO_DISMISS_SELECTOR);
         alerts.forEach(function (alert) {
+            if (alert.classList.contains('d-none')) return;
             if (alert.dataset.autoDismissAttached) return;
             alert.dataset.autoDismissAttached = 'true';
+            const customDelay = parseInt(alert.dataset.autoDismiss || '1000', 10);
+            const delayMs = Number.isFinite(customDelay) && customDelay >= 0 ? customDelay : 1000;
             setTimeout(function () {
-                if (!alert || !alert.parentNode) return;
-                alert.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
-                alert.style.opacity = '0';
-                alert.style.transform = 'translateY(-4px)';
-                setTimeout(function () {
-                    if (window.bootstrap && bootstrap.Alert) {
-                        try {
-                            bootstrap.Alert.getOrCreateInstance(alert).close();
-                            return;
-                        } catch (err) {}
-                    }
-                    if (alert.parentNode) alert.remove();
-                }, 300);
-            }, 4200);
+                dismissAlertElement(alert);
+            }, delayMs);
         });
     }
 
@@ -336,12 +369,19 @@
                 let needsIcons = false;
                 let needsAlerts = false;
                 for (let i = 0; i < mutations.length; i++) {
-                    const added = mutations[i].addedNodes;
+                    const m = mutations[i];
+                    if (m.type === 'attributes' && m.target && m.target.nodeType === 1) {
+                        if (nodeContains(m.target, AUTO_DISMISS_SELECTOR) && !m.target.classList.contains('d-none')) {
+                            needsAlerts = true;
+                        }
+                        continue;
+                    }
+                    const added = m.addedNodes;
                     for (let j = 0; j < added.length; j++) {
                         const n = added[j];
                         if (n.nodeType !== 1) continue;
                         if (!needsIcons && nodeContains(n, 'i[data-lucide]')) needsIcons = true;
-                        if (!needsAlerts && nodeContains(n, '.alert-success:not([data-keep]), .alert-info:not([data-keep])')) needsAlerts = true;
+                        if (!needsAlerts && nodeContains(n, AUTO_DISMISS_SELECTOR)) needsAlerts = true;
                     }
                     if (needsIcons && needsAlerts) break;
                 }
@@ -353,7 +393,12 @@
                     });
                 }
             });
-            iconObserver.observe(document.body, { childList: true, subtree: true });
+            iconObserver.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class']
+            });
         }
     });
 })();

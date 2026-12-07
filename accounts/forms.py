@@ -90,6 +90,17 @@ class StaffCreationForm(UserCreationForm):
         label="Mobile / Phone Number",
         widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': '+1 234 567 8900'})
     )
+    pin_code = forms.CharField(
+        max_length=6,
+        required=False,
+        label="Quick POS Login PIN (Optional, 4-6 digits)",
+        widget=forms.PasswordInput(render_value=False, attrs={
+            'class': 'form-control font-monospace',
+            'placeholder': '4-6 digit PIN',
+            'inputmode': 'numeric',
+            'autocomplete': 'new-password'
+        })
+    )
     hire_date = forms.DateField(
         required=False,
         label="Joining Date",
@@ -116,6 +127,17 @@ class StaffCreationForm(UserCreationForm):
     )
 
     # Kitchen Permission Checkboxes
+    pin_code = forms.CharField(
+        max_length=6,
+        required=False,
+        label="New Quick POS Login PIN (Leave blank to keep unchanged)",
+        widget=forms.PasswordInput(render_value=False, attrs={
+            'class': 'form-control font-monospace',
+            'placeholder': '4-6 digit PIN (optional)',
+            'inputmode': 'numeric',
+            'autocomplete': 'new-password'
+        })
+    )
     can_view_all_orders = forms.BooleanField(required=False, initial=True, label="View All Restaurant Orders")
     can_accept_orders = forms.BooleanField(required=False, initial=True, label="Accept Incoming Orders")
     can_reject_orders = forms.BooleanField(required=False, initial=False, label="Reject Incoming Orders")
@@ -245,6 +267,12 @@ class StaffCreationForm(UserCreationForm):
             validate_image_file(pic, max_size_mb=5)
         return pic
 
+    def clean_pin_code(self):
+        pin = (self.cleaned_data.get('pin_code') or '').strip()
+        if pin and (not pin.isdigit() or not (4 <= len(pin) <= 6)):
+            raise forms.ValidationError("Quick POS PIN must contain 4 to 6 numeric digits.")
+        return pin
+
     def save(self, commit=True):
         user = super().save(commit=False)
         username = (self.cleaned_data.get('username') or getattr(user, 'username', '') or '').strip()
@@ -264,8 +292,16 @@ class StaffCreationForm(UserCreationForm):
         role = self.cleaned_data.get('role')
         if role in [User.Role.CHEF, User.Role.KITCHEN]:
             user.department = User.Department.KITCHEN
+        elif role == User.Role.PACKING:
+            user.department = User.Department.PACKING
+        elif role == User.Role.DELIVERY:
+            user.department = User.Department.DELIVERY
         elif role == User.Role.CASHIER:
             user.department = User.Department.BILLING
+
+        raw_pin = self.cleaned_data.get('pin_code')
+        if raw_pin:
+            user.set_pin(raw_pin)
 
         user.is_active = self.cleaned_data.get('is_active', True)
 
@@ -312,6 +348,17 @@ class StaffUpdateForm(forms.ModelForm):
     )
 
     # Kitchen Permission Checkboxes
+    pin_code = forms.CharField(
+        max_length=6,
+        required=False,
+        label="New Quick POS Login PIN (Leave blank to keep unchanged)",
+        widget=forms.PasswordInput(render_value=False, attrs={
+            'class': 'form-control font-monospace',
+            'placeholder': '4-6 digit PIN (optional)',
+            'inputmode': 'numeric',
+            'autocomplete': 'new-password'
+        })
+    )
     can_view_all_orders = forms.BooleanField(required=False, initial=True, label="View All Restaurant Orders")
     can_accept_orders = forms.BooleanField(required=False, initial=True, label="Accept Incoming Orders")
     can_reject_orders = forms.BooleanField(required=False, initial=False, label="Reject Incoming Orders")
@@ -437,6 +484,12 @@ class StaffUpdateForm(forms.ModelForm):
             validate_image_file(pic, max_size_mb=5)
         return pic
 
+    def clean_pin_code(self):
+        pin = (self.cleaned_data.get('pin_code') or '').strip()
+        if pin and (not pin.isdigit() or not (4 <= len(pin) <= 6)):
+            raise forms.ValidationError("Quick POS PIN must contain 4 to 6 numeric digits.")
+        return pin
+
     def save(self, commit=True):
         user = super().save(commit=False)
         if 'username' in self.cleaned_data:
@@ -451,32 +504,41 @@ class StaffUpdateForm(forms.ModelForm):
         role = self.cleaned_data.get('role')
         if role in [User.Role.CHEF, User.Role.KITCHEN]:
             user.department = User.Department.KITCHEN
+        elif role == User.Role.PACKING:
+            user.department = User.Department.PACKING
+        elif role == User.Role.DELIVERY:
+            user.department = User.Department.DELIVERY
         elif role == User.Role.CASHIER:
             user.department = User.Department.BILLING
 
+        raw_pin = self.cleaned_data.get('pin_code')
+        if raw_pin:
+            user.set_pin(raw_pin)
+
         if commit:
             user.save()
-            st = self.cleaned_data.get('assigned_station')
-            KitchenStaffProfile.objects.update_or_create(
-                user=user,
-                defaults={
-                    'restaurant': user.restaurant,
-                    'designation': 'CHEF' if role == User.Role.CHEF else 'KITCHEN',
-                    'assigned_station': st,
-                    'can_view_all_orders': self.cleaned_data.get('can_view_all_orders', True),
-                    'can_accept_orders': self.cleaned_data.get('can_accept_orders', True),
-                    'can_reject_orders': self.cleaned_data.get('can_reject_orders', False),
-                    'can_update_status': self.cleaned_data.get('can_update_status', True),
-                    'can_mark_ready': self.cleaned_data.get('can_mark_ready', True),
-                    'can_cancel_items': self.cleaned_data.get('can_cancel_items', True),
-                    'can_request_order_cancel': self.cleaned_data.get('can_request_order_cancel', True),
-                    'can_approve_order_cancel': self.cleaned_data.get('can_approve_order_cancel', False),
-                    'can_report_unavailable': self.cleaned_data.get('can_report_unavailable', True),
-                    'can_view_kitchen_reports': self.cleaned_data.get('can_view_kitchen_reports', True),
-                }
-            )
-            if st:
-                st.assigned_cooks.add(user)
+            if role in [User.Role.CHEF, User.Role.KITCHEN]:
+                st = self.cleaned_data.get('assigned_station')
+                KitchenStaffProfile.objects.update_or_create(
+                    user=user,
+                    defaults={
+                        'restaurant': user.restaurant,
+                        'designation': 'CHEF' if role == User.Role.CHEF else 'KITCHEN',
+                        'assigned_station': st,
+                        'can_view_all_orders': self.cleaned_data.get('can_view_all_orders', True),
+                        'can_accept_orders': self.cleaned_data.get('can_accept_orders', True),
+                        'can_reject_orders': self.cleaned_data.get('can_reject_orders', False),
+                        'can_update_status': self.cleaned_data.get('can_update_status', True),
+                        'can_mark_ready': self.cleaned_data.get('can_mark_ready', True),
+                        'can_cancel_items': self.cleaned_data.get('can_cancel_items', True),
+                        'can_request_order_cancel': self.cleaned_data.get('can_request_order_cancel', True),
+                        'can_approve_order_cancel': self.cleaned_data.get('can_approve_order_cancel', False),
+                        'can_report_unavailable': self.cleaned_data.get('can_report_unavailable', True),
+                        'can_view_kitchen_reports': self.cleaned_data.get('can_view_kitchen_reports', True),
+                    }
+                )
+                if st:
+                    st.assigned_cooks.add(user)
         return user
 
 
@@ -615,9 +677,20 @@ class UsernameVerificationForm(forms.Form):
         if not username:
             raise forms.ValidationError("Please enter your registered username.")
 
-        user = User.objects.filter(is_active=True).filter(
-            models.Q(username__iexact=username) |
-            models.Q(employee_id__iexact=username)
+        rest_code = None
+        lookup_username = username
+        if '/' in username:
+            parts = username.split('/', 1)
+            rest_code = parts[0].strip()
+            lookup_username = parts[1].strip()
+
+        qs = User.objects.filter(is_active=True, is_suspended=False)
+        if rest_code:
+            qs = qs.filter(restaurant__code__iexact=rest_code)
+
+        user = qs.filter(
+            models.Q(username__iexact=lookup_username) |
+            models.Q(employee_id__iexact=lookup_username)
         ).first()
 
         if not user:

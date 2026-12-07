@@ -59,12 +59,20 @@
                 {% if can_override %}
                 <div class="mb-2"><input type="text" name="override_reason" class="form-control form-control-sm" placeholder="Admin override reason (only if customer lost code)"></div>
                 {% endif %}
-                <button type="submit" class="btn btn-success w-100 rounded-pill py-2 fw-bold">Confirm Physical Handover</button>
+                <button type="submit" class="btn btn-success w-100 rounded-pill py-2 fw-bold mb-2">Confirm Physical Handover</button>
+            </form>
+            <form method="post" class="m-0">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="regenerate_code">
+                <input type="hidden" name="order_id" value="{{ matched_order.id }}">
+                <button type="submit" class="btn btn-outline-warning btn-sm w-100 rounded-pill">
+                    <i class="bi bi-arrow-repeat me-1"></i> Regenerate Pickup Code (If Expired / Lost)
+                </button>
             </form>
             {% endif %}
         </div>
         {% elif lookup_q %}
-        <div class="alert alert-danger rounded-4">No matching parcel order found for "{{ lookup_q }}".</div>
+        <div class="alert alert-danger alert-dismissible fade show rounded-4" role="alert">No matching parcel order found for "{{ lookup_q }}".<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
         {% endif %}
     </div>
 

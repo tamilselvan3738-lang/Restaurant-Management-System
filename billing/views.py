@@ -1,8 +1,10 @@
-from decimal import Decimal
+import json
+from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse, Http404
 from django.urls import reverse
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.conf import settings
@@ -13,12 +15,21 @@ from django.core.paginator import Paginator
 from accounts.models import User
 from accounts.decorators import role_required
 from accounts.tenant_utils import get_current_restaurant, get_tenant_object_or_404, filter_by_tenant, is_impersonating_restaurant
-from orders.models import Order, OrderItem
+from orders.models import Order, OrderItem, OrderStatusHistory
+from superadmin.models import RestaurantConfig
 from tables.models import DiningTable, CustomerSession
 from .models import Invoice, Payment, ConsolidatedBill, ConsolidatedBillItem, ConsolidatedPayment, BillRequest
 from .forms import PaymentForm, DiscountApplyForm, ConsolidatedPaymentForm
+from .razorpay_service import (
+    RazorpayError,
+    create_razorpay_order,
+    is_razorpay_configured,
+    verify_razorpay_payment_signature,
+    verify_razorpay_webhook_signature,
+)
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def invoice_list(request):
     """
     Retired page redirected to the active Bill Requests command center.
@@ -27,6 +38,7 @@ def invoice_list(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def generate_or_view_invoice(request, order_id):
     order = get_tenant_object_or_404(Order.objects.prefetch_related('items'), request, id=order_id)
     if order.session and order.session.invoices.exists():
@@ -53,6 +65,7 @@ def generate_or_view_invoice(request, order_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def invoice_detail(request, invoice_id):
     invoice = get_tenant_object_or_404(
         Invoice.objects.select_related('table', 'session', 'order').prefetch_related('payments__cashier'),
@@ -80,29 +93,35 @@ def invoice_detail(request, invoice_id):
         'payment_form': payment_form,
         'discount_form': discount_form,
         'paid_success': request.GET.get('paid_success') == '1',
+        'razorpay_enabled': is_razorpay_configured(),
     })
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def process_payment(request, invoice_id):
-    if request.method == 'POST':
-        with transaction.atomic():
-            invoice = Invoice.objects.select_for_update().filter(id=invoice_id).first()
-            if not invoice:
+    with transaction.atomic():
+        invoice = Invoice.objects.select_for_update().filter(id=invoice_id).first()
+        if not invoice:
+            raise Http404("Invoice not found")
+
+        # Tenant isolation validation
+        if not (request.user.is_superuser and not is_impersonating_restaurant(request)):
+            rest = get_current_restaurant(request)
+            if not rest or invoice.restaurant_id != rest.id:
                 raise Http404("Invoice not found")
 
-            # Tenant isolation validation
-            if not (request.user.is_superuser and not is_impersonating_restaurant(request)):
-                rest = get_current_restaurant(request)
-                if rest and invoice.restaurant_id and invoice.restaurant_id != rest.id:
-                    raise Http404("Invoice not found")
+        if invoice.status == Invoice.Status.MERGED or invoice.consolidated_bill_id:
+            messages.error(request, "This bill has been merged into a consolidated bill and cannot be paid separately.")
+            return redirect('billing:consolidated_detail', bill_id=invoice.consolidated_bill_id)
 
-            if invoice.status == Invoice.Status.PAID:
-                messages.info(request, "This invoice is already fully settled and paid.")
-                return redirect('billing:invoice_detail', invoice_id=invoice.id)
+        if invoice.status == Invoice.Status.PAID:
+            messages.info(request, "This invoice is already fully settled and paid.")
+            return redirect('billing:invoice_detail', invoice_id=invoice.id)
 
-            form = PaymentForm(request.POST)
-            if form.is_valid():
+        form = PaymentForm(request.POST)
+        if form.is_valid():
                 payment = form.save(commit=False)
                 payment.invoice = invoice
                 payment.restaurant = invoice.restaurant
@@ -138,6 +157,8 @@ def process_payment(request, invoice_id):
 
 
 @login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def split_bill(request, invoice_id):
     invoice = get_tenant_object_or_404(Invoice, request, id=invoice_id)
     if request.method == 'POST':
@@ -171,6 +192,7 @@ def apply_discount(request, invoice_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def print_receipt(request, invoice_id):
     invoice = get_tenant_object_or_404(
         Invoice.objects.select_related('table', 'session', 'order').prefetch_related('payments'),
@@ -434,6 +456,7 @@ def merge_bills_confirm(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def consolidated_bill_list(request):
     """
     Displays all consolidated bills with filter options.
@@ -457,6 +480,7 @@ def consolidated_bill_list(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def consolidated_detail(request, bill_id):
     """
     Consolidated bill detail page showing:
@@ -540,6 +564,10 @@ def consolidated_pay(request, bill_id):
     """
     with transaction.atomic():
         consolidated_bill = get_tenant_object_or_404(ConsolidatedBill.objects.select_for_update(), request, id=bill_id)
+
+        if consolidated_bill.status == ConsolidatedBill.Status.VOIDED:
+            messages.error(request, "Cannot pay a voided consolidated bill.")
+            return redirect('billing:consolidated_detail', bill_id=consolidated_bill.id)
 
         if consolidated_bill.status == ConsolidatedBill.Status.PAID:
             messages.info(request, "This consolidated bill is already fully paid.")
@@ -643,6 +671,7 @@ def consolidated_void(request, bill_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def consolidated_print(request, bill_id):
     """
     Step 4 & 7: Printable and downloadable consolidated invoice.
@@ -730,8 +759,8 @@ def bill_request_list(request):
             requests_qs = requests_qs.filter(Q(restaurant_id=int(rest_filter)) | Q(table__restaurant_id=int(rest_filter)))
     elif restaurant:
         requests_qs = requests_qs.filter(
-            Q(restaurant=restaurant) | Q(table__restaurant=restaurant) | Q(session__restaurant=restaurant) | Q(restaurant__isnull=True)
-        )
+            Q(restaurant=restaurant) | Q(table__restaurant=restaurant) | Q(session__restaurant=restaurant)
+        ).distinct()
     else:
         requests_qs = filter_by_tenant(requests_qs, request)
     requests_qs = requests_qs.order_by('-requested_at')
@@ -812,17 +841,23 @@ def get_tenant_bill_request(request, pk, for_update=False):
         if not bill_req:
             return None
 
-        # Verify tenant isolation on the locked instance
+        # Verify tenant isolation on the locked instance (allow auto-heal ONLY if linked table/session/invoice belongs to this tenant)
         if not (user and user.is_authenticated and user.is_superuser and not is_impersonating_restaurant(request)):
-            if restaurant:
-                is_authorized = (
-                    bill_req.restaurant_id == restaurant.id or
-                    bill_req.restaurant_id is None or
-                    (bill_req.table_id and getattr(bill_req.table, 'restaurant_id', None) == restaurant.id) or
-                    (bill_req.session_id and getattr(bill_req.session, 'restaurant_id', None) == restaurant.id)
-                )
-                if not is_authorized:
-                    return None
+            if not restaurant:
+                return None
+            linked_table_rest = getattr(bill_req.table, 'restaurant_id', None) if bill_req.table_id else None
+            linked_session_rest = getattr(bill_req.session, 'restaurant_id', None) if bill_req.session_id else None
+            linked_invoice_rest = getattr(bill_req.invoice, 'restaurant_id', None) if bill_req.invoice_id else None
+            is_authorized = (
+                bill_req.restaurant_id == restaurant.id or
+                (bill_req.restaurant_id is None and (
+                    linked_table_rest == restaurant.id or
+                    linked_session_rest == restaurant.id or
+                    linked_invoice_rest == restaurant.id
+                ))
+            )
+            if not is_authorized:
+                return None
 
         # Auto-heal orphaned record if restaurant is known
         target_restaurant = restaurant or getattr(bill_req.table, 'restaurant', None) or getattr(bill_req.session, 'restaurant', None)
@@ -842,27 +877,17 @@ def get_tenant_bill_request(request, pk, for_update=False):
     if user and user.is_authenticated and user.is_superuser and not is_impersonating_restaurant(request):
         bill_req = qs.filter(pk=pk).first()
     elif restaurant:
-        # Check direct restaurant OR linked table/session/invoice restaurant OR orphan record
+        # Check direct restaurant OR linked table/session/invoice restaurant
         bill_req = qs.filter(
             Q(pk=pk) & (
                 Q(restaurant=restaurant) |
                 Q(table__restaurant=restaurant) |
                 Q(session__restaurant=restaurant) |
-                Q(invoice__restaurant=restaurant) |
-                Q(restaurant__isnull=True)
+                Q(invoice__restaurant=restaurant)
             )
         ).first()
     else:
-        bill_req = qs.filter(pk=pk).first()
-
-    # Fallback: if not matched via tenant filters, check if record exists and is an unlinked orphan (restaurant is None)
-    if not bill_req:
-        candidate = qs.filter(pk=pk).first()
-        if candidate:
-            if candidate.restaurant is None:
-                bill_req = candidate
-            elif user and user.is_authenticated and user.is_superuser and not is_impersonating_restaurant(request):
-                bill_req = candidate
+        bill_req = None
 
     # 2. Auto-heal orphaned record if restaurant is known
     if bill_req:
@@ -1036,6 +1061,7 @@ def bill_request_cancel(request, pk):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def bill_request_poll_api(request):
     """
     Step 10: Real-time JSON polling endpoint for Admin & Cashier navbar/dashboard.
@@ -1053,8 +1079,8 @@ def bill_request_poll_api(request):
             qs = qs.filter(Q(restaurant_id=int(rest_filter)) | Q(table__restaurant_id=int(rest_filter)))
     elif restaurant:
         qs = qs.filter(
-            Q(restaurant=restaurant) | Q(table__restaurant=restaurant) | Q(session__restaurant=restaurant) | Q(restaurant__isnull=True)
-        )
+            Q(restaurant=restaurant) | Q(table__restaurant=restaurant) | Q(session__restaurant=restaurant)
+        ).distinct()
     else:
         qs = filter_by_tenant(qs, request)
 
@@ -1107,3 +1133,205 @@ def bill_request_poll_api(request):
         'table_summary': table_summary,
         'latest': latest_data,
     })
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
+def refund_invoice(request, invoice_id):
+    """Issues an audited full or partial refund against settled invoice payments."""
+    invoice = get_tenant_object_or_404(Invoice, request, id=invoice_id)
+    reason = (request.POST.get('refund_reason') or request.POST.get('reason') or '').strip()
+    if not reason:
+        messages.error(request, "A mandatory reason must be recorded when issuing a refund.")
+        return redirect('billing:invoice_detail', invoice_id=invoice.id)
+
+    try:
+        req_amt = request.POST.get('refund_amount', '').strip()
+        refund_amt = Decimal(req_amt) if req_amt else (invoice.refund_due if invoice.refund_due > Decimal('0.00') else invoice.total_paid)
+    except (ValueError, InvalidOperation):
+        messages.error(request, "Invalid refund amount specified.")
+        return redirect('billing:invoice_detail', invoice_id=invoice.id)
+
+    if refund_amt <= Decimal('0.00') or refund_amt > invoice.total_paid:
+        messages.error(request, f"Refund amount must be between 0.01 and total paid ({invoice.total_paid}).")
+        return redirect('billing:invoice_detail', invoice_id=invoice.id)
+
+    with transaction.atomic():
+        locked = Invoice.objects.select_for_update().get(id=invoice.id)
+        locked.refund_amount = refund_amt
+        locked.refund_status = 'COMPLETED'
+        if refund_amt >= locked.total_paid:
+            locked.status = Invoice.Status.REFUNDED
+        locked.save(update_fields=['refund_amount', 'refund_status', 'status'])
+
+        if locked.order:
+            OrderStatusHistory.objects.create(
+                order=locked.order,
+                restaurant=locked.restaurant,
+                from_status=locked.order.status,
+                to_status=locked.order.status,
+                changed_by=request.user,
+                actor_role=request.user.role,
+                reason=reason[:255],
+                notes=f"Invoice {locked.invoice_number} refund processed: {refund_amt}. Reason: {reason}",
+            )
+
+    messages.success(request, f"Refund of {refund_amt:.2f} marked COMPLETED on Invoice {invoice.invoice_number}.")
+    return redirect('billing:invoice_detail', invoice_id=invoice.id)
+
+
+def _authorize_invoice_payer(request, invoice):
+    """Authorizes either tenant staff or the rightful customer holding session/tracking token."""
+    user = getattr(request, 'user', None)
+    if user and getattr(user, 'is_authenticated', False):
+        if user.is_superuser or (user.role != User.Role.CUSTOMER and user.restaurant_id == invoice.restaurant_id):
+            return True
+    sess_tok = (
+        request.GET.get('session_token')
+        or request.POST.get('session_token')
+        or (request.COOKIES.get(f'rms_session_{invoice.table_id}') if invoice.table_id else None)
+        or (request.session.get(f'table_{invoice.table_id}_session_token') if (invoice.table_id and hasattr(request, 'session')) else None)
+    )
+    if invoice.session and sess_tok and sess_tok == invoice.session.session_token:
+        return True
+    track_tok = (
+        request.GET.get('tracking_token')
+        or request.POST.get('tracking_token')
+        or (request.COOKIES.get(f'parcel_track_{invoice.order_id}') if invoice.order_id else None)
+    )
+    if invoice.order and track_tok and track_tok == invoice.order.customer_tracking_token:
+        return True
+    return False
+
+
+@require_POST
+def razorpay_create_order_view(request, invoice_id):
+    invoice = get_object_or_404(Invoice.objects.select_related('restaurant', 'session', 'order'), id=invoice_id)
+    if not _authorize_invoice_payer(request, invoice):
+        return JsonResponse({'success': False, 'error': 'Unauthorized invoice payment request.'}, status=403)
+    if invoice.status == Invoice.Status.MERGED or invoice.consolidated_bill_id:
+        return JsonResponse({'success': False, 'error': 'Invoice has been merged into a consolidated bill.'}, status=400)
+
+    invoice.recalculate(save=True)
+    if invoice.balance_due <= Decimal('0.00'):
+        return JsonResponse({'success': False, 'error': 'Invoice has no remaining balance due.'}, status=400)
+
+    cfg = RestaurantConfig.get_config(invoice.restaurant) if invoice.restaurant else RestaurantConfig.get_config()
+    try:
+        data = create_razorpay_order(invoice, amount=invoice.balance_due, currency_symbol=cfg.currency)
+        return JsonResponse({'success': True, **data})
+    except RazorpayError as exc:
+        return JsonResponse({'success': False, 'error': exc.message, 'code': exc.code}, status=exc.http_status)
+
+
+@require_POST
+def razorpay_verify_payment_view(request, invoice_id):
+    invoice = get_object_or_404(Invoice.objects.select_related('restaurant', 'session', 'order'), id=invoice_id)
+    if not _authorize_invoice_payer(request, invoice):
+        return JsonResponse({'success': False, 'error': 'Unauthorized verification request.'}, status=403)
+
+    try:
+        body = json.loads(request.body.decode('utf-8')) if request.body and 'json' in (request.content_type or '') else request.POST
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Invalid request body.'}, status=400)
+
+    rp_order_id = (body.get('razorpay_order_id') or '').strip()
+    rp_payment_id = (body.get('razorpay_payment_id') or '').strip()
+    rp_signature = (body.get('razorpay_signature') or '').strip()
+
+    if not verify_razorpay_payment_signature(rp_order_id, rp_payment_id, rp_signature):
+        return JsonResponse({'success': False, 'error': 'Invalid Razorpay payment signature.'}, status=400)
+
+    with transaction.atomic():
+        locked_inv = Invoice.objects.select_for_update().get(id=invoice.id)
+        existing_pay = Payment.objects.filter(gateway_payment_id=rp_payment_id).first()
+        if existing_pay:
+            return JsonResponse({'success': True, 'payment_id': existing_pay.id, 'idempotent': True})
+
+        locked_inv.recalculate(save=True)
+        amt = locked_inv.balance_due
+        if amt <= Decimal('0.00'):
+            return JsonResponse({'success': False, 'error': 'Invoice is already settled.'}, status=400)
+
+        pay = Payment.objects.create(
+            restaurant=locked_inv.restaurant,
+            invoice=locked_inv,
+            payment_method=Payment.PaymentMethod.ONLINE,
+            amount=amt,
+            tendered_amount=amt,
+            change_returned=Decimal('0.00'),
+            transaction_reference=rp_payment_id[:100],
+            gateway_provider='RAZORPAY',
+            gateway_order_id=rp_order_id[:120],
+            gateway_payment_id=rp_payment_id[:120],
+            gateway_signature_verified=True,
+            status=Payment.Status.COMPLETED,
+            cashier=request.user if request.user.is_authenticated and request.user.role != User.Role.CUSTOMER else None,
+            paid_by_name=locked_inv.customer_name,
+            notes="Verified via Razorpay HMAC-SHA256 Checkout",
+        )
+    return JsonResponse({'success': True, 'payment_id': pay.id, 'invoice_status': pay.invoice.status})
+
+
+@csrf_exempt
+@require_POST
+def razorpay_webhook_view(request):
+    """Idempotent Razorpay webhook endpoint validating X-Razorpay-Signature."""
+    sig = request.META.get('HTTP_X_RAZORPAY_SIGNATURE', '')
+    if not verify_razorpay_webhook_signature(request.body, sig):
+        return JsonResponse({'success': False, 'error': 'Invalid webhook signature.'}, status=401)
+
+    try:
+        payload = json.loads(request.body.decode('utf-8'))
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON payload.'}, status=400)
+
+    event_id = (request.META.get('HTTP_X_RAZORPAY_EVENT_ID') or payload.get('id') or '').strip()
+    if event_id and Payment.objects.filter(webhook_event_id=event_id).exists():
+        return JsonResponse({'success': True, 'idempotent': True})
+
+    event_type = payload.get('event', '')
+    if event_type not in ('payment.captured', 'order.paid'):
+        return JsonResponse({'success': True, 'ignored': event_type})
+
+    pay_entity = payload.get('payload', {}).get('payment', {}).get('entity', {})
+    notes = pay_entity.get('notes', {}) or {}
+    inv_id = notes.get('invoice_id')
+    rp_payment_id = str(pay_entity.get('id', ''))
+    rp_order_id = str(pay_entity.get('order_id', ''))
+    amount_subunits = pay_entity.get('amount')
+
+    invoice = None
+    if inv_id and str(inv_id).isdigit():
+        invoice = Invoice.objects.filter(id=int(inv_id)).first()
+    if not invoice:
+        return JsonResponse({'success': False, 'error': 'Referenced invoice not found.'}, status=404)
+
+    with transaction.atomic():
+        locked = Invoice.objects.select_for_update().get(id=invoice.id)
+        if rp_payment_id and Payment.objects.filter(gateway_payment_id=rp_payment_id).exists():
+            return JsonResponse({'success': True, 'idempotent': True})
+        locked.recalculate(save=True)
+        amt = (Decimal(str(amount_subunits)) / Decimal('100')) if amount_subunits else locked.balance_due
+        if amt <= Decimal('0.00') or locked.balance_due <= Decimal('0.00'):
+            return JsonResponse({'success': True, 'already_settled': True})
+        amt = min(amt, locked.balance_due)
+        pay = Payment.objects.create(
+            restaurant=locked.restaurant,
+            invoice=locked,
+            payment_method=Payment.PaymentMethod.ONLINE,
+            amount=amt,
+            tendered_amount=amt,
+            change_returned=Decimal('0.00'),
+            transaction_reference=rp_payment_id[:100],
+            gateway_provider='RAZORPAY',
+            gateway_order_id=rp_order_id[:120],
+            gateway_payment_id=rp_payment_id[:120],
+            gateway_signature_verified=True,
+            webhook_event_id=event_id[:120] if event_id else None,
+            status=Payment.Status.COMPLETED,
+            paid_by_name=locked.customer_name,
+            notes="Settled via Razorpay verified webhook",
+        )
+    return JsonResponse({'success': True, 'payment_id': pay.id})

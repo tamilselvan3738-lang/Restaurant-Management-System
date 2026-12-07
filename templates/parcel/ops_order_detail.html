@@ -70,6 +70,29 @@
             {% elif order.status in 'READY_FOR_PICKUP,PICKUP_VERIFICATION' %}
             <a href="{% url 'parcel:pickup_verification' %}?q={{ order.order_number }}" class="btn btn-success w-100 rounded-pill fw-bold mb-2">Open Pickup Verification</a>
             {% endif %}
+
+            {% if order.order_type == 'DELIVERY' %}
+            <hr class="my-2">
+            <div class="small mb-2">
+                <div class="fw-semibold text-info mb-1"><i class="bi bi-truck me-1"></i>Home Delivery Details</div>
+                <div class="text-muted">{{ order.delivery_address }}{% if order.delivery_landmark %} ({{ order.delivery_landmark }}){% endif %} {% if order.delivery_pincode %}&bull; {{ order.delivery_pincode }}{% endif %}</div>
+                {% if delivery_assignment %}
+                <div class="mt-1">Rider: <strong>{% if delivery_assignment.delivery_person %}{{ delivery_assignment.delivery_person.get_full_name|default:delivery_assignment.delivery_person.username }}{% else %}Unassigned{% endif %}</strong> &bull; {{ delivery_assignment.get_status_display }}</div>
+                {% endif %}
+            </div>
+            {% if delivery_staff %}
+            <form method="post" action="{% url 'parcel:assign_delivery' order.id %}" class="d-flex gap-2 mt-2">
+                {% csrf_token %}
+                <select name="delivery_person_id" class="form-select form-select-sm" required>
+                    <option value="">Select Rider...</option>
+                    {% for rider in delivery_staff %}
+                    <option value="{{ rider.id }}" {% if delivery_assignment and delivery_assignment.delivery_person_id == rider.id %}selected{% endif %}>{{ rider.get_full_name|default:rider.username }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-primary text-nowrap">Assign</button>
+            </form>
+            {% endif %}
+            {% endif %}
         </div>
 
         {% if can_override %}

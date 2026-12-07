@@ -33,6 +33,6 @@ USER appuser
 
 EXPOSE 8000
 
-# Ensure migrations are always applied before Gunicorn serves traffic
+# Ensure migrations are always applied before Daphne ASGI serves HTTP + WebSocket traffic
 ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "3", "--threads", "2", "restaurant_management.wsgi:application"]
+CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "restaurant_management.asgi:application"]

@@ -33,12 +33,12 @@
                                 {{ form.currency }}
                             </div>
                             <div class="col-md-5 d-flex gap-2">
-                                <a href="{% url 'superadmin:switch_currency' %}?currency=%E2%82%B9" class="btn btn-sm flex-fill {% if RESTAURANT_CURRENCY == '₹' %}btn-success active fw-bold{% else %}btn-outline-success{% endif %}">
+                                <button type="submit" formaction="{% url 'superadmin:switch_currency' %}" name="currency" value="₹" class="btn btn-sm flex-fill {% if RESTAURANT_CURRENCY == '₹' %}btn-success active fw-bold{% else %}btn-outline-success{% endif %}">
                                     <i class="bi bi-currency-rupee me-1"></i> Rupees (₹)
-                                </a>
-                                <a href="{% url 'superadmin:switch_currency' %}?currency=$" class="btn btn-sm flex-fill {% if RESTAURANT_CURRENCY == '$' %}btn-primary active fw-bold{% else %}btn-outline-primary{% endif %}">
+                                </button>
+                                <button type="submit" formaction="{% url 'superadmin:switch_currency' %}" name="currency" value="$" class="btn btn-sm flex-fill {% if RESTAURANT_CURRENCY == '$' %}btn-primary active fw-bold{% else %}btn-outline-primary{% endif %}">
                                     <i class="bi bi-currency-dollar me-1"></i> Dollar ($)
-                                </a>
+                                </button>
                             </div>
                         </div>
                     </div>

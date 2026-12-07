@@ -314,9 +314,12 @@
                             </li>
                             <li><hr class="dropdown-divider"></li>
                             <li>
-                                <a class="dropdown-item text-danger" href="{% url 'tables:table_release' table.id %}" onclick="return confirm('Release Table {{ table.table_number }} and all associated active seats?');">
-                                    <i class="bi bi-box-arrow-right me-2"></i> Release Whole Table
-                                </a>
+                                <form method="post" action="{% url 'tables:table_release' table.id %}" class="m-0" onsubmit="return confirm('Release Table {{ table.table_number }} and all associated active seats?');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="dropdown-item text-danger">
+                                        <i class="bi bi-box-arrow-right me-2"></i> Release Whole Table
+                                    </button>
+                                </form>
                             </li>
                         </ul>
                     </div>
@@ -543,7 +546,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body p-4">
-                    <div class="alert alert-info py-2 small mb-3">
+                    <div class="alert alert-info py-2 small mb-3" data-keep="true">
                         <i class="bi bi-info-circle me-1"></i> You are manually assigning an available seat to a customer session.
                     </div>
 
@@ -664,7 +667,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body p-4">
-                    <div class="alert alert-info py-2 small mb-3">
+                    <div class="alert alert-info py-2 small mb-3" data-keep="true">
                         <i class="bi bi-info-circle me-1"></i> Changing table capacity automatically generates or adjusts the individual physical seat records.
                     </div>
 

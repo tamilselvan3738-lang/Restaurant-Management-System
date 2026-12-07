@@ -221,7 +221,7 @@
             {% endif %}
 
             {% if not is_persistent %}
-                <div class="alert alert-info py-2 px-3 small mb-0 rounded-3">
+                <div class="alert alert-info py-2 px-3 small mb-0 rounded-3" data-keep="true">
                     <i class="bi bi-wifi text-primary me-1"></i>
                     <strong>Wi-Fi Connection:</strong> Ensure scanning mobile phones are connected to the same Wi-Fi router. The server is configured to accept connections from across your local network.
                 </div>
@@ -274,7 +274,7 @@
 </div>
 
 {% if not is_persistent %}
-<div class="alert alert-info py-2.5 px-3 small rounded-3 mx-auto mb-3 no-print d-flex align-items-center gap-2" style="max-width: 560px;">
+<div class="alert alert-info py-2.5 px-3 small rounded-3 mx-auto mb-3 no-print d-flex align-items-center gap-2" style="max-width: 560px;" data-keep="true">
     <i class="bi bi-wifi fs-5 text-primary flex-shrink-0"></i>
     <div>
         <strong>Local Wi-Fi Mode Active:</strong> Ensure your mobile device is connected to the same Wi-Fi network (<code>{{ lan_ip }}</code>).

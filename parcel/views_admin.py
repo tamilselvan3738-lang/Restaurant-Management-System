@@ -1,5 +1,5 @@
-from datetime import timedelta
-from decimal import Decimal
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -168,58 +168,106 @@ def parcel_settings_view(request):
     p_settings = ParcelSettings.get_for_restaurant(restaurant)
     if request.method == 'POST':
         action = request.POST.get('action', 'save_settings')
-        if action == 'save_settings':
-            p_settings.is_parcel_enabled = request.POST.get('is_parcel_enabled') == 'on'
-            p_settings.is_parcel_qr_enabled = request.POST.get('is_parcel_qr_enabled') == 'on'
-            p_settings.enforce_operating_hours = request.POST.get('enforce_operating_hours') == 'on'
-            if request.POST.get('opening_time'):
-                p_settings.opening_time = request.POST.get('opening_time')
-            if request.POST.get('closing_time'):
-                p_settings.closing_time = request.POST.get('closing_time')
-            p_settings.min_order_amount = Decimal(request.POST.get('min_order_amount') or '0')
-            p_settings.max_order_amount = Decimal(request.POST.get('max_order_amount') or '50000')
-            p_settings.prep_buffer_minutes = max(0, int(request.POST.get('prep_buffer_minutes') or 5))
-            p_settings.max_concurrent_parcel_orders = max(1, int(request.POST.get('max_concurrent_parcel_orders') or 40))
-            p_settings.packaging_charge_mode = request.POST.get('packaging_charge_mode', p_settings.packaging_charge_mode)
-            p_settings.packaging_fee = Decimal(request.POST.get('packaging_fee') or '0')
-            p_settings.pickup_instructions = request.POST.get('pickup_instructions', '').strip()
-            p_settings.pickup_code_expiry_minutes = max(15, int(request.POST.get('pickup_code_expiry_minutes') or 180))
-            p_settings.enable_scheduled_pickup = request.POST.get('enable_scheduled_pickup') == 'on'
-            p_settings.pickup_slot_duration_minutes = max(10, int(request.POST.get('pickup_slot_duration_minutes') or 30))
-            p_settings.max_orders_per_slot = max(1, int(request.POST.get('max_orders_per_slot') or 10))
-            p_settings.allow_cancel_before_accept = request.POST.get('allow_cancel_before_accept') == 'on'
-            p_settings.allow_cancel_during_prep = request.POST.get('allow_cancel_during_prep') == 'on'
-            p_settings.allow_cancel_before_packing = request.POST.get('allow_cancel_before_packing') == 'on'
-            p_settings.allow_cancel_after_packing = request.POST.get('allow_cancel_after_packing') == 'on'
-            p_settings.allow_cancel_ready_pickup = request.POST.get('allow_cancel_ready_pickup') == 'on'
-            methods = request.POST.getlist('accepted_payment_methods')
-            p_settings.accepted_payment_methods = methods or ['CASH']
-            p_settings.save()
-            messages.success(request, "Parcel Settings saved.")
-        elif action == 'toggle_parcel_item':
-            mi = get_object_or_404(MenuItem, id=request.POST.get('menu_item_id'), restaurant=restaurant)
-            mi.is_available_for_parcel = not mi.is_available_for_parcel
-            mi.save(update_fields=['is_available_for_parcel', 'updated_at'])
-            messages.success(request, f"{mi.name} parcel availability set to {'Enabled' if mi.is_available_for_parcel else 'Disabled'}.")
-        elif action == 'add_customization':
-            mi = get_object_or_404(MenuItem, id=request.POST.get('menu_item_id'), restaurant=restaurant)
-            MenuItemCustomization.objects.create(
-                restaurant=restaurant,
-                menu_item=mi,
-                option_type=request.POST.get('option_type', MenuItemCustomization.OptionType.ADDON),
-                name=request.POST.get('name', '').strip()[:80],
-                price_delta=Decimal(request.POST.get('price_delta') or '0'),
-            )
-            messages.success(request, f"Added option for {mi.name}.")
-        elif action == 'create_slot':
-            PickupSlot.objects.create(
-                restaurant=restaurant,
-                slot_date=request.POST.get('slot_date'),
-                start_time=request.POST.get('start_time'),
-                end_time=request.POST.get('end_time'),
-                max_orders=max(1, int(request.POST.get('max_orders') or p_settings.max_orders_per_slot)),
-            )
-            messages.success(request, "Scheduled pickup slot created.")
+        try:
+            if action == 'save_settings':
+                p_settings.is_parcel_enabled = request.POST.get('is_parcel_enabled') == 'on'
+                p_settings.is_parcel_qr_enabled = request.POST.get('is_parcel_qr_enabled') == 'on'
+                p_settings.enforce_operating_hours = request.POST.get('enforce_operating_hours') == 'on'
+                if request.POST.get('opening_time'):
+                    p_settings.opening_time = request.POST.get('opening_time')
+                if request.POST.get('closing_time'):
+                    p_settings.closing_time = request.POST.get('closing_time')
+                p_settings.min_order_amount = max(Decimal('0.00'), Decimal(request.POST.get('min_order_amount') or '0'))
+                p_settings.max_order_amount = max(Decimal('0.00'), Decimal(request.POST.get('max_order_amount') or '50000'))
+                p_settings.prep_buffer_minutes = max(0, int(request.POST.get('prep_buffer_minutes') or 5))
+                p_settings.max_concurrent_parcel_orders = max(1, int(request.POST.get('max_concurrent_parcel_orders') or 40))
+                p_settings.packaging_charge_mode = request.POST.get('packaging_charge_mode', p_settings.packaging_charge_mode)
+                p_settings.packaging_fee = max(Decimal('0.00'), Decimal(request.POST.get('packaging_fee') or '0'))
+                p_settings.pickup_instructions = request.POST.get('pickup_instructions', '').strip()
+                p_settings.pickup_code_expiry_minutes = max(15, int(request.POST.get('pickup_code_expiry_minutes') or 180))
+                p_settings.enable_scheduled_pickup = request.POST.get('enable_scheduled_pickup') == 'on'
+                p_settings.pickup_slot_duration_minutes = max(10, int(request.POST.get('pickup_slot_duration_minutes') or 30))
+                p_settings.max_orders_per_slot = max(1, int(request.POST.get('max_orders_per_slot') or 10))
+                p_settings.allow_cancel_before_accept = request.POST.get('allow_cancel_before_accept') == 'on'
+                p_settings.allow_cancel_during_prep = request.POST.get('allow_cancel_during_prep') == 'on'
+                p_settings.allow_cancel_before_packing = request.POST.get('allow_cancel_before_packing') == 'on'
+                p_settings.allow_cancel_after_packing = request.POST.get('allow_cancel_after_packing') == 'on'
+                p_settings.allow_cancel_ready_pickup = request.POST.get('allow_cancel_ready_pickup') == 'on'
+                methods = request.POST.getlist('accepted_payment_methods')
+                p_settings.accepted_payment_methods = methods or ['CASH']
+                p_settings.save()
+                messages.success(request, "Parcel Settings saved.")
+            elif action == 'toggle_parcel_item':
+                mi = get_object_or_404(MenuItem, id=request.POST.get('menu_item_id'), restaurant=restaurant)
+                mi.is_available_for_parcel = not mi.is_available_for_parcel
+                mi.save(update_fields=['is_available_for_parcel', 'updated_at'])
+                messages.success(request, f"{mi.name} parcel availability set to {'Enabled' if mi.is_available_for_parcel else 'Disabled'}.")
+            elif action == 'add_customization':
+                mi = get_object_or_404(MenuItem, id=request.POST.get('menu_item_id'), restaurant=restaurant)
+                MenuItemCustomization.objects.create(
+                    restaurant=restaurant,
+                    menu_item=mi,
+                    option_type=request.POST.get('option_type', MenuItemCustomization.OptionType.ADDON),
+                    name=request.POST.get('name', '').strip()[:80],
+                    price_delta=Decimal(request.POST.get('price_delta') or '0'),
+                )
+                messages.success(request, f"Added option for {mi.name}.")
+            elif action == 'create_slot':
+                slot_date_str = request.POST.get('slot_date', '').strip()
+                start_str = request.POST.get('start_time', '').strip()
+                end_str = request.POST.get('end_time', '').strip()
+                slot_d = datetime.strptime(slot_date_str, '%Y-%m-%d').date()
+                start_t = datetime.strptime(start_str, '%H:%M').time()
+                end_t = datetime.strptime(end_str, '%H:%M').time()
+                if slot_d < timezone.localdate():
+                    messages.error(request, "Cannot create a pickup slot in the past.")
+                elif end_t <= start_t:
+                    messages.error(request, "Slot end time must be after start time.")
+                else:
+                    PickupSlot.objects.create(
+                        restaurant=restaurant,
+                        slot_date=slot_d,
+                        start_time=start_t,
+                        end_time=end_t,
+                        max_orders=max(1, int(request.POST.get('max_orders') or p_settings.max_orders_per_slot)),
+                    )
+                    messages.success(request, "Scheduled pickup slot created.")
+            elif action == 'bulk_generate_slots':
+                slot_date_str = request.POST.get('slot_date', '').strip()
+                start_str = request.POST.get('window_start', '11:00').strip()
+                end_str = request.POST.get('window_end', '22:00').strip()
+                interval_mins = max(10, min(180, int(request.POST.get('interval_minutes') or p_settings.pickup_slot_duration_minutes or 30)))
+                max_orders = max(1, int(request.POST.get('max_orders') or p_settings.max_orders_per_slot or 10))
+                slot_d = datetime.strptime(slot_date_str, '%Y-%m-%d').date()
+                if slot_d < timezone.localdate():
+                    messages.error(request, "Cannot generate slots for past dates.")
+                else:
+                    cur_dt = datetime.combine(slot_d, datetime.strptime(start_str, '%H:%M').time())
+                    end_dt = datetime.combine(slot_d, datetime.strptime(end_str, '%H:%M').time())
+                    created_count = 0
+                    while cur_dt + timedelta(minutes=interval_mins) <= end_dt:
+                        nxt_dt = cur_dt + timedelta(minutes=interval_mins)
+                        _, created = PickupSlot.objects.get_or_create(
+                            restaurant=restaurant,
+                            slot_date=slot_d,
+                            start_time=cur_dt.time(),
+                            defaults={'end_time': nxt_dt.time(), 'max_orders': max_orders, 'is_active': True},
+                        )
+                        if created:
+                            created_count += 1
+                        cur_dt = nxt_dt
+                    messages.success(request, f"Generated {created_count} pickup slot(s) for {slot_d}.")
+            elif action == 'delete_slot':
+                slot = get_object_or_404(PickupSlot, id=request.POST.get('slot_id'), restaurant=restaurant)
+                if slot.booked_count > 0:
+                    slot.is_active = False
+                    slot.save(update_fields=['is_active'])
+                    messages.info(request, "Slot had existing bookings and was deactivated safely.")
+                else:
+                    slot.delete()
+                    messages.success(request, "Pickup slot removed.")
+        except (ValueError, InvalidOperation) as exc:
+            messages.error(request, f"Invalid input format: {exc}")
         return redirect('parcel:settings')
 
     menu_items = MenuItem.objects.filter(restaurant=restaurant).select_related('category').prefetch_related('customizations')

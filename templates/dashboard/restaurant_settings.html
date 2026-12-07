@@ -1,0 +1,434 @@
+{% extends 'base.html' %}
+
+{% block title %}Restaurant Settings & Location Security{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+    <div>
+        <h3 class="ma-display fw-semibold mb-1">Restaurant Settings</h3>
+        <p class="text-muted small mb-0">Manage your restaurant profile, branding, business hours, charges, fulfilment modes, and Smart Table QR location security.</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{% url 'tables:table_qr_print_all' %}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1.5">
+            <i class="bi bi-qr-code"></i> Table QR Stands
+        </a>
+        <a href="{% url 'parcel:settings' %}" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1.5">
+            <i class="bi bi-box-seam"></i> Parcel Settings
+        </a>
+    </div>
+</div>
+
+{% if form.errors %}
+<div class="alert alert-danger rounded-3 mb-4" role="alert">
+    <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i> Please fix the highlighted fields below:</div>
+    <ul class="mb-0 small ps-3">
+        {% for field, errs in form.errors.items %}
+            {% for err in errs %}
+                <li><strong>{{ field }}:</strong> {{ err }}</li>
+            {% endfor %}
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+
+    <!-- Section Navigation Tabs -->
+    <ul class="nav nav-pills gap-2 mb-4" id="restSettingsTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active fw-semibold" id="tab-profile-btn" data-bs-toggle="pill" data-bs-target="#tab-profile" type="button" role="tab">
+                <i class="bi bi-shop me-1"></i> Profile &amp; Branding
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link fw-semibold" id="tab-charges-btn" data-bs-toggle="pill" data-bs-target="#tab-charges" type="button" role="tab">
+                <i class="bi bi-cash-coin me-1"></i> Currency, Tax &amp; Delivery
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link fw-semibold" id="tab-hours-btn" data-bs-toggle="pill" data-bs-target="#tab-hours" type="button" role="tab">
+                <i class="bi bi-clock-history me-1"></i> Hours, Holidays &amp; Fulfilment
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link fw-semibold" id="tab-security-btn" data-bs-toggle="pill" data-bs-target="#tab-security" type="button" role="tab">
+                <i class="bi bi-geo-alt-fill me-1"></i> Location &amp; QR Security
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="restSettingsTabsContent">
+        <!-- TAB 1: PROFILE & BRANDING -->
+        <div class="tab-pane fade show active" id="tab-profile" role="tabpanel">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header py-3 border-bottom">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-building me-2 text-primary"></i>Restaurant Profile &amp; Brand Identity</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Restaurant Name</label>
+                            {{ form.restaurant_name }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Tagline</label>
+                            {{ form.tagline }}
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Description</label>
+                        {{ form.description }}
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Phone</label>
+                            {{ form.phone }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Email</label>
+                            {{ form.email }}
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Address</label>
+                        {{ form.address }}
+                    </div>
+
+                    <div class="p-3 rounded-3 border bg-body-tertiary">
+                        <label class="form-label fw-bold mb-2"><i class="bi bi-image text-primary me-1"></i> Restaurant Logo</label>
+                        <div class="row g-3 align-items-center">
+                            <div class="col-auto">
+                                {% if restaurant.logo_url %}
+                                    <img src="{{ restaurant.logo_url }}" alt="{{ restaurant.name }}" style="width: 72px; height: 72px; object-fit: cover; border-radius: 12px; border: 1px solid var(--ma-border);">
+                                {% else %}
+                                    <div class="d-flex align-items-center justify-content-center rounded-3 border" style="width: 72px; height: 72px; background: var(--ma-bg-card);">
+                                        <i class="bi {{ restaurant.logo_icon|default:'bi-fire' }} fs-2 text-primary"></i>
+                                    </div>
+                                {% endif %}
+                            </div>
+                            <div class="col">
+                                {{ form.restaurant_logo }}
+                                {{ form.restaurant_logo_icon }}
+                                <div class="form-text small mt-1">Accepted: PNG, JPG, WebP, SVG (max 5 MB). Visible only on your restaurant's screens and receipts.</div>
+                                {% if restaurant.has_logo %}
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" name="remove_restaurant_logo" value="1" id="removeRestLogoChk">
+                                    <label class="form-check-label small text-danger" for="removeRestLogoChk">Remove current uploaded logo</label>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: CURRENCY, TAX & DELIVERY -->
+        <div class="tab-pane fade" id="tab-charges" role="tabpanel">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header py-3 border-bottom">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-percent me-2 text-primary"></i>Currency, Taxes &amp; Accepted Payments</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Currency</label>
+                            {{ form.currency }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Tax Rate (e.g. 0.0825)</label>
+                            {{ form.tax_rate }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Service Charge Rate (e.g. 0.05)</label>
+                            {{ form.service_charge_rate }}
+                        </div>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold d-block mb-2">Accepted Payment Methods</label>
+                        <div class="row g-2">
+                            {% for cb in form.accepted_payment_methods_select %}
+                            <div class="col-md-4 col-sm-6">
+                                <div class="form-check-card d-flex align-items-center gap-2 p-2.5">
+                                    {{ cb.tag }}
+                                    <label class="form-check-label small fw-semibold mb-0" for="{{ cb.id_for_label }}">{{ cb.choice_label }}</label>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4">
+                    <h6 class="fw-bold mb-3"><i class="bi bi-truck text-primary me-2"></i>Delivery Charges &amp; Policies</h6>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Delivery Fee ({{ config.currency }})</label>
+                            {{ form.delivery_fee }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Free Delivery Above ({{ config.currency }})</label>
+                            {{ form.delivery_free_above }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Min Delivery Order ({{ config.currency }})</label>
+                            {{ form.delivery_min_order }}
+                        </div>
+                    </div>
+                    <div class="row g-3 align-items-center">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Max Delivery Radius (km)</label>
+                            {{ form.delivery_radius_km }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Est. Delivery Time (mins)</label>
+                            {{ form.delivery_eta_minutes }}
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-center gap-2 p-2.5 mt-md-4">
+                                {{ form.require_delivery_otp }}
+                                <label class="form-check-label small fw-semibold mb-0" for="{{ form.require_delivery_otp.id_for_label }}">Require Delivery OTP Proof</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: HOURS, HOLIDAYS & FULFILMENT -->
+        <div class="tab-pane fade" id="tab-hours" role="tabpanel">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header py-3 border-bottom">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-calendar-week me-2 text-primary"></i>Business Hours, Holidays &amp; Fulfilment</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-2 p-3 h-100">
+                                {{ form.dine_in_enabled }}
+                                <div>
+                                    <label class="form-check-label fw-semibold d-block" for="{{ form.dine_in_enabled.id_for_label }}">Dine-In Ordering</label>
+                                    <div class="small text-muted">Table QR &amp; group dining</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-2 p-3 h-100">
+                                {{ form.takeaway_enabled }}
+                                <div>
+                                    <label class="form-check-label fw-semibold d-block" for="{{ form.takeaway_enabled.id_for_label }}">Parcel / Takeaway</label>
+                                    <div class="small text-muted">Pickup counter &amp; slots</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-2 p-3 h-100">
+                                {{ form.delivery_enabled }}
+                                <div>
+                                    <label class="form-check-label fw-semibold d-block" for="{{ form.delivery_enabled.id_for_label }}">Parcel Delivery</label>
+                                    <div class="small text-muted">Doorstep delivery &amp; OTP</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Opening Time</label>
+                            {{ form.opening_time }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Closing Time</label>
+                            {{ form.closing_time }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Prep Buffer (mins)</label>
+                            {{ form.default_prep_buffer_minutes }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Max Active Kitchen Orders</label>
+                            {{ form.max_active_kitchen_orders }}
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-center gap-2 p-2.5">
+                                {{ form.is_open }}
+                                <label class="form-check-label fw-semibold small mb-0" for="{{ form.is_open.id_for_label }}">Restaurant Currently Open</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-center gap-2 p-2.5">
+                                {{ form.enforce_operating_hours }}
+                                <label class="form-check-label fw-semibold small mb-0" for="{{ form.enforce_operating_hours.id_for_label }}">Enforce Operating Hours</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-center gap-2 p-2.5">
+                                {{ form.maintenance_mode }}
+                                <label class="form-check-label fw-semibold small text-warning mb-0" for="{{ form.maintenance_mode.id_for_label }}">Maintenance Pause</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Status Banner Message</label>
+                        {{ form.status_message }}
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold d-block mb-2">Regular Weekly Off Days</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% for cb in form.closed_weekdays_select %}
+                            <div class="form-check-card d-flex align-items-center gap-2 px-3 py-1.5">
+                                {{ cb.tag }}
+                                <label class="form-check-label small mb-0" for="{{ cb.id_for_label }}">{{ cb.choice_label }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">{{ form.holidays_text.label }}</label>
+                        {{ form.holidays_text }}
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="form-check-card d-flex align-items-center gap-2 p-2.5">
+                                {{ form.notification_email_enabled }}
+                                <label class="form-check-label fw-semibold small mb-0" for="{{ form.notification_email_enabled.id_for_label }}">Enable Email Order/OTP Notifications</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-check-card d-flex align-items-center gap-2 p-2.5">
+                                {{ form.notification_sms_enabled }}
+                                <label class="form-check-label fw-semibold small mb-0" for="{{ form.notification_sms_enabled.id_for_label }}">Enable SMS Alerts (requires provider keys)</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: LOCATION & QR SECURITY -->
+        <div class="tab-pane fade" id="tab-security" role="tabpanel">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header py-3 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-shield-lock-fill me-2 text-primary"></i>Growwpark Smart Table QR Security</h6>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnUseCurrentLocation">
+                        <i class="bi bi-crosshair me-1"></i> Use Browser Current Location
+                    </button>
+                </div>
+                <div class="card-body p-4">
+                    <div class="mb-4">
+                        <label class="form-label fw-semibold">Permanent Public QR Domain</label>
+                        {{ form.qr_domain }}
+                        <div class="form-text small">Used when encoding permanent Table, General Restaurant, and Parcel QR codes.</div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-2 p-3 h-100">
+                                {{ form.location_verification_enabled }}
+                                <div>
+                                    <label class="form-check-label fw-semibold d-block" for="{{ form.location_verification_enabled.id_for_label }}">Require Location Verification</label>
+                                    <div class="small text-muted">Verifies customer proximity before Dine-In table ordering</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-2 p-3 h-100">
+                                {{ form.allow_staff_assisted_verification }}
+                                <div>
+                                    <label class="form-check-label fw-semibold d-block" for="{{ form.allow_staff_assisted_verification.id_for_label }}">Staff-Assisted Verification</label>
+                                    <div class="small text-muted">Allow rotating table pin or staff approval fallback</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-check-card d-flex align-items-start gap-2 p-3 h-100">
+                                {{ form.allow_nfc_verification }}
+                                <div>
+                                    <label class="form-check-label fw-semibold d-block" for="{{ form.allow_nfc_verification.id_for_label }}">Optional NFC Verification</label>
+                                    <div class="small text-muted">Enable NFC tag payload validation on tables</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Restaurant Latitude</label>
+                            {{ form.latitude }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Restaurant Longitude</label>
+                            {{ form.longitude }}
+                        </div>
+                    </div>
+                    <div id="geoStatusHint" class="small text-muted mb-3"></div>
+
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Geofence Radius (m)</label>
+                            {{ form.geofence_radius_meters }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Max GPS Accuracy (m)</label>
+                            {{ form.max_gps_accuracy_meters }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Auth Expiry (mins)</label>
+                            {{ form.qr_auth_expiry_minutes }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Max Verify Attempts</label>
+                            {{ form.max_verification_attempts }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mb-4">
+        <button type="submit" class="btn btn-primary px-4 fw-semibold">
+            <i class="bi bi-check2-circle me-1"></i> Save Restaurant Settings
+        </button>
+    </div>
+</form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const btnGeo = document.getElementById('btnUseCurrentLocation');
+    const latInput = document.getElementById('id_rest_latitude');
+    const lngInput = document.getElementById('id_rest_longitude');
+    const hint = document.getElementById('geoStatusHint');
+    if (btnGeo && latInput && lngInput) {
+        btnGeo.addEventListener('click', function() {
+            if (!navigator.geolocation) {
+                if (hint) hint.innerHTML = '<span class="text-danger">Geolocation is not supported by this browser.</span>';
+                return;
+            }
+            btnGeo.disabled = true;
+            if (hint) hint.innerHTML = '<span class="text-info">Fetching current coordinates...</span>';
+            navigator.geolocation.getCurrentPosition(
+                function(pos) {
+                    latInput.value = pos.coords.latitude.toFixed(6);
+                    lngInput.value = pos.coords.longitude.toFixed(6);
+                    if (hint) hint.innerHTML = `<span class="text-success">Location captured (±${Math.round(pos.coords.accuracy)}m accuracy). Remember to save settings.</span>`;
+                    btnGeo.disabled = false;
+                },
+                function(err) {
+                    if (hint) hint.innerHTML = `<span class="text-danger">Location lookup failed: ${err.message}</span>`;
+                    btnGeo.disabled = false;
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        });
+    }
+});
+</script>
+{% endblock %}

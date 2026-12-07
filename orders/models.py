@@ -34,6 +34,12 @@ class Order(models.Model):
         READY_FOR_PICKUP = 'READY_FOR_PICKUP', 'Ready for Pickup'
         PICKUP_VERIFICATION = 'PICKUP_VERIFICATION', 'Pickup Verification'
         HANDED_OVER = 'HANDED_OVER', 'Handed Over'
+        READY_FOR_DELIVERY = 'READY_FOR_DELIVERY', 'Ready for Delivery'
+        ASSIGNED_TO_DELIVERY = 'ASSIGNED_TO_DELIVERY', 'Assigned to Delivery'
+        OUT_FOR_DELIVERY = 'OUT_FOR_DELIVERY', 'Out for Delivery'
+        DELIVERED = 'DELIVERED', 'Delivered'
+        DELIVERY_FAILED = 'DELIVERY_FAILED', 'Delivery Failed'
+        RETURNED = 'RETURNED', 'Returned to Restaurant'
         COMPLETED = 'COMPLETED', 'Completed & Paid'
         CANCELLED = 'CANCELLED', 'Cancelled'
         REJECTED = 'REJECTED', 'Rejected'
@@ -64,8 +70,15 @@ class Order(models.Model):
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     service_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     packaging_charge_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    delivery_fee_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    delivery_address = models.TextField(blank=True, default='')
+    delivery_landmark = models.CharField(max_length=255, blank=True, default='')
+    delivery_pincode = models.CharField(max_length=20, blank=True, default='')
+    delivery_latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    delivery_longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    delivery_distance_km = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
     qr_source = models.CharField(max_length=30, blank=True, default='')
     customer_tracking_token = models.CharField(max_length=64, unique=True, null=True, blank=True, db_index=True)
     scheduled_pickup_slot = models.ForeignKey('parcel.PickupSlot', on_delete=models.SET_NULL, null=True, blank=True, related_name='orders')
@@ -95,6 +108,8 @@ class Order(models.Model):
     packed_at = models.DateTimeField(null=True, blank=True)
     ready_for_pickup_at = models.DateTimeField(null=True, blank=True)
     handed_over_at = models.DateTimeField(null=True, blank=True)
+    out_for_delivery_at = models.DateTimeField(null=True, blank=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
 
     # Waiter Serving Assignment & Preparation Estimation
     assigned_waiter = models.ForeignKey(
@@ -148,7 +163,7 @@ class Order(models.Model):
                 self.restaurant = self.session.restaurant
             elif self.server and hasattr(self.server, 'restaurant') and self.server.restaurant:
                 self.restaurant = self.server.restaurant
-        if self.order_type == self.OrderType.PARCEL_PICKUP and not self.customer_tracking_token:
+        if self.order_type in [self.OrderType.PARCEL_PICKUP, self.OrderType.DELIVERY] and not self.customer_tracking_token:
             import secrets
             self.customer_tracking_token = secrets.token_urlsafe(24)
         super().save(*args, **kwargs)
@@ -156,6 +171,14 @@ class Order(models.Model):
     @property
     def is_parcel(self):
         return self.order_type == self.OrderType.PARCEL_PICKUP
+
+    @property
+    def is_delivery(self):
+        return self.order_type == self.OrderType.DELIVERY
+
+    @property
+    def is_off_premise(self):
+        return self.order_type in [self.OrderType.PARCEL_PICKUP, self.OrderType.DELIVERY, self.OrderType.TAKEAWAY]
 
     @property
     def fulfilment_type(self):
@@ -341,15 +364,16 @@ class Order(models.Model):
             self.tax_amount = Decimal('0.00')
             self.service_charge_amount = Decimal('0.00')
             self.packaging_charge_amount = Decimal('0.00')
+            self.delivery_fee_amount = Decimal('0.00')
             self.total_amount = Decimal('0.00')
         else:
             self.subtotal_amount = sum(item.total_price for item in self.items.exclude(status__in=['CANCELLED', 'UNAVAILABLE']))
             self.tax_amount = round(self.subtotal_amount * tax_rate, 2)
-            if self.is_parcel:
+            if self.is_off_premise:
                 self.service_charge_amount = Decimal('0.00')
                 self.total_amount = max(
                     Decimal('0.00'),
-                    self.subtotal_amount + self.tax_amount + self.packaging_charge_amount - self.discount_amount
+                    self.subtotal_amount + self.tax_amount + self.packaging_charge_amount + self.delivery_fee_amount - self.discount_amount
                 )
             else:
                 self.service_charge_amount = round(self.subtotal_amount * service_rate, 2)
@@ -466,6 +490,7 @@ class OrderItem(models.Model):
     is_combo_header = models.BooleanField(default=False, help_text="True if this line item represents the combo pricing header")
     added_by_member = models.ForeignKey('tables.GroupMember', on_delete=models.SET_NULL, null=True, blank=True, related_name='ordered_items')
     added_by_name = models.CharField(max_length=100, blank=True, help_text="Name of group member who ordered this item")
+    ingredients_deducted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

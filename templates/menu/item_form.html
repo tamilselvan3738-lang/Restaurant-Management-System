@@ -207,6 +207,118 @@
                 <form id="deleteItemFormBottom" method="post" action="{% url 'menu:item_delete' item.id %}" class="d-none">
                     {% csrf_token %}
                 </form>
+
+                <!-- Portion Sizes & Add-On Customizations -->
+                <div class="mt-4 pt-4 border-top">
+                    <h6 class="fw-bold mb-2"><i class="bi bi-sliders2 me-1 text-primary"></i> Portion Sizes &amp; Add-On Options</h6>
+                    <p class="text-muted small mb-3">Configure optional size variants or paid extras shown across Dine-In, Takeaway, and Delivery menus.</p>
+                    <form method="post" action="{% url 'menu:item_customizations' item.id %}" class="row g-2 mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="add">
+                        <div class="col-md-3">
+                            <select name="option_type" class="form-select form-select-sm">
+                                <option value="SIZE">Portion Size</option>
+                                <option value="ADDON">Add-On / Extra</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <input type="text" name="name" class="form-control form-control-sm" placeholder="e.g. Large, Extra Cheese" required>
+                        </div>
+                        <div class="col-md-3">
+                            <input type="number" step="0.01" name="price_delta" class="form-control form-control-sm" placeholder="Price Delta (+/-)" value="0.00" required>
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-sm btn-primary w-100">Add Option</button>
+                        </div>
+                    </form>
+                    {% if customizations %}
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle small mb-0">
+                            <thead>
+                                <tr><th>Type</th><th>Name</th><th>Price Delta</th><th>Status</th><th class="text-end">Actions</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for opt in customizations %}
+                                <tr>
+                                    <td><span class="badge bg-secondary-subtle text-body">{{ opt.get_option_type_display }}</span></td>
+                                    <td class="fw-semibold">{{ opt.name }}</td>
+                                    <td>{% if opt.price_delta >= 0 %}+{% endif %}{{ RESTAURANT_CURRENCY }}{{ opt.price_delta }}</td>
+                                    <td><span class="badge {% if opt.is_active %}bg-success{% else %}bg-secondary{% endif %}">{% if opt.is_active %}Active{% else %}Paused{% endif %}</span></td>
+                                    <td class="text-end text-nowrap">
+                                        <form method="post" action="{% url 'menu:item_customizations' item.id %}" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="toggle">
+                                            <input type="hidden" name="option_id" value="{{ opt.id }}">
+                                            <button type="submit" class="btn btn-xs btn-outline-secondary py-0 px-2">{% if opt.is_active %}Pause{% else %}Enable{% endif %}</button>
+                                        </form>
+                                        <form method="post" action="{% url 'menu:item_customizations' item.id %}" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="delete">
+                                            <input type="hidden" name="option_id" value="{{ opt.id }}">
+                                            <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-2">Remove</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Recipe Ingredients & Auto Stock Deduction Mapping -->
+                <div class="mt-4 pt-4 border-top">
+                    <h6 class="fw-bold mb-2"><i class="bi bi-basket2 me-1 text-primary"></i> Recipe Ingredients (Automatic Inventory Deduction)</h6>
+                    <p class="text-muted small mb-3">Link pantry ingredients consumed per serving. Stock deducts automatically when kitchen starts preparation.</p>
+                    {% if ingredients %}
+                    <form method="post" action="{% url 'menu:item_recipes' item.id %}" class="row g-2 mb-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="add">
+                        <div class="col-md-6">
+                            <select name="ingredient_id" class="form-select form-select-sm" required>
+                                <option value="">-- Select Inventory Ingredient --</option>
+                                {% for ing in ingredients %}
+                                <option value="{{ ing.id }}">{{ ing.name }} (Stock: {{ ing.current_stock }} {{ ing.unit }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <input type="number" step="0.01" min="0.01" name="quantity_required" class="form-control form-control-sm" placeholder="Qty per serving" required>
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-sm btn-outline-primary w-100">Link</button>
+                        </div>
+                    </form>
+                    {% else %}
+                    <div class="small text-muted mb-2">No inventory ingredients configured yet. <a href="{% url 'menu:inventory' %}">Add ingredients in Inventory</a> to link recipes.</div>
+                    {% endif %}
+                    {% if recipes %}
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle small mb-0">
+                            <thead>
+                                <tr><th>Ingredient</th><th>Qty / Serving</th><th>Current Stock</th><th class="text-end">Action</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for rec in recipes %}
+                                <tr>
+                                    <td class="fw-semibold">{{ rec.ingredient.name }}</td>
+                                    <td>{{ rec.quantity_required }} {{ rec.ingredient.unit }}</td>
+                                    <td>{{ rec.ingredient.current_stock }} {{ rec.ingredient.unit }}</td>
+                                    <td class="text-end">
+                                        <form method="post" action="{% url 'menu:item_recipes' item.id %}" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="delete">
+                                            <input type="hidden" name="recipe_id" value="{{ rec.id }}">
+                                            <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-2">Unlink</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% endif %}
+                </div>
                 {% endif %}
             </div>
         </div>
