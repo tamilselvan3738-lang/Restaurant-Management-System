@@ -826,4 +826,4 @@ def cashier_dashboard(request):
         'search_q': search_q,
         'table_filter': table_filter,
     }
-    return render(request, 'dashboard/cashier_desk.html', context)
+    return render(request, 'dashboard/cashier.html', context)

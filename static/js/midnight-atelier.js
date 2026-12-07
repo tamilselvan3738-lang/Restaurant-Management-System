@@ -20,28 +20,33 @@
     document.documentElement.setAttribute('data-bs-theme', 'dark');
     document.documentElement.setAttribute('data-atelier-theme', 'midnight');
 
-    // Expose safe theme API compatibility
-    window.setTheme = function () {
-        document.documentElement.setAttribute('data-bs-theme', 'dark');
-        try { localStorage.setItem('rms-theme', 'dark'); } catch (e) {}
-    };
-    window.toggleTheme = window.setTheme;
-    window.setCulinaryTheme = function () {};
-    window.toggleCulinaryMode = window.setTheme;
+    // ------------------------------------------------------------------------
+    // 1. LUCIDE ICONS INITIALIZATION (RE-ENTRANCY & OBSERVER SAFE)
+    // ------------------------------------------------------------------------
+    let isRenderingIcons = false;
+    let iconObserver = null;
+    let pendingIconFrame = null;
 
-    // ------------------------------------------------------------------------
-    // 1. LUCIDE ICONS INITIALIZATION
-    // ------------------------------------------------------------------------
     function initLucideIcons(root) {
+        if (isRenderingIcons) return;
+        const target = root || document;
+        if (!target.querySelector || !target.querySelector('i[data-lucide]')) return;
         if (window.lucide && typeof window.lucide.createIcons === 'function') {
+            isRenderingIcons = true;
             try {
                 window.lucide.createIcons({
                     attrs: {
                         'stroke-width': '1.75'
                     },
-                    root: root || document
+                    root: target
                 });
-            } catch (e) {}
+                if (iconObserver && typeof iconObserver.takeRecords === 'function') {
+                    iconObserver.takeRecords();
+                }
+            } catch (e) {
+            } finally {
+                isRenderingIcons = false;
+            }
         }
     }
     window.initLucideIcons = initLucideIcons;
@@ -256,12 +261,23 @@
             const submitBtn = e.submitter || form.querySelector('button[type="submit"]:not([disabled])');
             if (!submitBtn || submitBtn.dataset.noLoading === 'true') return;
             if (submitBtn.classList.contains('is-loading')) return;
-            submitBtn.classList.add('is-loading');
-            submitBtn.setAttribute('aria-busy', 'true');
+
             setTimeout(function () {
-                submitBtn.classList.remove('is-loading');
-                submitBtn.removeAttribute('aria-busy');
-            }, 6000);
+                if (e.defaultPrevented) return;
+                submitBtn.classList.add('is-loading');
+                submitBtn.setAttribute('aria-busy', 'true');
+                setTimeout(function () {
+                    submitBtn.classList.remove('is-loading');
+                    submitBtn.removeAttribute('aria-busy');
+                }, 6000);
+            }, 0);
+        });
+
+        window.addEventListener('pageshow', function () {
+            document.querySelectorAll('.btn.is-loading').forEach(function (btn) {
+                btn.classList.remove('is-loading');
+                btn.removeAttribute('aria-busy');
+            });
         });
     }
 
@@ -288,6 +304,11 @@
         });
     }
 
+    function nodeContains(el, selector) {
+        if (!el || el.nodeType !== 1) return false;
+        return (el.matches && el.matches(selector)) || (el.querySelector && Boolean(el.querySelector(selector)));
+    }
+
     // ------------------------------------------------------------------------
     // 6. BOOTSTRAP INITIALIZATION
     // ------------------------------------------------------------------------
@@ -303,20 +324,29 @@
         autoDismissAlerts();
 
         if (window.MutationObserver) {
-            const obs = new MutationObserver(function (mutations) {
-                let hasAdded = false;
+            iconObserver = new MutationObserver(function (mutations) {
+                if (isRenderingIcons) return;
+                let needsIcons = false;
+                let needsAlerts = false;
                 for (let i = 0; i < mutations.length; i++) {
-                    if (mutations[i].addedNodes.length > 0) {
-                        hasAdded = true;
-                        break;
+                    const added = mutations[i].addedNodes;
+                    for (let j = 0; j < added.length; j++) {
+                        const n = added[j];
+                        if (n.nodeType !== 1) continue;
+                        if (!needsIcons && nodeContains(n, 'i[data-lucide]')) needsIcons = true;
+                        if (!needsAlerts && nodeContains(n, '.alert-success:not([data-keep]), .alert-info:not([data-keep])')) needsAlerts = true;
                     }
+                    if (needsIcons && needsAlerts) break;
                 }
-                if (hasAdded) {
-                    autoDismissAlerts();
-                    initLucideIcons();
+                if (needsAlerts) autoDismissAlerts();
+                if (needsIcons && !pendingIconFrame) {
+                    pendingIconFrame = requestAnimationFrame(function () {
+                        pendingIconFrame = null;
+                        initLucideIcons();
+                    });
                 }
             });
-            obs.observe(document.body, { childList: true, subtree: true });
+            iconObserver.observe(document.body, { childList: true, subtree: true });
         }
     });
 })();

@@ -2,7 +2,7 @@ from django.test import TestCase, Client
 from django.urls import reverse
 from accounts.models import User, Restaurant
 
-class ThemeToggleFunctionalityTests(TestCase):
+class MidnightAtelierDarkModeTests(TestCase):
     def setUp(self):
         self.client = Client()
         self.user = User.objects.create_user(
@@ -11,38 +11,24 @@ class ThemeToggleFunctionalityTests(TestCase):
             role=User.Role.ADMIN
         )
 
-    def test_theme_toggle_on_login_page(self):
+    def test_midnight_atelier_on_login_page(self):
         response = self.client.get(reverse('accounts:login'))
         self.assertEqual(response.status_code, 200)
-        # Check pre-render anti-flicker script in head
-        self.assertContains(response, "localStorage.getItem('rms-theme')")
-        self.assertContains(response, 'data-bs-theme')
-        # Check guest theme toggle
-        self.assertContains(response, 'id="themeToggleGuest"')
-        self.assertContains(response, 'themeIconGuest')
+        self.assertContains(response, 'data-bs-theme="dark"')
+        self.assertContains(response, 'data-atelier-theme="midnight"')
+        self.assertNotContains(response, 'id="themeToggleGuest"')
 
-    def test_theme_toggle_laptop_and_mobile_in_authenticated_navbar_and_sidebar(self):
+    def test_midnight_atelier_authenticated_shell_without_theme_toggle(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse('dashboard:index'))
         self.assertEqual(response.status_code, 200)
-        
-        # 1. Laptop View: Navbar Toggle
-        self.assertContains(response, 'id="themeToggleLaptop"')
-        self.assertContains(response, 'd-none d-lg-inline-flex')
-        self.assertContains(response, 'id="themeIconLaptop"')
-        self.assertContains(response, 'id="themeLabelLaptop"')
 
-        # 2. Mobile/Tablet View: Inside Hamburger Menu Sidebar
-        self.assertContains(response, 'id="themeToggleMobile"')
-        self.assertContains(response, 'sidebar-theme-panel')
-        self.assertContains(response, 'd-lg-none')
-        self.assertContains(response, 'id="themeIconMobile"')
-        self.assertContains(response, 'id="themeLabelMobile"')
+        self.assertContains(response, 'data-bs-theme="dark"')
+        self.assertContains(response, 'data-atelier-theme="midnight"')
         self.assertContains(response, 'id="sidebarBackdrop"')
-
-        # 3. JavaScript Theme Manager is loaded
-        self.assertContains(response, 'function updateThemeUI')
-        self.assertContains(response, 'function toggleTheme')
+        self.assertNotContains(response, 'id="themeToggleLaptop"')
+        self.assertNotContains(response, 'id="themeToggleMobile"')
+        self.assertNotContains(response, 'sidebar-theme-panel')
 
 
 class EmployeeManagementAndAuthTests(TestCase):

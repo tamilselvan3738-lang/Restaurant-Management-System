@@ -41,12 +41,6 @@
         {% endif %}
 
         <div class="d-none d-lg-flex align-items-center gap-2.5">
-            <!-- Atelier Theme Toggle (Laptop/Desktop) -->
-            <button type="button" id="themeToggleLaptop" onclick="toggleTheme()" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1 d-none d-lg-inline-flex align-items-center gap-1.5" title="Switch Atelier Display Tone" aria-label="Switch display tone">
-                <i id="themeIconLaptop" class="bi bi-moon-stars-fill" style="color: var(--ma-copper-text);"></i>
-                <span id="themeLabelLaptop" class="small fw-medium">Midnight</span>
-            </button>
-
             <!-- Notifications Bell -->
             <a href="{% url 'dashboard:notifications' %}" class="ma-notif-btn" title="Notifications Feed" aria-label="Notifications Feed">
                 <i data-lucide="bell" style="width:17px;height:17px;"></i>
