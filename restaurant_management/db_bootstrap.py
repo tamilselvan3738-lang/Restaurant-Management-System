@@ -8,8 +8,60 @@ Guarantees that on production boot (Render, Railway, etc.):
 
 import os
 import sys
+import threading
+from contextlib import contextmanager
 
 _INITIALIZED = False
+_PROCESS_LOCK = threading.Lock()
+_SKIP_COMMANDS = {
+    'collectstatic',
+    'makemigrations',
+    'migrate',
+    'showmigrations',
+    'sqlmigrate',
+    'squashmigrations',
+    'test',
+    'check',
+    'shell',
+    'dbshell',
+    'dumpdata',
+    'loaddata',
+}
+
+
+def _has_pending_migrations():
+    """Return True if any Django app has unapplied migrations on the default DB."""
+    from django.db import DEFAULT_DB_ALIAS, connections
+    from django.db.migrations.executor import MigrationExecutor
+
+    connection = connections[DEFAULT_DB_ALIAS]
+    connection.prepare_database()
+    executor = MigrationExecutor(connection)
+    targets = executor.loader.graph.leaf_nodes()
+    return bool(executor.migration_plan(targets))
+
+
+@contextmanager
+def _db_migration_lock():
+    """Serialize migrations/bootstrap across threads and PostgreSQL worker processes."""
+    from django.db import DEFAULT_DB_ALIAS, connections
+
+    with _PROCESS_LOCK:
+        connection = connections[DEFAULT_DB_ALIAS]
+        if connection.vendor == 'postgresql':
+            lock_key = 847291034
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_lock(%s)", [lock_key])
+            try:
+                yield
+            finally:
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_unlock(%s)", [lock_key])
+                except Exception:
+                    pass
+        else:
+            yield
 
 
 def ensure_database_ready():
@@ -17,9 +69,10 @@ def ensure_database_ready():
     if _INITIALIZED:
         return
 
-    # Skip during commands like collectstatic, makemigrations, or test runs
+    # Skip during management/test commands that shouldn't trigger bootstrap
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     argv_str = ' '.join(sys.argv)
-    if any(cmd in argv_str for cmd in ['collectstatic', 'makemigrations', 'test']):
+    if cmd in _SKIP_COMMANDS or any(tok in argv_str for tok in ['collectstatic', 'makemigrations', 'unittest', 'pytest']):
         return
 
     try:
@@ -31,11 +84,15 @@ def ensure_database_ready():
         username = 'Dhanusha'
         norm = username.strip().lower()
 
-        # Fast-path on web worker boots: migrations already run during build.sh.
-        # Avoid blocking Gunicorn/Daphne startup with repeated migrate/hashing loops
-        # unless the database has not been initialized yet.
+        # Fast-path ONLY when there are NO pending migrations and initial data exists.
+        # Never skip migrations when new migration files have been deployed.
         force_bootstrap = os.getenv('FORCE_DB_BOOTSTRAP_ON_BOOT', '').lower() in ('1', 'true', 'yes')
-        if not force_bootstrap:
+        try:
+            pending = _has_pending_migrations()
+        except Exception:
+            pending = True
+
+        if not pending and not force_bootstrap:
             try:
                 if (
                     Restaurant.objects.exists()
@@ -46,8 +103,26 @@ def ensure_database_ready():
             except Exception:
                 pass
 
-        # 1. Apply all migrations non-interactively
-        call_command('migrate', interactive=False)
+        with _db_migration_lock():
+            # 1. Re-check and apply all pending migrations non-interactively
+            try:
+                still_pending = _has_pending_migrations()
+            except Exception:
+                still_pending = True
+
+            if still_pending:
+                call_command('migrate', interactive=False)
+
+            if not force_bootstrap:
+                try:
+                    if (
+                        Restaurant.objects.exists()
+                        and User.objects.filter(normalized_username=norm, is_superuser=True).exists()
+                    ):
+                        _INITIALIZED = True
+                        return
+                except Exception:
+                    pass
 
         # 2. Provision Superadmin
         password = '23MCA093@t'

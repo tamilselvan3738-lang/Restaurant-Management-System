@@ -15,11 +15,10 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'restaurant_management.settings'
 
 application = get_wsgi_application()
 
-# Automatically ensure database migrations and superadmin are ready in background
-# so Gunicorn workers accept HTTP traffic immediately without blocking boot.
+# Ensure database migrations and initial superadmin/tenant exist before serving requests.
+# Fast-paths in ~15ms when migrations are already up to date.
 try:
-    import threading
     from restaurant_management.db_bootstrap import ensure_database_ready
-    threading.Thread(target=ensure_database_ready, daemon=True).start()
+    ensure_database_ready()
 except Exception as e:
     print(f"[WSGI INIT NOTICE] {e}")

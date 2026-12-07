@@ -170,3 +170,45 @@ class PaginationTagTests(TestCase):
         self.assertIn("status=active", rendered)
         self.assertIn("type=dine_in", rendered)
         self.assertIn("page=3", rendered)
+
+
+class DatabaseBootstrapMigrationTests(TestCase):
+    """Ensure pending migrations are never skipped even when initial tenant/admin exist."""
+
+    def setUp(self):
+        self.restaurant = Restaurant.objects.create(name="Growwpark", code="REST-0001")
+        self.superadmin = User.objects.create_user(
+            username="Dhanusha",
+            password="TestPassword@123",
+            role="ADMIN",
+            is_superuser=True,
+            is_staff=True,
+        )
+
+    def test_pending_migrations_still_run_when_already_seeded(self):
+        import sys
+        from unittest.mock import patch
+        from restaurant_management import db_bootstrap
+
+        db_bootstrap._INITIALIZED = False
+        with patch.object(sys, "argv", ["gunicorn", "restaurant_management.wsgi:application"]), \
+             patch.object(db_bootstrap, "_has_pending_migrations", side_effect=[True, True]), \
+             patch("django.core.management.call_command") as mock_call_command:
+            db_bootstrap.ensure_database_ready()
+
+        mock_call_command.assert_called_once_with("migrate", interactive=False)
+        self.assertTrue(db_bootstrap._INITIALIZED)
+
+    def test_fast_path_skips_migrate_only_when_no_pending_migrations(self):
+        import sys
+        from unittest.mock import patch
+        from restaurant_management import db_bootstrap
+
+        db_bootstrap._INITIALIZED = False
+        with patch.object(sys, "argv", ["gunicorn", "restaurant_management.wsgi:application"]), \
+             patch.object(db_bootstrap, "_has_pending_migrations", return_value=False), \
+             patch("django.core.management.call_command") as mock_call_command:
+            db_bootstrap.ensure_database_ready()
+
+        mock_call_command.assert_not_called()
+        self.assertTrue(db_bootstrap._INITIALIZED)
