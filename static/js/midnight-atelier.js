@@ -144,7 +144,10 @@
         }
 
         function openDrawer() {
-            if (sidebar) sidebar.classList.add('show');
+            if (sidebar) {
+                sidebar.scrollTop = 0;
+                sidebar.classList.add('show');
+            }
             if (backdrop) backdrop.classList.add('show');
         }
 
@@ -181,10 +184,14 @@
             }
         });
 
-        // Sidebar scroll persistence
+        // Sidebar scroll persistence (desktop only; mobile drawer starts at top cleanly)
         if (sidebar) {
             const storageKey = sidebar.id === 'chefSidebar' ? 'rms_chef_sidebar_scroll' : 'rms_sidebar_scroll';
             function restoreScroll() {
+                if (window.innerWidth < 992) {
+                    sidebar.scrollTop = 0;
+                    return;
+                }
                 try {
                     const saved = sessionStorage.getItem(storageKey);
                     if (saved !== null && saved !== '') {

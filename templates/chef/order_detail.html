@@ -132,22 +132,32 @@
                             <div>
                                 {% if item.status != 'CANCELLED' %}
                                     <div class="d-inline-flex gap-1.5 align-items-center">
-                                        {% if item.status == 'PENDING' and can_update_status %}
-                                        <form method="post" action="{% url 'chef:item_status' item.id %}" class="d-inline m-0">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="status" value="COOKING">
-                                            <button type="submit" class="btn btn-sm btn-primary px-3 py-1.5 fw-semibold d-inline-flex align-items-center gap-1 shadow-sm text-nowrap">
-                                                <i class="bi bi-fire"></i> Cook
-                                            </button>
-                                        </form>
-                                        {% elif item.status == 'COOKING' and can_mark_ready %}
-                                        <form method="post" action="{% url 'chef:item_status' item.id %}" class="d-inline m-0">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="status" value="READY">
-                                            <button type="submit" class="btn btn-sm btn-success px-3 py-1.5 fw-semibold d-inline-flex align-items-center gap-1 shadow-sm text-nowrap">
-                                                <i class="bi bi-check2"></i> Ready
-                                            </button>
-                                        </form>
+                                        {% if item.status == 'PENDING' or item.status == 'ACCEPTED' %}
+                                            {% if can_update_status %}
+                                            <form method="post" action="{% url 'chef:item_status' item.id %}" class="d-inline m-0">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="status" value="PREPARING">
+                                                <button type="submit" class="btn btn-sm btn-primary px-3 py-1.5 fw-semibold d-inline-flex align-items-center gap-1 shadow-sm text-nowrap">
+                                                    <i class="bi bi-fire"></i> Cook
+                                                </button>
+                                            </form>
+                                            {% endif %}
+                                        {% elif item.status == 'COOKING' or item.status == 'PREPARING' %}
+                                            {% if can_mark_ready %}
+                                            <form method="post" action="{% url 'chef:item_status' item.id %}" class="d-inline m-0">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="status" value="READY">
+                                                <button type="submit" class="btn btn-sm btn-success px-3 py-1.5 fw-semibold d-inline-flex align-items-center gap-1 shadow-sm text-nowrap">
+                                                    <i class="bi bi-check2"></i> Mark Ready
+                                                </button>
+                                            </form>
+                                            {% endif %}
+                                        {% endif %}
+
+                                        {% if item.status not in 'READY,COLLECTED,OUT_FOR_SERVING,SERVED,CANCELLED,UNAVAILABLE' %}
+                                        <button type="button" class="btn btn-sm btn-outline-warning px-2.5 py-1.5 d-inline-flex align-items-center gap-1" title="Mark Out of Stock / Unavailable" onclick="openItemUnavailableModal('{{ item.id }}', '{{ item.menu_item.name|escapejs }}')">
+                                            <i class="bi bi-slash-circle"></i> <span>Unavailable</span>
+                                        </button>
                                         {% endif %}
                                         
                                         {% if can_cancel_items and item.status != 'SERVED' %}
@@ -257,10 +267,11 @@
                 {% endif %}
 
                 <!-- Action Workflow depending on exclusive assignment -->
-                {% if not order.accepted_by and order.status in 'PENDING,PLACED' %}
+                {% if not order.accepted_by and order.status in 'PENDING,PLACED,RECEIVED' %}
                     {% if profile.can_accept_orders %}
                         <form method="post" action="{% url 'chef:order_accept' order.id %}">
                             {% csrf_token %}
+                            <input type="hidden" name="stage" value="ACCEPTED">
                             <button type="submit" class="btn btn-warning w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2 shadow-xs">
                                 <i class="bi bi-check-lg fs-5"></i> Accept Order
                             </button>
@@ -277,7 +288,7 @@
                     </div>
                 {% else %}
                     <!-- User is either the assigned chef or authorized admin -->
-                    {% if order.status in 'PENDING,ACCEPTED,PLACED' and profile.can_update_status %}
+                    {% if order.status in 'PENDING,PLACED,RECEIVED,ACCEPTED' and profile.can_update_status %}
                         <form method="post" action="{% url 'chef:order_status' order.id %}" class="mb-2">
                             {% csrf_token %}
                             <input type="hidden" name="status" value="PREPARING">
@@ -285,23 +296,28 @@
                                 <i class="bi bi-fire fs-5"></i> Start Cooking
                             </button>
                         </form>
-                    {% elif order.status == 'PREPARING' and profile.can_mark_ready %}
+                    {% elif order.status in 'PREPARING,PARTIALLY_READY' and profile.can_mark_ready %}
                         <form method="post" action="{% url 'chef:order_status' order.id %}" class="mb-2">
                             {% csrf_token %}
                             <input type="hidden" name="status" value="READY">
                             <button type="submit" class="btn btn-success w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2 shadow-xs">
-                                <i class="bi bi-check2-circle fs-5"></i> COOK COMPLETE – MARK AS READY
+                                <i class="bi bi-check2-circle fs-5"></i> COOK COMPLETE &ndash; MARK AS READY
                             </button>
                         </form>
-                    {% elif order.status == 'READY' %}
-                        <div class="alert alert-success bg-success-subtle border-success-subtle text-success-emphasis p-3 rounded-3 small mb-0">
+                    {% elif order.status in 'READY,PICKUP_ACCEPTED,COLLECTED,OUT_FOR_SERVING' %}
+                        <div class="alert alert-success bg-success-subtle border-success-subtle text-success-emphasis p-3 rounded-3 small mb-2">
                             <div class="fw-bold d-flex align-items-center gap-1.5 mb-1">
-                                <i class="bi bi-bell-fill"></i> Food Ready on Pass
+                                <i class="bi bi-bell-fill"></i> Food Ready &amp; Handed to Service
                             </div>
                             <div class="small">
-                                Waitstaff and Cashier have been notified. Food will be served within 5 minutes.
+                                Current Stage: <strong>{{ order.get_status_display }}</strong>{% if order.assigned_waiter_name %} &bull; Waiter: <strong>{{ order.assigned_waiter_name }}</strong>{% endif %}.
                             </div>
                         </div>
+                    {% endif %}
+                    {% if order.status in 'ACCEPTED,PREPARING,PARTIALLY_READY' %}
+                        <button type="button" class="btn btn-outline-warning w-100 py-2 fw-semibold rounded-pill mt-1" data-bs-toggle="modal" data-bs-target="#orderDelayModal">
+                            <i class="bi bi-clock-history me-1"></i> Report Preparation Delay
+                        </button>
                     {% endif %}
                 {% endif %}
             </div>
@@ -479,6 +495,59 @@
     </div>
 </div>
 
+<!-- MODAL: MARK ITEM UNAVAILABLE -->
+<div class="modal fade" id="itemUnavailableModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form id="itemUnavailableForm" method="post" action="">
+                {% csrf_token %}
+                <div class="modal-header border-bottom py-3">
+                    <h6 class="modal-title fw-bold text-warning"><i class="bi bi-slash-circle me-1"></i> Mark Item Unavailable</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">Mark <strong id="unavailItemTitle" class="text-body"></strong> as unavailable. The customer bill and kitchen totals will be recalculated automatically.</p>
+                    <label class="form-label small fw-semibold">Reason <span class="text-danger">*</span></label>
+                    <input type="text" name="reason" class="form-control" required value="Ingredient out of stock in kitchen">
+                </div>
+                <div class="modal-footer border-top py-2.5">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-warning btn-sm rounded-pill px-4 fw-bold">Confirm Unavailable</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: REPORT PREPARATION DELAY -->
+<div class="modal fade" id="orderDelayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <form method="post" action="{% url 'chef:order_delay' order.id %}">
+                {% csrf_token %}
+                <div class="modal-header border-bottom py-3">
+                    <h6 class="modal-title fw-bold text-warning"><i class="bi bi-clock-history me-1"></i> Report Preparation Delay</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Additional Minutes</label>
+                        <input type="number" name="additional_minutes" class="form-control" value="10" min="1" max="90" required>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold">Delay Reason</label>
+                        <textarea name="reason" class="form-control" rows="2" required placeholder="e.g. Fresh batch grilling / high dinner volume"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-2.5">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning btn-sm rounded-pill px-4 fw-bold">Send Live Delay Update</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 {% endblock %}
 
 {% block extra_js %}
@@ -497,6 +566,11 @@ function openItemCancelModal(itemId, itemName, qty) {
         const modal = new bootstrap.Modal(modalEl);
         modal.show();
     }
+}
+function openItemUnavailableModal(itemId, itemName) {
+    document.getElementById('itemUnavailableForm').action = `/chef/items/${itemId}/unavailable/`;
+    document.getElementById('unavailItemTitle').textContent = itemName;
+    new bootstrap.Modal(document.getElementById('itemUnavailableModal')).show();
 }
 </script>
 {% endblock %}

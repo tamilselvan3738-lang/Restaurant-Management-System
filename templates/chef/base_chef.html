@@ -141,12 +141,20 @@
                 <div class="d-flex align-items-center gap-2"><i data-lucide="bell-ring" style="color: var(--ma-warning-text);"></i><span>3. New Orders</span></div>
                 <span class="badge bg-warning rounded-pill ma-tabular" id="navNewBadge">0</span>
             </a>
+            <a href="{% url 'chef:orders_accepted' %}" data-ma-tooltip="Accepted Orders" class="chef-nav-link justify-content-between {% if request.resolver_match.url_name == 'orders_accepted' or request.GET.status == 'accepted' %}active{% endif %}">
+                <div class="d-flex align-items-center gap-2"><i data-lucide="check-circle" style="color: var(--ma-info-text);"></i><span>4. Accepted Orders</span></div>
+                <span class="badge bg-info rounded-pill ma-tabular" id="navAcceptedBadge">0</span>
+            </a>
             <a href="{% url 'chef:orders_preparing' %}" data-ma-tooltip="Preparing Orders" class="chef-nav-link justify-content-between {% if request.resolver_match.url_name == 'orders_preparing' or request.GET.status == 'preparing' %}active{% endif %}">
-                <div class="d-flex align-items-center gap-2"><i data-lucide="flame" style="color: var(--ma-copper-text);"></i><span>4. Preparing Orders</span></div>
+                <div class="d-flex align-items-center gap-2"><i data-lucide="flame" style="color: var(--ma-copper-text);"></i><span>5. Preparing Orders</span></div>
                 <span class="badge bg-primary rounded-pill ma-tabular" id="navPreparingBadge">0</span>
             </a>
+            <a href="{% url 'chef:orders_partially_ready' %}" data-ma-tooltip="Partially Ready" class="chef-nav-link justify-content-between {% if request.resolver_match.url_name == 'orders_partially_ready' or request.GET.status == 'partially_ready' %}active{% endif %}">
+                <div class="d-flex align-items-center gap-2"><i data-lucide="clock-3" style="color: var(--ma-warning-text);"></i><span>6. Partially Ready</span></div>
+                <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill ma-tabular" id="navPartialBadge">0</span>
+            </a>
             <a href="{% url 'chef:orders_ready' %}" data-ma-tooltip="Ready Orders" class="chef-nav-link justify-content-between {% if request.resolver_match.url_name == 'orders_ready' or request.GET.status == 'ready' %}active{% endif %}">
-                <div class="d-flex align-items-center gap-2"><i data-lucide="check-circle-2" style="color: var(--ma-success-text);"></i><span>5. Ready Orders</span></div>
+                <div class="d-flex align-items-center gap-2"><i data-lucide="check-circle-2" style="color: var(--ma-success-text);"></i><span>7. Ready Orders</span></div>
                 <span class="badge bg-success rounded-pill ma-tabular" id="navReadyBadge">0</span>
             </a>
             <a href="{% url 'chef:orders_completed' %}" data-ma-tooltip="Completed Orders" class="chef-nav-link {% if request.resolver_match.url_name == 'orders_completed' or request.GET.status == 'completed' %}active{% endif %}">
@@ -338,7 +346,9 @@
                 const data = await res.json();
                 if (data.counts) {
                     const nb = document.getElementById('navNewBadge'); if (nb) nb.textContent = data.counts.new;
+                    const ab = document.getElementById('navAcceptedBadge'); if (ab) ab.textContent = data.counts.accepted || 0;
                     const pb = document.getElementById('navPreparingBadge'); if (pb) pb.textContent = data.counts.preparing;
+                    const prb = document.getElementById('navPartialBadge'); if (prb) prb.textContent = data.counts.partially_ready || 0;
                     const rb = document.getElementById('navReadyBadge'); if (rb) rb.textContent = data.counts.ready;
                     const notifB = document.getElementById('navNotifBadge');
                     if (notifB) {
@@ -350,8 +360,25 @@
                 lastIncomingAlert = data.has_new_incoming;
             } catch (e) {}
         }
-        setInterval(pollChefLive, 8000);
+        setInterval(pollChefLive, 6000);
         pollChefLive();
+
+        (function initChefWebSocket() {
+            const restId = "{{ restaurant.id|default:'' }}";
+            if (!restId) return;
+            const proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+            try {
+                const ws = new WebSocket(`${proto}${window.location.host}/ws/tracking/staff/${restId}/`);
+                ws.onmessage = (evt) => {
+                    try {
+                        const msg = JSON.parse(evt.data);
+                        if (msg && msg.event_type) {
+                            pollChefLive();
+                        }
+                    } catch (e) {}
+                };
+            } catch (e) {}
+        })();
     </script>
     {% block extra_js %}{% endblock %}
 </body>

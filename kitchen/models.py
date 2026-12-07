@@ -54,8 +54,10 @@ class KitchenNotification(models.Model):
         ORDER_CANCELLED = 'ORDER_CANCELLED', 'Order Cancelled'
         DELAYED_ORDER = 'DELAYED_ORDER', 'Order Delayed'
         ITEM_UNAVAILABLE = 'ITEM_UNAVAILABLE', 'Food Item Unavailable'
+        ITEM_READY = 'ITEM_READY', 'Food Item Ready'
         CANCEL_RESOLVED = 'CANCEL_RESOLVED', 'Cancellation Request Resolved'
         PRIORITY_ORDER = 'PRIORITY_ORDER', 'Priority Order Alert'
+        SERVING_UNASSIGNED = 'SERVING_UNASSIGNED', 'Unassigned Serving Task Alert'
         GENERAL = 'GENERAL', 'Kitchen Announcement'
 
     restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, null=True, blank=True, related_name='kitchen_notifications')

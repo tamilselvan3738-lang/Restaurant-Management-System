@@ -223,8 +223,8 @@ class Payment(models.Model):
         if self.invoice:
             self.invoice.recalculate(save=True)
             if self.invoice.session and self.invoice.status == Invoice.Status.PAID:
-                # Check if all orders in session are completed
-                self.invoice.session.orders.filter(status__in=[Order.Status.PENDING, Order.Status.ACCEPTED, Order.Status.PREPARING, Order.Status.READY, Order.Status.SERVED]).update(status=Order.Status.COMPLETED)
+                # Only mark food orders COMPLETED if they have actually been physically SERVED
+                self.invoice.session.orders.filter(status=Order.Status.SERVED).update(status=Order.Status.COMPLETED)
             
             # Synchronize linked BillRequest status
             for br in self.invoice.bill_requests.filter(status__in=[

@@ -14,19 +14,34 @@ from django.views.decorators.http import require_POST
 from accounts.decorators import chef_required
 from accounts.forms import UserProfileForm
 from accounts.models import Restaurant, User
+from accounts.tenant_utils import get_current_restaurant, is_impersonating_restaurant
 from kitchen.models import ItemAvailabilityReport, KitchenNotification, KitchenStaffProfile, KitchenStation
 from menu.models import MenuItem
 from orders.models import Order, OrderCancellationLog, OrderItem, OrderStatusHistory
+from orders.services import (
+    OrderTransitionError,
+    accept_order_atomically,
+    mark_order_item_unavailable,
+    report_order_preparation_delay,
+    transition_item_status,
+    transition_order_status,
+)
 
 
-def get_user_restaurant(user):
-    """Resolve the associated restaurant for the given user."""
+def get_user_restaurant(user, request=None):
+    """Resolve the associated restaurant strictly scoped to the user/impersonation context."""
+    if request is not None:
+        rest = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+        if rest:
+            return rest
+        if getattr(user, 'is_superuser', False) and not getattr(request, 'is_impersonating', False) and not is_impersonating_restaurant(request):
+            return None
     if hasattr(user, 'restaurant') and user.restaurant:
         return user.restaurant
     profile = getattr(user, 'kitchen_profile', None)
     if profile and profile.restaurant:
         return profile.restaurant
-    return Restaurant.objects.first()
+    return None
 
 
 def get_chef_profile(user):
@@ -50,16 +65,16 @@ def get_chef_profile(user):
 
 
 def get_chef_orders_queryset(request):
-    """Return orders queryset scoped to the chef's restaurant and assigned station."""
-    restaurant = get_user_restaurant(request.user)
+    """Return orders queryset strictly scoped to the chef's restaurant and assigned station."""
+    restaurant = get_user_restaurant(request.user, request=request)
     profile = get_chef_profile(request.user)
 
-    qs = Order.objects.all().select_related('table', 'session', 'server').prefetch_related('items__menu_item')
+    qs = Order.objects.all().select_related('table', 'session', 'server', 'accepted_by', 'assigned_waiter').prefetch_related('items__menu_item', 'batches')
 
-    # Multi-tenant scoping if restaurant is defined on tables or servers
     if restaurant:
-        # If orders are tied to tables with restaurant, or servers with restaurant
-        qs = qs.filter(Q(server__restaurant=restaurant) | Q(server__isnull=True))
+        qs = qs.filter(Q(restaurant=restaurant) | Q(restaurant__isnull=True, table__restaurant=restaurant))
+    elif not request.user.is_superuser:
+        return Order.objects.none()
 
     # Station scoping if chef is restricted to a specific kitchen station
     if not profile.can_view_all_orders and profile.assigned_station:
@@ -77,42 +92,44 @@ def get_chef_orders_queryset(request):
 @chef_required
 def chef_dashboard(request):
     profile = get_chef_profile(request.user)
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
     today = timezone.now().date()
 
     orders_qs = get_chef_orders_queryset(request)
 
-    # Summary Cards (Live Counts from database)
+    new_statuses = [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]
+    ready_statuses = [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED]
+    done_statuses = [Order.Status.SERVED, Order.Status.COMPLETED]
+    cancelled_statuses = [Order.Status.CANCELLED, Order.Status.REJECTED]
+
+    # Summary Cards (Live Counts from database across all 7 Kitchen sections)
     total_orders_today = orders_qs.filter(created_at__date=today).count()
-    my_orders_count = orders_qs.filter(accepted_by=request.user).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).count()
-    new_orders_count = orders_qs.filter(status__in=[Order.Status.PENDING, Order.Status.ACCEPTED, 'PLACED'], accepted_by__isnull=True).count()
-    pending_orders_count = orders_qs.filter(status=Order.Status.PENDING).count()
-    preparing_orders_count = orders_qs.filter(status=Order.Status.PREPARING).count()
-    ready_orders_count = orders_qs.filter(status=Order.Status.READY).count()
-    cancelled_today_count = orders_qs.filter(status=Order.Status.CANCELLED, created_at__date=today).count()
+    my_orders_count = orders_qs.filter(accepted_by=request.user).exclude(status__in=done_statuses + cancelled_statuses).count()
+    new_orders_count = orders_qs.filter(status__in=new_statuses, accepted_by__isnull=True).count()
+    pending_orders_count = new_orders_count
+    accepted_orders_count = orders_qs.filter(status=Order.Status.ACCEPTED).count()
+    preparing_orders_list = list(orders_qs.filter(status__in=[Order.Status.PREPARING, Order.Status.IN_KITCHEN]).order_by('created_at'))
+    preparing_orders_count = len(preparing_orders_list)
+    partially_ready_list = list(orders_qs.filter(status=Order.Status.PARTIALLY_READY).order_by('created_at'))
+    partially_ready_count = len(partially_ready_list)
+    ready_orders_list = list(orders_qs.filter(status__in=ready_statuses).order_by('-updated_at'))
+    ready_orders_count = len(ready_orders_list)
+    completed_today_count = orders_qs.filter(status__in=done_statuses, created_at__date=today).count()
+    cancelled_today_count = orders_qs.filter(status__in=cancelled_statuses, created_at__date=today).count()
 
-    # Delayed orders check
-    preparing_orders_list = list(orders_qs.filter(status=Order.Status.PREPARING).order_by('created_at'))
-    delayed_orders_count = sum(1 for o in preparing_orders_list if o.is_delayed)
+    delayed_orders_count = sum(1 for o in (preparing_orders_list + partially_ready_list) if o.is_delayed)
 
-    # Overview sections
-    recent_incoming = orders_qs.filter(
-        status__in=[Order.Status.PENDING, Order.Status.ACCEPTED, 'PLACED']
-    ).order_by('-created_at')[:8]
-
-    orders_in_preparation = preparing_orders_list[:8]
-
-    orders_ready = orders_qs.filter(
-        status=Order.Status.READY
-    ).order_by('-updated_at')[:8]
-
-    recent_cancelled = orders_qs.filter(
-        status=Order.Status.CANCELLED,
-        created_at__date=today
-    ).order_by('-updated_at')[:6]
+    # All 7 structured kitchen queues
+    recent_incoming = orders_qs.filter(status__in=new_statuses, accepted_by__isnull=True).order_by('-created_at')[:10]
+    orders_accepted = orders_qs.filter(status=Order.Status.ACCEPTED).order_by('created_at')[:10]
+    orders_in_preparation = preparing_orders_list[:10]
+    orders_partially_ready = partially_ready_list[:10]
+    orders_ready = ready_orders_list[:10]
+    orders_completed = orders_qs.filter(status__in=done_statuses).order_by('-updated_at')[:8]
+    recent_cancelled = orders_qs.filter(status__in=cancelled_statuses, created_at__date=today).order_by('-updated_at')[:8]
 
     unread_notifications_count = KitchenNotification.objects.filter(
-        Q(restaurant=restaurant) | Q(restaurant__isnull=True),
+        Q(restaurant=restaurant) if restaurant else Q(restaurant__isnull=False),
         is_read=False
     ).count()
 
@@ -125,14 +142,20 @@ def chef_dashboard(request):
         'my_orders_count': my_orders_count,
         'new_orders_count': new_orders_count,
         'pending_orders_count': pending_orders_count,
+        'accepted_orders_count': accepted_orders_count,
         'preparing_orders_count': preparing_orders_count,
+        'partially_ready_count': partially_ready_count,
         'ready_orders_count': ready_orders_count,
+        'completed_today_count': completed_today_count,
         'cancelled_today_count': cancelled_today_count,
         'delayed_orders_count': delayed_orders_count,
-        # Sections
+        # 7 Kitchen Queue Sections
         'recent_incoming': recent_incoming,
+        'orders_accepted': orders_accepted,
         'orders_in_preparation': orders_in_preparation,
+        'orders_partially_ready': orders_partially_ready,
         'orders_ready': orders_ready,
+        'orders_completed': orders_completed,
         'recent_cancelled': recent_cancelled,
         'unread_notifications_count': unread_notifications_count,
     }
@@ -145,7 +168,7 @@ def chef_dashboard(request):
 @chef_required
 def chef_order_list(request, status_filter=None):
     profile = get_chef_profile(request.user)
-    restaurant = get_user_restaurant(request.user)
+    restaurant = get_user_restaurant(request.user, request=request)
     today = timezone.now().date()
 
     # Base queryset
@@ -172,47 +195,55 @@ def chef_order_list(request, status_filter=None):
         except Exception:
             pass
 
+    new_statuses = [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]
+    ready_statuses = [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED]
+    done_statuses = [Order.Status.SERVED, Order.Status.COMPLETED]
+    cancelled_statuses = [Order.Status.CANCELLED, Order.Status.REJECTED]
+
     # Status filter
     if filter_val == 'my_orders':
-        qs = qs.filter(accepted_by=request.user).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED])
+        qs = qs.filter(accepted_by=request.user).exclude(status__in=done_statuses + cancelled_statuses)
     elif filter_val == 'active':
-        qs = qs.exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED])
+        qs = qs.exclude(status__in=done_statuses + cancelled_statuses)
     elif filter_val == 'completed':
-        qs = qs.filter(status__in=[Order.Status.COMPLETED, Order.Status.SERVED])
+        qs = qs.filter(status__in=done_statuses)
     elif filter_val == 'cancelled':
-        qs = qs.filter(status=Order.Status.CANCELLED)
+        qs = qs.filter(status__in=cancelled_statuses)
     elif filter_val == 'new':
-        qs = qs.filter(status__in=[Order.Status.PENDING, Order.Status.ACCEPTED, 'PLACED'])
+        qs = qs.filter(status__in=new_statuses)
+    elif filter_val == 'accepted':
+        qs = qs.filter(status=Order.Status.ACCEPTED)
     elif filter_val == 'pending':
-        qs = qs.filter(status=Order.Status.PENDING)
+        qs = qs.filter(status__in=new_statuses)
     elif filter_val == 'preparing':
-        qs = qs.filter(status=Order.Status.PREPARING)
+        qs = qs.filter(status__in=[Order.Status.PREPARING, Order.Status.IN_KITCHEN])
+    elif filter_val == 'partially_ready':
+        qs = qs.filter(status=Order.Status.PARTIALLY_READY)
     elif filter_val == 'ready':
-        qs = qs.filter(status=Order.Status.READY)
+        qs = qs.filter(status__in=ready_statuses)
     elif filter_val == 'today':
         qs = qs.filter(created_at__date=today)
     elif filter_val == 'delayed':
-        # Filter preparing orders that are delayed or serving delayed
         delayed_ids = [o.id for o in qs if o.is_delayed or o.is_serving_delayed]
         qs = qs.filter(id__in=delayed_ids)
 
-    # Ordering: pending/active first, newest first
     qs = qs.order_by('-created_at')
 
-    # Tab counts for quick badge counters
     base_qs = get_chef_orders_queryset(request)
     if date_filter:
         base_qs = base_qs.filter(created_at__date=date_filter)
 
     counts = {
         'all': base_qs.count(),
-        'my_orders': base_qs.filter(accepted_by=request.user).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).count(),
-        'active': base_qs.exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).count(),
-        'new': base_qs.filter(status__in=[Order.Status.PENDING, Order.Status.ACCEPTED, 'PLACED']).count(),
-        'preparing': base_qs.filter(status=Order.Status.PREPARING).count(),
-        'ready': base_qs.filter(status=Order.Status.READY).count(),
-        'completed': base_qs.filter(status__in=[Order.Status.COMPLETED, Order.Status.SERVED]).count(),
-        'cancelled': base_qs.filter(status=Order.Status.CANCELLED).count(),
+        'my_orders': base_qs.filter(accepted_by=request.user).exclude(status__in=done_statuses + cancelled_statuses).count(),
+        'active': base_qs.exclude(status__in=done_statuses + cancelled_statuses).count(),
+        'new': base_qs.filter(status__in=new_statuses).count(),
+        'accepted': base_qs.filter(status=Order.Status.ACCEPTED).count(),
+        'preparing': base_qs.filter(status__in=[Order.Status.PREPARING, Order.Status.IN_KITCHEN]).count(),
+        'partially_ready': base_qs.filter(status=Order.Status.PARTIALLY_READY).count(),
+        'ready': base_qs.filter(status__in=ready_statuses).count(),
+        'completed': base_qs.filter(status__in=done_statuses).count(),
+        'cancelled': base_qs.filter(status__in=cancelled_statuses).count(),
         'today': base_qs.filter(created_at__date=today).count(),
         'delayed': sum(1 for o in base_qs if o.is_delayed or o.is_serving_delayed),
     }
@@ -283,107 +314,45 @@ def chef_accept_order(request, order_id):
         messages.error(request, "You do not have permission to accept orders.")
         return redirect('chef:order_detail', order_id=order_id)
 
-    with transaction.atomic():
-        try:
-            # Row-level locking to guarantee atomic single-staff acceptance without outer join lock failure
-            order = Order.objects.select_for_update().get(id=order_id)
-        except Order.DoesNotExist:
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'error': 'Order not found.'}, status=404)
-            messages.error(request, "Order not found.")
-            return redirect('chef:orders')
+    stage_req = (request.POST.get('stage') or request.POST.get('mode') or '').strip().upper()
+    mode = 'accept_only' if stage_req in ('ACCEPTED', 'ACCEPT_ONLY') else 'accept_and_start'
+    idempotency_key = request.POST.get('idempotency_key', '').strip() or None
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
 
-        # 1. Multi-tenant security check
-        chef_restaurant = get_user_restaurant(request.user)
-        if chef_restaurant:
-            if order.server and order.server.restaurant and order.server.restaurant != chef_restaurant:
-                err = "Permission denied: This order belongs to another restaurant."
-                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'error': err}, status=403)
-                messages.error(request, err)
-                return redirect('chef:orders')
-
-        # 2. Check if order was already cancelled
-        if order.status == Order.Status.CANCELLED:
-            err = "Cancelled orders cannot be accepted or prepared."
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'error': err}, status=400)
-            messages.error(request, err)
-            return redirect('chef:order_detail', order_id=order_id)
-
-        # 3. Check if already accepted (Exclusive acceptance rule)
-        if order.accepted_by is not None:
-            if order.accepted_by == request.user:
-                msg = "You have already accepted this order."
-                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    return JsonResponse({
-                        'success': True,
-                        'message': msg,
-                        'status': order.status,
-                        'status_display': order.get_status_display(),
-                        'accepted_by': order.accepted_by_name
-                    })
-                messages.info(request, msg)
-                return redirect('chef:order_detail', order_id=order_id)
-            else:
-                other_staff = order.accepted_by.get_full_name() or order.accepted_by.username
-                err = f"This order has already been accepted by another kitchen staff member ({other_staff})."
-                if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    return JsonResponse({
-                        'success': False,
-                        'error': err,
-                        'accepted_by': other_staff
-                    }, status=409)
-                messages.warning(request, err)
-                return redirect('chef:order_detail', order_id=order_id)
-
-        # 4. Atomically accept order & advance to Start Cooking (PREPARING)
-        now = timezone.now()
-        prev_status = order.status
-        order.accepted_by = request.user
-        order.accepted_at = now
-        order.cooking_started_at = now
-        order.status = Order.Status.PREPARING
-        order.save(update_fields=['accepted_by', 'accepted_at', 'cooking_started_at', 'status', 'updated_at'])
-
-        # Cascade all pending items to COOKING
-        order.items.filter(status=OrderItem.ItemStatus.PENDING).update(
-            status=OrderItem.ItemStatus.COOKING,
-            cooking_started_at=now,
-            assigned_cook=request.user
+    try:
+        order, changed = accept_order_atomically(
+            order_id=order_id,
+            chef_user=request.user,
+            mode=mode,
+            idempotency_key=idempotency_key,
+            impersonated_restaurant=impersonated,
         )
-
-        # Record audit status history
-        staff_name = request.user.get_full_name() or request.user.username
-        staff_id = order.accepted_by_employee_id or 'N/A'
-        OrderStatusHistory.objects.create(
-            order=order,
-            from_status=prev_status,
-            to_status=Order.Status.PREPARING,
-            changed_by=request.user,
-            notes=f"Order accepted by {staff_name} (ID: {staff_id}, Designation: {order.accepted_by_designation}). Cooking started."
-        )
-
-        # Notify Admin, Manager, and Cashier
-        KitchenNotification.objects.create(
-            restaurant=chef_restaurant,
-            notification_type=KitchenNotification.NotificationType.GENERAL,
-            title=f"Order #{order.order_number} Accepted",
-            message=f"Order #{order.order_number} (Table {order.table.table_number if order.table else 'Takeaway'}) accepted by {staff_name} ({order.accepted_by_designation}). Cooking in progress.",
-            related_order=order,
-        )
-
-        success_msg = "You have successfully accepted this order."
+        staff_name = order.accepted_by_name or request.user.username
+        msg = "You have successfully accepted this order." if changed else "You have already accepted this order."
         if request.headers.get('x-requested-with') == 'XMLHttpRequest':
             return JsonResponse({
                 'success': True,
-                'message': success_msg,
+                'changed': changed,
+                'message': msg,
                 'status': order.status,
                 'status_display': order.get_status_display(),
                 'accepted_by': staff_name,
-                'accepted_at': order.accepted_at.strftime('%I:%M %p')
+                'accepted_at': order.accepted_at.strftime('%I:%M %p') if order.accepted_at else None,
             })
-        messages.success(request, success_msg)
+        if changed:
+            messages.success(request, msg)
+        else:
+            messages.info(request, msg)
+        return redirect('chef:order_detail', order_id=order_id)
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message, 'code': exc.code}, status=exc.http_status)
+        if exc.http_status == 409:
+            messages.warning(request, exc.message)
+        else:
+            messages.error(request, exc.message)
+        if exc.http_status == 404:
+            return redirect('chef:orders')
         return redirect('chef:order_detail', order_id=order_id)
 
 
@@ -397,102 +366,30 @@ def chef_update_order_status(request, order_id):
         messages.error(request, "Permission denied to update order status.")
         return redirect('chef:order_detail', order_id=order_id)
 
-    with transaction.atomic():
-        restaurant = get_user_restaurant(request.user)
-        order_filter = {'id': order_id}
-        if restaurant and not request.user.is_superuser:
-            order_filter['restaurant'] = restaurant
-        order = get_object_or_404(Order.objects.select_for_update(), **order_filter)
-        new_status = request.POST.get('status')
-        now = timezone.now()
+    new_status = request.POST.get('status', '').strip()
+    notes = request.POST.get('notes', '').strip()
+    reason = request.POST.get('reason', '').strip()
+    idempotency_key = request.POST.get('idempotency_key', '').strip() or None
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
 
-        # Authorization: Only assigned kitchen employee or Admin/Manager can update status
-        if order.accepted_by and order.accepted_by != request.user and not request.user.is_admin_or_manager and not request.user.is_superuser:
-            err = f"Permission denied: Only the assigned kitchen staff member ({order.accepted_by_name}) or an administrator can update this order."
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'error': err}, status=403)
-            messages.error(request, err)
-            return redirect('chef:order_detail', order_id=order_id)
-
-        # Cannot modify cancelled orders
-        if order.status == Order.Status.CANCELLED:
-            err = "Cancelled orders cannot be modified or marked ready."
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'error': err}, status=400)
-            messages.error(request, err)
-            return redirect('chef:order_detail', order_id=order_id)
-
-        # Valid status flow: PENDING -> ACCEPTED / PREPARING -> READY -> SERVED -> COMPLETED
-        allowed_transitions = {
-            Order.Status.PENDING: [Order.Status.ACCEPTED, Order.Status.PREPARING, Order.Status.CANCELLED],
-            'PLACED': [Order.Status.ACCEPTED, Order.Status.PREPARING, Order.Status.CANCELLED],
-            Order.Status.ACCEPTED: [Order.Status.PREPARING, Order.Status.CANCELLED],
-            Order.Status.PREPARING: [Order.Status.READY, Order.Status.CANCELLED],
-            Order.Status.READY: [Order.Status.SERVED, Order.Status.COMPLETED],
-            Order.Status.SERVED: [Order.Status.COMPLETED],
-        }
-
-        if new_status not in allowed_transitions.get(order.status, []):
-            err = f"Invalid status transition from {order.get_status_display()} to {new_status}."
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'error': err}, status=400)
-            messages.error(request, err)
-            return redirect('chef:order_detail', order_id=order_id)
-
-        old_status = order.status
-        order.status = new_status
-
-        # If transitioning to PREPARING:
-        if new_status == Order.Status.PREPARING:
-            if not order.cooking_started_at:
-                order.cooking_started_at = now
-            if not order.accepted_by:
-                order.accepted_by = request.user
-                order.accepted_at = now
-            order.items.filter(status=OrderItem.ItemStatus.PENDING).update(
-                status=OrderItem.ItemStatus.COOKING,
-                cooking_started_at=now,
-                assigned_cook=request.user
-            )
-
-        # If transitioning to READY (COOK COMPLETE – MARK AS READY):
-        elif new_status == Order.Status.READY:
-            order.ready_at = now
-            order.items.exclude(status__in=[OrderItem.ItemStatus.CANCELLED, OrderItem.ItemStatus.SERVED]).update(
-                status=OrderItem.ItemStatus.READY,
-                ready_at=now
-            )
-            # Create high-priority alert for Admin, Cashier, and service staff
-            staff_name = order.accepted_by_name or request.user.username
-            KitchenNotification.objects.create(
-                restaurant=get_user_restaurant(request.user),
-                notification_type=KitchenNotification.NotificationType.PRIORITY_ORDER,
-                title=f"Order #{order.order_number} Ready for Serving!",
-                message=f"Order #{order.order_number} (Table {order.table.table_number if order.table else 'Takeaway'}) prepared by {staff_name} is COOK COMPLETE. Ready for pickup and serving within 5 minutes.",
-                related_order=order,
-            )
-
-        # If transitioning to SERVED:
-        elif new_status == Order.Status.SERVED:
-            order.served_at = now
-            order.items.exclude(status=OrderItem.ItemStatus.CANCELLED).update(
-                status=OrderItem.ItemStatus.SERVED
-            )
-
-        order.save()
-
-        # Log status history
-        actor_name = request.user.get_full_name() or request.user.username
-        OrderStatusHistory.objects.create(
-            order=order,
-            from_status=old_status,
+    try:
+        order, _ = transition_order_status(
+            order_id=order_id,
             to_status=new_status,
-            changed_by=request.user,
-            notes=request.POST.get('notes', f"Order status updated to {new_status} by {actor_name}.")
+            actor=request.user,
+            reason=reason,
+            notes=notes,
+            idempotency_key=idempotency_key,
+            impersonated_restaurant=impersonated,
         )
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message, 'code': exc.code}, status=exc.http_status)
+        messages.error(request, exc.message)
+        return redirect('chef:order_detail', order_id=order_id)
 
     if new_status == Order.Status.READY:
-        msg = f"Order #{order.order_number} marked as COOK COMPLETE – READY. Customer and service staff notified (expected serving time: 5 minutes)."
+        msg = f"Order #{order.order_number} marked as COOK COMPLETE – READY. Waiter & customer notified (expected serving window: 5 minutes)."
     elif new_status == Order.Status.SERVED:
         msg = f"Order #{order.order_number} marked as SERVED."
     else:
@@ -505,89 +402,104 @@ def chef_update_order_status(request, order_id):
             'status': order.status,
             'status_display': order.get_status_display(),
             'ready_at': order.ready_at.strftime('%I:%M %p') if order.ready_at else None,
-            'serving_countdown': order.serving_countdown_remaining_seconds
+            'serving_countdown': order.serving_countdown_remaining_seconds,
         })
     messages.success(request, msg)
     return redirect('chef:order_detail', order_id=order_id)
 
 
 # ==========================================
-# 5. INDIVIDUAL ITEM STATUS PROGRESSION
+# 5. INDIVIDUAL ITEM STATUS PROGRESSION & DELAY / UNAVAILABLE
 # ==========================================
 @chef_required
 @require_POST
 def chef_update_item_status(request, item_id):
     profile = get_chef_profile(request.user)
-    restaurant = get_user_restaurant(request.user)
-    item_filter = {'id': item_id}
-    if restaurant and not request.user.is_superuser:
-        item_filter['order__restaurant'] = restaurant
-    item = get_object_or_404(OrderItem.objects.select_related('order', 'menu_item'), **item_filter)
-    new_status = request.POST.get('status')
-    now = timezone.now()
+    new_status = request.POST.get('status', '').strip()
+    idempotency_key = request.POST.get('idempotency_key', '').strip() or None
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
 
-    if new_status == OrderItem.ItemStatus.COOKING:
-        if not profile.can_update_status and not request.user.is_superuser:
-            return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
-        item.status = OrderItem.ItemStatus.COOKING
-        item.cooking_started_at = now
-        item.assigned_cook = request.user
-        item.save(update_fields=['status', 'cooking_started_at', 'assigned_cook'])
+    if new_status in [OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING] and not profile.can_update_status and not request.user.is_superuser:
+        return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
+    if new_status == OrderItem.ItemStatus.READY and not profile.can_mark_ready and not request.user.is_superuser:
+        return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
 
-        # If overall order is still pending/accepted, promote to preparing
-        if item.order.status in [Order.Status.PENDING, Order.Status.ACCEPTED, 'PLACED']:
-            item.order.status = Order.Status.PREPARING
-            item.order.save(update_fields=['status', 'updated_at'])
-            OrderStatusHistory.objects.create(
-                order=item.order,
-                from_status=Order.Status.ACCEPTED,
-                to_status=Order.Status.PREPARING,
-                changed_by=request.user,
-                notes=f"Preparation started for {item.menu_item.name}."
-            )
-
-    elif new_status == OrderItem.ItemStatus.READY:
-        if not profile.can_mark_ready and not request.user.is_superuser:
-            return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
-        item.status = OrderItem.ItemStatus.READY
-        item.ready_at = now
-        item.save(update_fields=['status', 'ready_at'])
-
-        # Notify that item is ready
-        KitchenNotification.objects.create(
-            restaurant=get_user_restaurant(request.user),
-            notification_type=KitchenNotification.NotificationType.GENERAL,
-            title=f"Item Ready: {item.menu_item.name}",
-            message=f"{item.quantity}x {item.menu_item.name} for {item.order.order_number} is ready at Table {item.order.table.table_number if item.order.table else '-'}.",
-            related_order=item.order,
+    try:
+        item, _ = transition_item_status(
+            item_id=item_id,
+            to_status=new_status,
+            actor=request.user,
+            idempotency_key=idempotency_key,
+            impersonated_restaurant=impersonated,
         )
+        item.order.refresh_from_db()
+        msg = f"{item.menu_item.name} updated to {item.get_status_display()}."
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({
+                'success': True,
+                'message': msg,
+                'item_id': item.id,
+                'item_status': item.status,
+                'item_status_display': item.get_status_display(),
+                'order_status': item.order.status,
+                'order_status_display': item.order.get_status_display(),
+            })
+        messages.success(request, msg)
+        return redirect('chef:order_detail', order_id=item.order_id)
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message}, status=exc.http_status)
+        messages.error(request, exc.message)
+        return redirect('chef:orders')
 
-        # Check if ALL items in order are now ready
-        active_items = item.order.items.exclude(status=OrderItem.ItemStatus.CANCELLED)
-        if active_items.exists() and all(it.status in [OrderItem.ItemStatus.READY, OrderItem.ItemStatus.SERVED] for it in active_items):
-            item.order.status = Order.Status.READY
-            item.order.save(update_fields=['status', 'updated_at'])
-            OrderStatusHistory.objects.create(
-                order=item.order,
-                from_status=Order.Status.PREPARING,
-                to_status=Order.Status.READY,
-                changed_by=request.user,
-                notes="All individual order items marked as ready."
-            )
 
-    msg = f"{item.menu_item.name} updated to {item.get_status_display()}."
-    if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-        return JsonResponse({
-            'success': True,
-            'message': msg,
-            'item_id': item.id,
-            'item_status': item.status,
-            'item_status_display': item.get_status_display(),
-            'order_status': item.order.status,
-            'order_status_display': item.order.get_status_display(),
-        })
-    messages.success(request, msg)
-    return redirect('chef:order_detail', order_id=item.order.id)
+@chef_required
+@require_POST
+def chef_report_delay(request, order_id):
+    reason = request.POST.get('reason', '').strip() or 'High kitchen demand'
+    extra_mins = request.POST.get('additional_minutes', '10')
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
+    try:
+        order = report_order_preparation_delay(
+            order_id=order_id,
+            actor=request.user,
+            reason=reason,
+            additional_minutes=extra_mins,
+            impersonated_restaurant=impersonated,
+        )
+        msg = f"Preparation delay notice recorded for #{order.order_number}. Customer and Admin notified."
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': True, 'message': msg, 'expected_ready_at': order.expected_ready_at.strftime('%I:%M %p') if order.expected_ready_at else None})
+        messages.info(request, msg)
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message}, status=exc.http_status)
+        messages.error(request, exc.message)
+    return redirect('chef:order_detail', order_id=order_id)
+
+
+@chef_required
+@require_POST
+def chef_mark_item_unavailable(request, item_id):
+    reason = request.POST.get('reason', '').strip() or 'Ingredient depleted'
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
+    try:
+        item = mark_order_item_unavailable(
+            item_id=item_id,
+            actor=request.user,
+            reason=reason,
+            impersonated_restaurant=impersonated,
+        )
+        msg = f"{item.menu_item.name} marked unavailable. Customer and Admin alerted and bill recalculated."
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': True, 'message': msg, 'order_status': item.order.status})
+        messages.warning(request, msg)
+        return redirect('chef:order_detail', order_id=item.order_id)
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message}, status=exc.http_status)
+        messages.error(request, exc.message)
+        return redirect('chef:orders')
 
 
 # ==========================================
@@ -984,28 +896,34 @@ def chef_logout(request):
 @chef_required
 def chef_api_live(request):
     """
-    Lightweight JSON endpoint polled every few seconds by the kitchen dashboard.
-    Returns counts, audio alerts for new orders, and recent active order cards.
+    Lightweight JSON endpoint polled by the kitchen dashboard.
+    Returns counts across all 7 sections, audio alerts for new orders, and active queue metrics.
     """
     orders_qs = get_chef_orders_queryset(request)
-    restaurant = get_user_restaurant(request.user)
-    today = timezone.now().date()
+    restaurant = get_user_restaurant(request.user, request=request)
     one_minute_ago = timezone.now() - timezone.timedelta(seconds=45)
 
+    new_statuses = [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]
+    ready_statuses = [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PARTIALLY_SERVED]
+    done_statuses = [Order.Status.SERVED, Order.Status.COMPLETED]
+    cancelled_statuses = [Order.Status.CANCELLED, Order.Status.REJECTED]
+
     has_brand_new_incoming = orders_qs.filter(
-        status__in=[Order.Status.PENDING, 'PLACED'],
+        status__in=new_statuses,
         accepted_by__isnull=True,
         created_at__gte=one_minute_ago
     ).exists()
 
-    my_orders_count = orders_qs.filter(accepted_by=request.user).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).count()
-    new_count = orders_qs.filter(status__in=[Order.Status.PENDING, 'PLACED'], accepted_by__isnull=True).count()
-    preparing_count = orders_qs.filter(status=Order.Status.PREPARING).count()
-    ready_count = orders_qs.filter(status=Order.Status.READY).count()
+    my_orders_count = orders_qs.filter(accepted_by=request.user).exclude(status__in=done_statuses + cancelled_statuses).count()
+    new_count = orders_qs.filter(status__in=new_statuses, accepted_by__isnull=True).count()
+    accepted_count = orders_qs.filter(status=Order.Status.ACCEPTED).count()
+    preparing_count = orders_qs.filter(status__in=[Order.Status.PREPARING, Order.Status.IN_KITCHEN]).count()
+    partially_ready_count = orders_qs.filter(status=Order.Status.PARTIALLY_READY).count()
+    ready_count = orders_qs.filter(status__in=ready_statuses).count()
     delayed_serving_count = sum(1 for o in orders_qs if o.is_serving_delayed)
 
     unread_notifications = KitchenNotification.objects.filter(
-        Q(restaurant=restaurant) | Q(restaurant__isnull=True),
+        Q(restaurant=restaurant) if restaurant else Q(restaurant__isnull=False),
         is_read=False
     ).count()
 
@@ -1015,7 +933,9 @@ def chef_api_live(request):
         'counts': {
             'my_orders': my_orders_count,
             'new': new_count,
+            'accepted': accepted_count,
             'preparing': preparing_count,
+            'partially_ready': partially_ready_count,
             'ready': ready_count,
             'delayed_serving': delayed_serving_count,
             'unread_notifications': unread_notifications,

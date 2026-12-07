@@ -1,0 +1,88 @@
+<div class="col-12 col-md-6 col-xl-4">
+    <div class="card border-0 shadow-sm rounded-4 h-100 p-3 {% if task.is_sla_delayed %}border border-danger{% endif %}" id="serving-task-card-{{ task.id }}">
+        <div class="d-flex justify-content-between align-items-start gap-2 border-bottom pb-2 mb-2.5">
+            <div>
+                <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 fw-bold">
+                        {% if task.table %}{{ task.table.display_name|default:task.table.table_number }}{% else %}Takeaway{% endif %}
+                    </span>
+                    <span class="badge bg-secondary-subtle border ma-mono" style="font-size: 0.72rem;">
+                        #{{ task.order.order_number }}
+                    </span>
+                    {% if task.batch %}
+                    <span class="badge bg-body-tertiary border ma-mono" style="font-size: 0.7rem;">B{{ task.batch.batch_number }}</span>
+                    {% endif %}
+                </div>
+                <div class="small text-muted mt-1">
+                    Group: <strong class="text-body">{{ task.session.session_name|default:task.order.customer_name|default:"Guest" }}</strong>
+                    {% if task.order.accepted_by_name %}&bull; Chef: {{ task.order.accepted_by_name }}{% endif %}
+                </div>
+            </div>
+            <div class="text-end">
+                <span class="badge rounded-pill {% if task.status == 'SERVED' %}bg-success{% elif task.status == 'WAITING_UNASSIGNED' %}bg-danger{% elif task.status == 'OUT_FOR_SERVING' %}bg-info{% elif task.status == 'COLLECTED' %}bg-primary{% else %}bg-warning{% endif %}">
+                    {{ task.get_status_display }}
+                </span>
+                <div class="ma-mono text-muted mt-1" style="font-size: 0.7rem;">
+                    Ready {{ task.ready_at|date:"h:i A" }}
+                    {% if task.is_sla_delayed %}<span class="text-danger fw-bold ms-1">&bull; DELAYED</span>{% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="mb-3 flex-grow-1">
+            <div class="text-muted small text-uppercase fw-semibold mb-1.5" style="font-size: 0.68rem;">Ready Food Items</div>
+            <div class="p-2.5 rounded-3 bg-body-tertiary border small">
+                {{ task.items_summary|default:"Prepared order dishes" }}
+            </div>
+            <div class="d-flex justify-content-between align-items-center small text-muted mt-2" style="font-size: 0.75rem;">
+                <span>Assigned: <strong class="text-body">{% if task.assigned_waiter %}{{ task.assigned_waiter.get_full_name|default:task.assigned_waiter.username }}{% else %}Unassigned Queue{% endif %}</strong></span>
+                {% if task.confirmed_group_name %}<span class="text-success">Served to {{ task.confirmed_group_name }}</span>{% endif %}
+            </div>
+        </div>
+
+        <div class="d-flex flex-column gap-2 mt-auto">
+            {% if task.status == 'READY_FOR_PICKUP' or task.status == 'WAITING_UNASSIGNED' %}
+            <form method="post" action="{% url 'orders:waiter_task_action' task.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="accept_pickup">
+                <button type="submit" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">
+                    <i data-lucide="check-circle" class="me-1" style="width: 15px; height: 15px;"></i>Accept Pickup
+                </button>
+            </form>
+            {% elif task.status == 'PICKUP_ACCEPTED' %}
+            <form method="post" action="{% url 'orders:waiter_task_action' task.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="collect">
+                <button type="submit" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">
+                    <i data-lucide="package-check" class="me-1" style="width: 15px; height: 15px;"></i>Mark Collected from Kitchen
+                </button>
+            </form>
+            {% elif task.status == 'COLLECTED' %}
+            <form method="post" action="{% url 'orders:waiter_task_action' task.id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="out_for_serving">
+                <button type="submit" class="btn btn-info w-100 rounded-pill py-2 fw-bold">
+                    <i data-lucide="footprints" class="me-1" style="width: 15px; height: 15px;"></i>Out for Serving
+                </button>
+            </form>
+            {% elif task.status == 'OUT_FOR_SERVING' %}
+            <button type="button" class="btn btn-success w-100 rounded-pill py-2 fw-bold"
+                    onclick="openConfirmServedModal({{ task.id }}, '{{ task.order.order_number|escapejs }}', '{{ task.session.session_name|default:task.order.customer_name|default:"Guest"|escapejs }}')">
+                <i data-lucide="check-check" class="me-1" style="width: 15px; height: 15px;"></i>Confirm Delivered & Served
+            </button>
+            {% endif %}
+
+            <div class="d-flex gap-2">
+                {% if active_waiters and task.status != 'SERVED' and task.status != 'CANCELLED' %}
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill flex-grow-1"
+                        onclick="openReassignWaiterModal({{ task.id }}, '{{ task.order.order_number|escapejs }}')">
+                    Handover / Reassign
+                </button>
+                {% endif %}
+                <a href="{% url 'orders:detail' task.order.id %}" class="btn btn-sm btn-outline-secondary rounded-pill flex-grow-1">
+                    Order Details
+                </a>
+            </div>
+        </div>
+    </div>
+</div>

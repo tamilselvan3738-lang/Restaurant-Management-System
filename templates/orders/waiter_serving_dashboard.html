@@ -1,0 +1,348 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Food Serving Queue | {{ RESTAURANT_NAME }}{% endblock %}
+
+{% block breadcrumb %}
+<li class="breadcrumb-item"><a href="{% url 'orders:list' %}">Orders</a></li>
+<li class="breadcrumb-item active" aria-current="page">Food Serving Queue</li>
+{% endblock %}
+
+{% block page_title %}Waiter Food Serving Queue{% endblock %}
+{% block page_subtitle %}Real-time kitchen pickup, delivery handoff, and confirmed table serving.{% endblock %}
+
+{% block page_actions %}
+<div class="d-flex flex-wrap align-items-center gap-2">
+    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 ma-mono d-inline-flex align-items-center gap-1" id="waiterLiveBadge">
+        <span class="spinner-grow spinner-grow-sm text-success" style="width: 7px; height: 7px;"></span>
+        <span id="waiterWsState">LIVE SYNC</span>
+    </span>
+    <div class="btn-group btn-group-sm" role="group">
+        <a href="?scope=mine" class="btn {% if view_scope == 'mine' %}btn-primary{% else %}btn-outline-secondary{% endif %}">My Assigned</a>
+        <a href="?scope=all" class="btn {% if view_scope == 'all' %}btn-primary{% else %}btn-outline-secondary{% endif %}">All Floor Tasks</a>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.location.reload()">
+        <i data-lucide="refresh-cw" class="me-1" style="width: 14px; height: 14px;"></i>Refresh
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+
+    <!-- 6 Queue Metric Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="ma-stat-card p-3 h-100">
+                <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">New Ready</div>
+                <div class="fs-3 fw-bold ma-mono ma-tabular mt-1 text-warning" id="kpiReadyCount">{{ counts.new_ready }}</div>
+                <div class="small text-muted" style="font-size: 0.72rem;">Awaiting pickup accept</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="ma-stat-card p-3 h-100">
+                <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Pickup Accepted</div>
+                <div class="fs-3 fw-bold ma-mono ma-tabular mt-1 text-info">{{ counts.accepted }}</div>
+                <div class="small text-muted" style="font-size: 0.72rem;">Walking to pass</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="ma-stat-card p-3 h-100">
+                <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Food Collected</div>
+                <div class="fs-3 fw-bold ma-mono ma-tabular mt-1 text-primary">{{ counts.collected }}</div>
+                <div class="small text-muted" style="font-size: 0.72rem;">In hand / tray</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="ma-stat-card p-3 h-100">
+                <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Out for Serving</div>
+                <div class="fs-3 fw-bold ma-mono ma-tabular mt-1" style="color: var(--ma-copper-hover);">{{ counts.out_for_serving }}</div>
+                <div class="small text-muted" style="font-size: 0.72rem;">En route to table</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="ma-stat-card p-3 h-100">
+                <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Delayed (&gt;5m)</div>
+                <div class="fs-3 fw-bold ma-mono ma-tabular mt-1 text-danger">{{ counts.delayed }}</div>
+                <div class="small text-muted" style="font-size: 0.72rem;">Needs urgent delivery</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2">
+            <div class="ma-stat-card p-3 h-100">
+                <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Served Today</div>
+                <div class="fs-3 fw-bold ma-mono ma-tabular mt-1 text-success">{{ counts.served_today }}</div>
+                <div class="small text-muted" style="font-size: 0.72rem;">Verified delivered</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Unassigned Alert Banner -->
+    {% if new_ready_tasks %}
+        {% for t in new_ready_tasks %}
+            {% if t.status == 'WAITING_UNASSIGNED' %}
+                {% if forloop.first %}
+                <div class="alert alert-warning d-flex align-items-center gap-2 mb-3 rounded-3">
+                    <i data-lucide="alert-triangle" class="flex-shrink-0"></i>
+                    <div class="small">
+                        <strong>Unassigned Ready Food Waiting!</strong> No table waiter was assigned automatically for one or more ready orders. Any floor waiter can claim &amp; collect them below.
+                    </div>
+                </div>
+                {% endif %}
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+
+    <!-- Serving Stage Filter Tabs -->
+    <ul class="nav nav-pills gap-2 mb-4 flex-nowrap overflow-auto pb-1" id="servingTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-ready" type="button" role="tab">
+                1. New Ready ({{ counts.new_ready }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-accepted" type="button" role="tab">
+                2. Pickup Accepted ({{ counts.accepted }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-collected" type="button" role="tab">
+                3. Collected ({{ counts.collected }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-out" type="button" role="tab">
+                4. Out for Serving ({{ counts.out_for_serving }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-delayed" type="button" role="tab">
+                5. Delayed ({{ counts.delayed }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-served" type="button" role="tab">
+                6. Served Today ({{ counts.served_today }})
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="servingTabsContent">
+        <!-- TAB 1: NEW READY ORDERS -->
+        <div class="tab-pane fade show active" id="tab-ready" role="tabpanel">
+            <div class="row g-3">
+                {% for t in new_ready_tasks %}
+                    {% include 'orders/includes/serving_task_card.html' with task=t active_waiters=active_waiters %}
+                {% empty %}
+                    <div class="col-12">
+                        <div class="card border-0 rounded-4 p-5 text-center text-muted">
+                            <i data-lucide="utensils" class="mx-auto mb-2" style="width: 36px; height: 36px;"></i>
+                            <div class="fw-semibold">No ready dishes waiting at the kitchen pass right now.</div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- TAB 2: PICKUP ACCEPTED -->
+        <div class="tab-pane fade" id="tab-accepted" role="tabpanel">
+            <div class="row g-3">
+                {% for t in accepted_pickup_tasks %}
+                    {% include 'orders/includes/serving_task_card.html' with task=t active_waiters=active_waiters %}
+                {% empty %}
+                    <div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No tasks in Pickup Accepted stage.</div></div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- TAB 3: COLLECTED -->
+        <div class="tab-pane fade" id="tab-collected" role="tabpanel">
+            <div class="row g-3">
+                {% for t in collected_tasks %}
+                    {% include 'orders/includes/serving_task_card.html' with task=t active_waiters=active_waiters %}
+                {% empty %}
+                    <div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No collected dishes awaiting dispatch.</div></div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- TAB 4: OUT FOR SERVING -->
+        <div class="tab-pane fade" id="tab-out" role="tabpanel">
+            <div class="row g-3">
+                {% for t in out_for_serving_tasks %}
+                    {% include 'orders/includes/serving_task_card.html' with task=t active_waiters=active_waiters %}
+                {% empty %}
+                    <div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No dishes currently walking out to tables.</div></div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- TAB 5: DELAYED -->
+        <div class="tab-pane fade" id="tab-delayed" role="tabpanel">
+            <div class="row g-3">
+                {% for t in delayed_tasks %}
+                    {% include 'orders/includes/serving_task_card.html' with task=t active_waiters=active_waiters %}
+                {% empty %}
+                    <div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">Zero delayed serving tasks! Great service pace.</div></div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- TAB 6: SERVED TODAY -->
+        <div class="tab-pane fade" id="tab-served" role="tabpanel">
+            <div class="row g-3">
+                {% for t in served_tasks %}
+                    {% include 'orders/includes/serving_task_card.html' with task=t active_waiters=active_waiters %}
+                {% empty %}
+                    <div class="col-12"><div class="card border-0 rounded-4 p-4 text-center text-muted">No completed deliveries recorded yet today.</div></div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    {% if notifications %}
+    <div class="card border-0 rounded-4 p-3 mt-4">
+        <h6 class="ma-display fw-bold mb-3">Recent Kitchen Ready Alerts</h6>
+        <div class="d-flex flex-column gap-2">
+            {% for n in notifications %}
+            <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex justify-content-between align-items-center gap-2">
+                <div>
+                    <div class="fw-semibold small">{{ n.title }}</div>
+                    <div class="small text-muted" style="font-size: 0.78rem;">{{ n.message }}</div>
+                </div>
+                <span class="badge bg-secondary-subtle border ma-mono text-nowrap">{{ n.created_at|date:"h:i A" }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Confirm Served Modal -->
+<div class="modal fade" id="confirmServedModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg p-2">
+            <form method="post" id="confirmServedForm" action="">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="serve">
+                <div class="modal-header border-0">
+                    <h6 class="modal-title fw-bold">Confirm Table Delivery</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">Confirm that food for <strong id="serveModalOrderRef">#ORD</strong> has been physically delivered to the guest table.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Receiving Group / Customer Name</label>
+                        <input type="text" class="form-control" name="confirm_group_name" id="serveModalGroupName" required>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold">Delivery Notes (Optional)</label>
+                        <input type="text" class="form-control" name="notes" placeholder="e.g. Delivered hot with extra cutlery">
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">Confirm Served</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Reassign / Handover Modal -->
+<div class="modal fade" id="reassignWaiterModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg p-2">
+            <form method="post" id="reassignWaiterForm" action="">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="reassign">
+                <div class="modal-header border-0">
+                    <h6 class="modal-title fw-bold">Handover Serving Task</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">Reassign <strong id="reassignTaskRef">Task</strong> to another active waiter on shift.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Select Waiter</label>
+                        <select class="form-select" name="new_waiter_id" required>
+                            <option value="">-- Choose Waiter --</option>
+                            {% for w in active_waiters %}
+                            <option value="{{ w.id }}">{{ w.get_full_name|default:w.username }} ({{ w.availability_status }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold">Handover Reason</label>
+                        <input type="text" class="form-control" name="notes" placeholder="e.g. Shift change / busy table">
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Handover Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function openConfirmServedModal(taskId, orderNumber, groupName) {
+        document.getElementById('confirmServedForm').action = `/orders/waiter/task/${taskId}/action/`;
+        document.getElementById('serveModalOrderRef').textContent = `#${orderNumber}`;
+        document.getElementById('serveModalGroupName').value = groupName || 'Guest';
+        new bootstrap.Modal(document.getElementById('confirmServedModal')).show();
+    }
+
+    function openReassignWaiterModal(taskId, orderNumber) {
+        document.getElementById('reassignWaiterForm').action = `/orders/waiter/task/${taskId}/action/`;
+        document.getElementById('reassignTaskRef').textContent = `#${orderNumber}`;
+        new bootstrap.Modal(document.getElementById('reassignWaiterModal')).show();
+    }
+
+    (function initWaiterRealtime() {
+        const pollUrl = "{% url 'orders:waiter_serving_poll' %}";
+        const restId = "{{ restaurant.id|default:'' }}";
+        let knownReadyCount = {{ counts.new_ready|default:0 }};
+
+        async function pollQueue() {
+            try {
+                const resp = await fetch(pollUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const kpiEl = document.getElementById('kpiReadyCount');
+                if (kpiEl && typeof data.ready_count === 'number') {
+                    kpiEl.textContent = data.ready_count;
+                }
+                if (typeof data.ready_count === 'number' && data.ready_count !== knownReadyCount) {
+                    knownReadyCount = data.ready_count;
+                }
+            } catch (e) {}
+        }
+
+        if (restId) {
+            const proto = window.location.protocol === 'https:' ? 'wss://' : 'ws://';
+            try {
+                const ws = new WebSocket(`${proto}${window.location.host}/ws/tracking/staff/${restId}/`);
+                ws.onopen = () => {
+                    const el = document.getElementById('waiterWsState');
+                    if (el) el.textContent = 'LIVE WS';
+                };
+                ws.onmessage = (evt) => {
+                    try {
+                        const msg = JSON.parse(evt.data);
+                        if (msg && ['serving_task_created', 'serving_task_updated', 'order_status_updated', 'item_status_updated'].includes(msg.event_type)) {
+                            pollQueue();
+                        }
+                    } catch (e) {}
+                };
+                ws.onclose = () => {
+                    const el = document.getElementById('waiterWsState');
+                    if (el) el.textContent = 'POLL SYNC';
+                };
+            } catch (e) {}
+        }
+        setInterval(pollQueue, 5000);
+    })();
+</script>
+{% endblock %}

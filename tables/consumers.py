@@ -1,7 +1,9 @@
 import json
 import logging
-from channels.generic.websocket import AsyncWebsocketConsumer
+
 from asgiref.sync import async_to_sync
+from channels.db import database_sync_to_async
+from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.layers import get_channel_layer
 
 logger = logging.getLogger(__name__)
@@ -32,13 +34,43 @@ def broadcast_group_cart_update(session_token, event_type='cart_updated', data=N
         logger.warning(f"Error broadcasting group cart update for session {session_token}: {exc}")
 
 
+@database_sync_to_async
+def _is_valid_customer_session(table_number, session_token):
+    if not session_token:
+        return False
+    from tables.models import CustomerSession
+    qs = CustomerSession.objects.filter(session_token=session_token)
+    if table_number:
+        qs = qs.filter(table__table_number__iexact=table_number)
+    return qs.exists()
+
+
+@database_sync_to_async
+def _is_authorized_staff_for_restaurant(user, restaurant_id):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if not user.is_active or getattr(user, 'is_suspended', False):
+        return False
+    if user.is_superuser:
+        return True
+    allowed_roles = {'ADMIN', 'MANAGER', 'CHEF', 'KITCHEN', 'WAITER', 'CASHIER'}
+    if getattr(user, 'role', None) not in allowed_roles:
+        return False
+    user_rest_id = getattr(user, 'restaurant_id', None)
+    if not user_rest_id and hasattr(user, 'kitchen_profile') and user.kitchen_profile:
+        user_rest_id = user.kitchen_profile.restaurant_id
+    return str(user_rest_id) == str(restaurant_id)
+
+
 class GroupCartConsumer(AsyncWebsocketConsumer):
     async def connect(self):
         self.table_number = self.scope['url_route']['kwargs'].get('table_number')
         self.session_token = self.scope['url_route']['kwargs'].get('session_token')
+        if not await _is_valid_customer_session(self.table_number, self.session_token):
+            await self.close(code=4403)
+            return
         self.group_name = f"group_cart_{self.session_token}"
 
-        # Join the session's WebSocket group
         await self.channel_layer.group_add(
             self.group_name,
             self.channel_name
@@ -46,11 +78,11 @@ class GroupCartConsumer(AsyncWebsocketConsumer):
         await self.accept()
 
     async def disconnect(self, close_code):
-        # Leave the session's WebSocket group
-        await self.channel_layer.group_discard(
-            self.group_name,
-            self.channel_name
-        )
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(
+                self.group_name,
+                self.channel_name
+            )
 
     async def receive(self, text_data):
         try:
@@ -66,6 +98,74 @@ class GroupCartConsumer(AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps({
             'event_type': event.get('event_type', 'cart_updated'),
             'data': event.get('data', {})
+        }))
+
+
+class OrderTrackingCustomerConsumer(AsyncWebsocketConsumer):
+    """
+    Authorized WebSocket consumer for customer QR live order tracking.
+    Verifies session token ownership against the active CustomerSession before accepting.
+    """
+    async def connect(self):
+        self.table_number = self.scope['url_route']['kwargs'].get('table_number')
+        self.session_token = self.scope['url_route']['kwargs'].get('session_token')
+        if not await _is_valid_customer_session(self.table_number, self.session_token):
+            await self.close(code=4403)
+            return
+        self.group_name = f"order_track_session_{self.session_token}"
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def receive(self, text_data):
+        try:
+            payload = json.loads(text_data)
+        except Exception:
+            payload = {}
+        if payload.get('type') == 'ping':
+            await self.send(text_data=json.dumps({'type': 'pong'}))
+
+    async def order_tracking_message(self, event):
+        await self.send(text_data=json.dumps({
+            'event_type': event.get('event_type', 'order_status_updated'),
+            'data': event.get('data', {}),
+        }))
+
+
+class OrderTrackingStaffConsumer(AsyncWebsocketConsumer):
+    """
+    Authorized tenant-scoped WebSocket consumer for Kitchen, Waiter, Admin, and Cashier dashboards.
+    Never leaks cross-restaurant events.
+    """
+    async def connect(self):
+        self.restaurant_id = self.scope['url_route']['kwargs'].get('restaurant_id')
+        user = self.scope.get('user')
+        if not await _is_authorized_staff_for_restaurant(user, self.restaurant_id):
+            await self.close(code=4403)
+            return
+        self.group_name = f"order_track_staff_{self.restaurant_id}"
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def receive(self, text_data):
+        try:
+            payload = json.loads(text_data)
+        except Exception:
+            payload = {}
+        if payload.get('type') == 'ping':
+            await self.send(text_data=json.dumps({'type': 'pong'}))
+
+    async def order_tracking_message(self, event):
+        await self.send(text_data=json.dumps({
+            'event_type': event.get('event_type', 'order_status_updated'),
+            'data': event.get('data', {}),
         }))
 
 

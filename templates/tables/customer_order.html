@@ -1537,7 +1537,7 @@
                 });
                 const res = await resp.json();
                 if (res.status === 'success') {
-                    window.location.href = res.redirect_url || `/tables/${tableNumber}/shop/`;
+                    window.location.href = res.tracking_url || res.redirect_url || `/tables/${tableNumber}/shop/`;
                 } else {
                     alert(res.message || 'Failed to submit order');
                     if (btn) {
@@ -1572,7 +1572,7 @@
                         } else if (payload.event_type === 'cart_updated') {
                             refreshSharedCart();
                         } else if (payload.event_type === 'order_submitted') {
-                            window.location.href = `/tables/${tableNumber}/shop/`;
+                            window.location.href = (payload.data && (payload.data.tracking_url || payload.data.redirect_url)) || `/tables/${tableNumber}/shop/`;
                         } else if (payload.event_type === 'member_updated') {
                             refreshSharedCart();
                             refreshMembersList();

@@ -10,6 +10,7 @@ from django.utils.timesince import timesince
 from django.db.models import Sum, Q
 from django.core.paginator import Paginator
 
+from django.views.decorators.http import require_POST
 from accounts.models import User
 from accounts.decorators import role_required
 from accounts.tenant_utils import (
@@ -20,8 +21,32 @@ from accounts.tenant_utils import (
 )
 from menu.models import Category, MenuItem
 from tables.models import DiningTable
-from .models import Order, OrderItem, OrderCancellationLog, OrderStatusHistory, ExtraFoodOrderLog
+from .models import Order, OrderItem, OrderCancellationLog, OrderStatusHistory, ExtraFoodOrderLog, ServingTask
 from .forms import OrderCreateForm, OrderItemAddForm
+from .services import (
+    OrderTransitionError,
+    is_admin_or_manager,
+    transition_order_status,
+    transition_item_status,
+    serialize_order_live_payload,
+)
+
+
+def _compute_monitor_metrics(base_qs):
+    today = timezone.localdate()
+    orders_list = list(base_qs.prefetch_related('items'))
+    return {
+        'total_active': sum(1 for o in orders_list if o.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED, Order.Status.SERVED]),
+        'new_kitchen': sum(1 for o in orders_list if o.status in [Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED]),
+        'accepted': sum(1 for o in orders_list if o.status == Order.Status.ACCEPTED),
+        'preparing': sum(1 for o in orders_list if o.status in [Order.Status.PREPARING, Order.Status.IN_KITCHEN, Order.Status.ACTIVE]),
+        'partially_ready': sum(1 for o in orders_list if o.status == Order.Status.PARTIALLY_READY),
+        'ready_for_pickup': sum(1 for o in orders_list if o.status == Order.Status.READY),
+        'waiting_serving': sum(1 for o in orders_list if o.status in [Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.PARTIALLY_SERVED]),
+        'out_for_serving': sum(1 for o in orders_list if o.status == Order.Status.OUT_FOR_SERVING),
+        'served': sum(1 for o in orders_list if o.status in [Order.Status.SERVED, Order.Status.COMPLETED] and o.created_at.date() == today),
+        'delayed': sum(1 for o in orders_list if (o.is_delayed or o.is_serving_delayed) and o.status not in [Order.Status.SERVED, Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]),
+    }
 
 
 @login_required
@@ -32,43 +57,87 @@ def order_list(request):
     status_filter = request.GET.get('status', 'active')
     type_filter = request.GET.get('type')
     chef_filter = request.GET.get('chef', '').strip()
+    waiter_filter = request.GET.get('waiter', '').strip()
+    table_filter = request.GET.get('table', '').strip()
+    date_filter = request.GET.get('date', '').strip()
+    search_q = request.GET.get('q', '').strip()
     delayed_filter = request.GET.get('delayed', '').strip()
 
-    orders = Order.objects.select_related('table', 'server', 'accepted_by').prefetch_related('items__menu_item')
+    base_qs = Order.objects.select_related('table', 'session', 'server', 'accepted_by', 'assigned_waiter').prefetch_related('items__menu_item', 'batches', 'serving_tasks')
 
     if restaurant:
-        orders = orders.filter(restaurant=restaurant)
+        base_qs = base_qs.filter(restaurant=restaurant)
     elif not request.user.is_superuser or is_impersonating:
-        orders = orders.none()
+        base_qs = base_qs.none()
+
+    if date_filter:
+        try:
+            base_qs = base_qs.filter(created_at__date=date_filter)
+        except Exception:
+            pass
+
+    monitor_metrics = _compute_monitor_metrics(base_qs)
+    orders = base_qs
 
     if status_filter == 'active':
-        orders = orders.exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED])
+        orders = orders.exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED])
     elif status_filter == 'completed':
         orders = orders.filter(status__in=[Order.Status.COMPLETED, Order.Status.SERVED])
     elif status_filter == 'cancelled':
-        orders = orders.filter(status=Order.Status.CANCELLED)
+        orders = orders.filter(status__in=[Order.Status.CANCELLED, Order.Status.REJECTED])
+    elif status_filter == 'new_kitchen':
+        orders = orders.filter(status__in=[Order.Status.PENDING, Order.Status.PLACED, Order.Status.RECEIVED])
+    elif status_filter == 'waiting_serving':
+        orders = orders.filter(status__in=[Order.Status.READY, Order.Status.PICKUP_ACCEPTED, Order.Status.COLLECTED, Order.Status.PARTIALLY_SERVED])
     elif status_filter != 'all':
         orders = orders.filter(status=status_filter)
 
     if type_filter:
         orders = orders.filter(order_type=type_filter)
 
+    if table_filter:
+        orders = orders.filter(table__table_number__iexact=table_filter)
+
+    if search_q:
+        orders = orders.filter(
+            Q(order_number__icontains=search_q) |
+            Q(table__table_number__icontains=search_q) |
+            Q(customer_name__icontains=search_q)
+        )
+
     if chef_filter == 'unassigned':
         orders = orders.filter(accepted_by__isnull=True)
     elif chef_filter.isdigit():
         orders = orders.filter(accepted_by_id=int(chef_filter))
 
+    if waiter_filter == 'unassigned':
+        orders = orders.filter(assigned_waiter__isnull=True)
+    elif waiter_filter.isdigit():
+        orders = orders.filter(assigned_waiter_id=int(waiter_filter))
+
     if delayed_filter == '1':
         delayed_ids = [o.id for o in orders if o.is_delayed or o.is_serving_delayed]
         orders = orders.filter(id__in=delayed_ids)
 
-    # Kitchen staff list for filtering
+    # Kitchen & waiter staff lists for filtering
     kitchen_staff = User.objects.filter(
         role__in=[User.Role.CHEF, User.Role.KITCHEN],
         is_active=True
     ).order_by('first_name', 'username')
+    waiter_staff = User.objects.filter(
+        role=User.Role.WAITER,
+        is_active=True
+    ).order_by('first_name', 'username')
+    tables_list = DiningTable.objects.filter(is_active=True).order_by('table_number')
     if restaurant:
         kitchen_staff = kitchen_staff.filter(restaurant=restaurant)
+        waiter_staff = waiter_staff.filter(restaurant=restaurant)
+        tables_list = tables_list.filter(restaurant=restaurant)
+
+    unassigned_tasks_count = ServingTask.objects.filter(
+        restaurant=restaurant,
+        status=ServingTask.TaskStatus.WAITING_UNASSIGNED,
+    ).count() if restaurant else 0
 
     paginator = Paginator(orders, 24)
     page_obj = paginator.get_page(request.GET.get('page'))
@@ -79,17 +148,49 @@ def order_list(request):
         'status_filter': status_filter,
         'type_filter': type_filter,
         'chef_filter': chef_filter,
+        'waiter_filter': waiter_filter,
+        'table_filter': table_filter,
+        'date_filter': date_filter,
+        'search_q': search_q,
         'delayed_filter': delayed_filter,
         'kitchen_staff': kitchen_staff,
+        'waiter_staff': waiter_staff,
+        'tables_list': tables_list,
+        'monitor_metrics': monitor_metrics,
+        'unassigned_tasks_count': unassigned_tasks_count,
         'order_types': Order.OrderType.choices,
         'order_statuses': Order.Status.choices,
     })
 
 
 @login_required
+def api_order_monitor_live(request):
+    """Live JSON metrics and active order statuses for Admin/Staff Live Order Monitoring."""
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    is_imp = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
+    qs = Order.objects.select_related('table', 'accepted_by', 'assigned_waiter').prefetch_related('items')
+    if restaurant:
+        qs = qs.filter(restaurant=restaurant)
+    elif not request.user.is_superuser or is_imp:
+        qs = qs.none()
+
+    metrics = _compute_monitor_metrics(qs)
+    unassigned_count = ServingTask.objects.filter(
+        restaurant=restaurant,
+        status=ServingTask.TaskStatus.WAITING_UNASSIGNED,
+    ).count() if restaurant else 0
+    return JsonResponse({
+        'success': True,
+        'metrics': metrics,
+        'unassigned_serving_count': unassigned_count,
+        'timestamp': timezone.now().strftime('%I:%M %p'),
+    })
+
+
+@login_required
 def order_detail(request, order_id):
     order = get_tenant_object_or_404(
-        Order.objects.select_related('table', 'server', 'accepted_by').prefetch_related('items__menu_item'),
+        Order.objects.select_related('table', 'session', 'server', 'accepted_by', 'assigned_waiter').prefetch_related('items__menu_item', 'batches', 'serving_tasks'),
         request,
         id=order_id
     )
@@ -107,13 +208,18 @@ def order_detail(request, order_id):
     order.cancellation_logs.filter(is_seen=False).update(is_seen=True)
     order.extra_food_logs.filter(is_seen=False).update(is_seen=True, seen_at=timezone.now(), seen_by=request.user)
 
-    status_history = order.status_history.all().select_related('changed_by')[:20]
+    status_history = order.status_history.all().select_related('changed_by', 'order_item', 'assigned_chef', 'assigned_waiter')[:40]
     add_item_form = OrderItemAddForm()
 
     return render(request, 'orders/order_detail.html', {
         'order': order,
         'status_history': status_history,
+        'batches': order.batches.prefetch_related('items__menu_item').all(),
+        'serving_tasks': order.serving_tasks.select_related('assigned_waiter').all(),
         'add_item_form': add_item_form,
+        'can_manual_override': is_admin_or_manager(request.user),
+        'order_statuses': Order.Status.choices,
+        'live_payload': serialize_order_live_payload(order),
     })
 
 
@@ -401,46 +507,26 @@ def order_update_status(request, order_id):
     order = get_tenant_object_or_404(Order, request, id=order_id)
     if request.method == 'POST':
         new_status = request.POST.get('status')
-        if new_status in dict(Order.Status.choices):
-            with transaction.atomic():
-                old_status = order.status
-                order.status = new_status
-                now = timezone.now()
+        reason = request.POST.get('reason', '').strip()
+        notes = request.POST.get('notes', '').strip()
+        is_override = request.POST.get('is_manual_override') == '1'
+        idempotency_key = request.POST.get('idempotency_key', '').strip() or None
+        impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
 
-                if new_status == Order.Status.READY:
-                    order.ready_at = now
-                    order.items.exclude(status__in=[OrderItem.ItemStatus.CANCELLED, OrderItem.ItemStatus.SERVED]).update(
-                        status=OrderItem.ItemStatus.READY,
-                        ready_at=now
-                    )
-                elif new_status == Order.Status.SERVED:
-                    order.served_at = now
-                    order.items.exclude(status=OrderItem.ItemStatus.CANCELLED).update(
-                        status=OrderItem.ItemStatus.SERVED
-                    )
-                elif new_status == Order.Status.PREPARING:
-                    if not order.cooking_started_at:
-                        order.cooking_started_at = now
-                    order.items.filter(status=OrderItem.ItemStatus.PENDING).update(
-                        status=OrderItem.ItemStatus.COOKING,
-                        cooking_started_at=now
-                    )
-
-                if new_status in [Order.Status.COMPLETED, Order.Status.CANCELLED]:
-                    if order.table:
-                        order.table.status = DiningTable.Status.CLEANING
-                        order.table.save(update_fields=['status'])
-
-                order.save()
-
-                staff_name = request.user.get_full_name() or request.user.username
-                OrderStatusHistory.objects.create(
-                    order=order,
-                    from_status=old_status,
-                    to_status=new_status,
-                    changed_by=request.user,
-                    notes=request.POST.get('notes', f"Order status changed to {new_status} by {staff_name}.")
-                )
+        try:
+            order, changed = transition_order_status(
+                order_id=order.id,
+                to_status=new_status,
+                actor=request.user,
+                reason=reason,
+                notes=notes,
+                is_manual_override=is_override,
+                idempotency_key=idempotency_key,
+                impersonated_restaurant=impersonated,
+            )
+            if new_status in [Order.Status.COMPLETED, Order.Status.CANCELLED] and order.table:
+                order.table.status = DiningTable.Status.CLEANING
+                order.table.save(update_fields=['status'])
 
             msg = f"Order #{order.order_number} marked as {order.get_status_display()}."
             if new_status == Order.Status.SERVED:
@@ -450,12 +536,49 @@ def order_update_status(request, order_id):
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':
                 return JsonResponse({
                     'success': True,
+                    'changed': changed,
                     'message': msg,
                     'status': order.status,
-                    'status_display': order.get_status_display()
+                    'status_display': order.get_status_display(),
                 })
+        except OrderTransitionError as exc:
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'error': exc.message, 'code': exc.code}, status=exc.http_status)
+            messages.error(request, exc.message)
 
     return redirect(request.META.get('HTTP_REFERER', 'orders:list'))
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def order_manual_override(request, order_id):
+    """Audited emergency Admin status override requiring mandatory reason."""
+    order = get_tenant_object_or_404(Order, request, id=order_id)
+    new_status = request.POST.get('status', '').strip()
+    reason = request.POST.get('reason', '').strip()
+    impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
+
+    try:
+        order, _ = transition_order_status(
+            order_id=order.id,
+            to_status=new_status,
+            actor=request.user,
+            reason=reason,
+            notes=f"Emergency status override to {new_status}",
+            is_manual_override=True,
+            impersonated_restaurant=impersonated,
+        )
+        msg = f"Emergency status override applied: {order.order_number} -> {order.get_status_display()}."
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': True, 'message': msg, 'status': order.status})
+        messages.success(request, msg)
+    except OrderTransitionError as exc:
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'error': exc.message}, status=exc.http_status)
+        messages.error(request, exc.message)
+
+    return redirect('orders:detail', order_id=order.id)
 
 
 @login_required
@@ -463,11 +586,17 @@ def order_item_update_status(request, item_id):
     item = get_tenant_object_or_404(OrderItem, request, id=item_id)
     if request.method == 'POST':
         new_status = request.POST.get('status')
-        if new_status in dict(OrderItem.ItemStatus.choices):
-            prev_status = item.status
-            item.status = new_status
-            item.save(update_fields=['status'])
-
+        reason = request.POST.get('reason', '').strip()
+        impersonated = getattr(request, 'restaurant', None) if getattr(request, 'is_impersonating', False) else None
+        prev_status = item.status
+        try:
+            item, _ = transition_item_status(
+                item_id=item.id,
+                to_status=new_status,
+                actor=request.user,
+                reason=reason,
+                impersonated_restaurant=impersonated,
+            )
             if new_status == OrderItem.ItemStatus.CANCELLED and prev_status != OrderItem.ItemStatus.CANCELLED:
                 if item.is_combo_component and item.combo:
                     header = item.order.items.filter(combo=item.combo, is_combo_header=True).first()
@@ -476,13 +605,13 @@ def order_item_update_status(request, item_id):
                         proportional_deduction = round((item_val / item.combo.individual_total_price) * item.combo.price, 2)
                         header.unit_price = max(Decimal('0.00'), header.unit_price - proportional_deduction)
                         header.save(update_fields=['unit_price'])
-
                 item.order.calculate_totals(save=True)
                 if item.order.session:
                     for inv in item.order.session.invoices.all():
                         inv.recalculate(save=True)
-
             messages.success(request, f"{item.menu_item.name} status updated to {item.get_status_display()}.")
+        except OrderTransitionError as exc:
+            messages.error(request, exc.message)
 
     return redirect(request.META.get('HTTP_REFERER', 'orders:kitchen_display'))
 

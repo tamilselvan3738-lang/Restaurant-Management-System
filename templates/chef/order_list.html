@@ -73,12 +73,18 @@
                     <i class="bi bi-receipt me-1"></i> Active Orders
                 </a>
                 <a href="{% url 'chef:orders_new' %}" class="btn btn-sm {% if status_filter == 'new' %}btn-warning fw-bold{% else %}btn-outline-warning{% endif %}">
-                    <i class="bi bi-bell-fill me-1"></i> New Orders ({{ counts.new }})
+                    <i class="bi bi-bell-fill me-1"></i> New ({{ counts.new }})
+                </a>
+                <a href="{% url 'chef:orders_accepted' %}" class="btn btn-sm {% if status_filter == 'accepted' %}btn-info fw-bold{% else %}btn-outline-info{% endif %}">
+                    <i class="bi bi-person-check me-1"></i> Accepted ({{ counts.accepted }})
                 </a>
                 <a href="{% url 'chef:orders_preparing' %}" class="btn btn-sm {% if status_filter == 'preparing' %}btn-primary{% else %}btn-outline-primary{% endif %}">
                     <i class="bi bi-fire me-1"></i> Preparing ({{ counts.preparing }})
                 </a>
-                <a href="{% url 'chef:orders_ready' %}" class="btn btn-sm {% if status_filter == 'ready' %}btn-info fw-bold{% else %}btn-outline-info{% endif %}">
+                <a href="{% url 'chef:orders_partially_ready' %}" class="btn btn-sm {% if status_filter == 'partially_ready' %}btn-warning fw-bold{% else %}btn-outline-warning{% endif %}">
+                    <i class="bi bi-hourglass-split me-1"></i> Partial Ready ({{ counts.partially_ready }})
+                </a>
+                <a href="{% url 'chef:orders_ready' %}" class="btn btn-sm {% if status_filter == 'ready' %}btn-success fw-bold{% else %}btn-outline-success{% endif %}">
                     <i class="bi bi-bell me-1"></i> Ready ({{ counts.ready }})
                 </a>
                 <a href="{% url 'chef:orders_completed' %}" class="btn btn-sm {% if status_filter == 'completed' %}btn-success{% else %}btn-outline-secondary{% endif %}">

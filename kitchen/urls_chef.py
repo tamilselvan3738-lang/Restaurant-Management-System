@@ -11,7 +11,9 @@ urlpatterns = [
     # 2-7. Order Management & Status Queues
     path('orders/', views_chef.chef_order_list, name='orders'),
     path('orders/new/', views_chef.chef_order_list, {'status_filter': 'new'}, name='orders_new'),
+    path('orders/accepted/', views_chef.chef_order_list, {'status_filter': 'accepted'}, name='orders_accepted'),
     path('orders/preparing/', views_chef.chef_order_list, {'status_filter': 'preparing'}, name='orders_preparing'),
+    path('orders/partially-ready/', views_chef.chef_order_list, {'status_filter': 'partially_ready'}, name='orders_partially_ready'),
     path('orders/ready/', views_chef.chef_order_list, {'status_filter': 'ready'}, name='orders_ready'),
     path('orders/completed/', views_chef.chef_order_list, {'status_filter': 'completed'}, name='orders_completed'),
     path('orders/cancelled/', views_chef.chef_order_list, {'status_filter': 'cancelled'}, name='orders_cancelled'),
@@ -20,10 +22,12 @@ urlpatterns = [
     path('orders/<int:order_id>/', views_chef.chef_order_detail, name='order_detail'),
     path('orders/<int:order_id>/accept/', views_chef.chef_accept_order, name='order_accept'),
     path('orders/<int:order_id>/status/', views_chef.chef_update_order_status, name='order_status'),
+    path('orders/<int:order_id>/delay/', views_chef.chef_report_delay, name='order_delay'),
     path('orders/<int:order_id>/request-cancel/', views_chef.chef_request_order_cancel, name='order_request_cancel'),
 
     # Item actions
     path('items/<int:item_id>/status/', views_chef.chef_update_item_status, name='item_status'),
+    path('items/<int:item_id>/unavailable/', views_chef.chef_mark_item_unavailable, name='item_unavailable'),
     path('items/<int:item_id>/cancel/', views_chef.chef_cancel_item, name='item_cancel'),
 
     # 8. Cancellation Requests & Logs

@@ -980,15 +980,20 @@ textarea.form-control {
 }
 
 .form-select {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    line-height: 1.4 !important;
     padding-right: 2.25rem !important;
-    background-position: right 0.75rem center;
+    background-position: right 0.75rem center !important;
 }
 
 .form-select-sm {
-    padding-top: 0.32rem !important;
-    padding-bottom: 0.32rem !important;
-    padding-left: 0.65rem !important;
-    padding-right: 2rem !important;
+    min-height: 32px !important;
+    padding: 0.32rem 2rem 0.32rem 0.65rem !important;
 }
 
 .form-control::placeholder,

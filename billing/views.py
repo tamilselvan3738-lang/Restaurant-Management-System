@@ -124,7 +124,7 @@ def process_payment(request, invoice_id):
                     # If tied to a session, close session
                     if invoice.session:
                         invoice.session.close_session()
-                    elif invoice.order:
+                    elif invoice.order and invoice.order.status == Order.Status.SERVED:
                         invoice.order.status = Order.Status.COMPLETED
                         invoice.order.save(update_fields=['status'])
 
@@ -589,7 +589,7 @@ def consolidated_pay(request, bill_id):
                     if orig_inv.status == Invoice.Status.PAID:
                         if orig_inv.session:
                             orig_inv.session.close_session()
-                        elif orig_inv.order:
+                        elif orig_inv.order and orig_inv.order.status == Order.Status.SERVED:
                             orig_inv.order.status = Order.Status.COMPLETED
                             orig_inv.order.save(update_fields=['status'])
 

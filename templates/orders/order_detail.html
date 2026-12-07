@@ -1,6 +1,41 @@
 {% extends 'base.html' %}
 
-{% block title %}Order {{ order.order_number }}{% endblock %}
+{% block title %}Order {{ order.order_number }}<!-- Emergency Manual Override Modal -->
+{% if can_manual_override %}
+<div class="modal fade" id="manualOverrideModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+            <form method="post" action="{% url 'orders:manual_override' order.id %}">
+                {% csrf_token %}
+                <div class="modal-header border-bottom">
+                    <h6 class="modal-title fw-bold text-danger"><i class="bi bi-shield-exclamation me-1"></i> Emergency Status Override</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">This override is permanently audited with your identity and reason.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Target Status</label>
+                        <select name="status" class="form-select" required>
+                            {% for code, label in order_statuses %}
+                            <option value="{{ code }}" {% if order.status == code %}selected{% endif %}>{{ label }} ({{ code }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold">Mandatory Override Reason <span class="text-danger">*</span></label>
+                        <textarea name="reason" class="form-control" rows="2" required placeholder="e.g. Verified kitchen handover / POS correction"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger btn-sm rounded-pill px-4 fw-bold">Apply Audited Override</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
 
 {% block content %}
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
@@ -116,13 +151,15 @@
                                     <span class="fw-bold text-body fs-6 {% if item.is_cancelled %}text-decoration-line-through text-muted{% endif %}">
                                         {{ item.menu_item.name }}
                                     </span>
+                                    <span class="badge bg-{{ item.badge_class }} rounded-pill" style="font-size: 0.68rem;">{{ item.get_status_display }}</span>
+                                    <span class="badge bg-body-tertiary border ma-mono" style="font-size: 0.65rem;">B{{ item.batch_number }}</span>
                                     {% if item.is_extra %}
-                                        <span class="badge bg-warning text-dark font-monospace" style="font-size: 0.68rem;">+Extra</span>
+                                        <span class="badge bg-warning ma-mono" style="font-size: 0.68rem;">+Extra</span>
                                     {% endif %}
                                     {% if item.is_cancelled %}
-                                        <span class="badge bg-danger text-white" style="font-size: 0.68rem;">CANCELLED</span>
+                                        <span class="badge bg-danger" style="font-size: 0.68rem;">CANCELLED</span>
                                     {% elif item.is_cancellation_requested %}
-                                        <span class="badge bg-warning text-dark" style="font-size: 0.68rem;">CANCEL REQUESTED</span>
+                                        <span class="badge bg-warning" style="font-size: 0.68rem;">CANCEL REQUESTED</span>
                                     {% endif %}
                                 </div>
                                 <div class="text-muted small">
@@ -228,46 +265,78 @@
         </div>
         {% endif %}
 
-        <!-- Order Status History Audit Trail (Step 3 Requirement) -->
+        <!-- Order Batches & Serving Tasks Summary -->
+        {% if batches or serving_tasks %}
+        <div class="card mb-4 shadow-sm border">
+            <div class="card-header bg-body py-2.5 d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold mb-0"><i class="bi bi-layers me-2 text-warning"></i> Kitchen Batches &amp; Waiter Serving Tasks</h6>
+            </div>
+            <div class="card-body p-3">
+                {% if batches %}
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    {% for b in batches %}
+                    <div class="p-2.5 rounded-3 bg-body-tertiary border small flex-grow-1">
+                        <div class="fw-bold ma-mono">Batch #{{ b.batch_number }} &bull; {{ b.get_batch_type_display }}</div>
+                        <div class="text-muted" style="font-size: 0.74rem;">
+                            Status: <strong>{{ b.get_status_display }}</strong> &bull; Est: ~{{ b.estimated_prep_minutes }}m
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                {% if serving_tasks %}
+                <div class="d-flex flex-column gap-2">
+                    {% for st in serving_tasks %}
+                    <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+                        <div>
+                            <span class="fw-bold ma-mono">{{ st.task_number }}</span>
+                            <span class="ms-2">Waiter: <strong>{% if st.assigned_waiter %}{{ st.assigned_waiter.get_full_name|default:st.assigned_waiter.username }}{% else %}Unassigned{% endif %}</strong></span>
+                        </div>
+                        <span class="badge bg-info">{{ st.get_status_display }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Order Status History Audit Trail -->
         {% if status_history %}
         <div class="card mb-4 shadow-sm border">
             <div class="card-header bg-body py-2.5 d-flex align-items-center gap-2">
                 <i class="bi bi-clock-history text-primary"></i>
-                <h6 class="fw-bold mb-0">Order Status History & Audit Trail</h6>
+                <h6 class="fw-bold mb-0">Order Status History &amp; Audit Trail</h6>
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.82rem;">
-                        <colgroup>
-                            <col style="width: 85px;">
-                            <col style="width: 85px;">
-                            <col style="width: 120px;">
-                            <col style="width: auto;">
-                            <col style="width: 145px;">
-                        </colgroup>
-                        <thead class="table-light">
+                    <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.8rem;">
+                        <thead>
                             <tr>
-                                <th class="ps-3 text-nowrap" style="width: 85px;">From</th>
-                                <th class="text-nowrap" style="width: 85px;">To</th>
-                                <th class="text-nowrap" style="width: 120px;">Changed By</th>
-                                <th style="min-width: 200px;">Notes</th>
-                                <th class="text-nowrap text-end pe-3" style="width: 145px;">Time</th>
+                                <th class="ps-3">From</th>
+                                <th>To</th>
+                                <th>Actor &amp; Role</th>
+                                <th>Reason / Notes</th>
+                                <th class="text-end pe-3">Time</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for hist in status_history %}
                             <tr>
-                                <td class="ps-3"><span class="badge bg-secondary font-monospace text-nowrap px-2 py-1">{{ hist.from_status }}</span></td>
-                                <td><span class="badge bg-primary font-monospace text-nowrap px-2 py-1">{{ hist.to_status }}</span></td>
-                                <td class="fw-semibold text-nowrap">
-                                    {% if hist.changed_by %}
-                                        {{ hist.changed_by.get_full_name|default:hist.changed_by.username }}
-                                    {% else %}
-                                        System
-                                    {% endif %}
+                                <td class="ps-3"><span class="badge bg-secondary ma-mono px-2 py-1">{{ hist.from_status }}</span></td>
+                                <td>
+                                    <span class="badge bg-primary ma-mono px-2 py-1">{{ hist.to_status }}</span>
+                                    {% if hist.is_manual_override %}<span class="badge bg-danger ms-1">OVERRIDE</span>{% endif %}
                                 </td>
-                                <td class="text-muted" style="line-height: 1.45; word-break: break-word;">{{ hist.notes }}</td>
-                                <td class="text-muted font-monospace text-nowrap text-end pe-3">{{ hist.created_at|date:"M d, h:i A" }}</td>
+                                <td class="fw-semibold">
+                                    {% if hist.changed_by %}{{ hist.changed_by.get_full_name|default:hist.changed_by.username }}{% else %}System{% endif %}
+                                    {% if hist.actor_role %}<div class="text-muted" style="font-size:0.68rem;">{{ hist.actor_role }}</div>{% endif %}
+                                </td>
+                                <td class="text-muted" style="line-height: 1.4; word-break: break-word;">
+                                    {% if hist.order_item %}<strong>[{{ hist.order_item.menu_item.name }}]</strong> {% endif %}
+                                    {{ hist.reason|default:hist.notes }}
+                                </td>
+                                <td class="text-muted ma-mono text-nowrap text-end pe-3">{{ hist.created_at|date:"M d, h:i A" }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -314,23 +383,27 @@
                     </form>
                 {% endif %}
 
-                <form method="post" action="{% url 'orders:update_status' order.id %}">
+                <form method="post" action="{% url 'orders:update_status' order.id %}" class="mb-2">
                     {% csrf_token %}
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold">Update Order Status</label>
-                        <select name="status" class="form-select">
-                            <option value="PENDING" {% if order.status == 'PENDING' %}selected{% endif %}>Pending / Waiting Acceptance</option>
-                            <option value="PREPARING" {% if order.status == 'PREPARING' %}selected{% endif %}>Start Cooking (Preparing)</option>
-                            <option value="READY" {% if order.status == 'READY' %}selected{% endif %}>Food Ready to Serve</option>
-                            <option value="SERVED" {% if order.status == 'SERVED' %}selected{% endif %}>Served to Guest</option>
-                            <option value="COMPLETED" {% if order.status == 'COMPLETED' %}selected{% endif %}>Completed & Paid</option>
-                            <option value="CANCELLED" {% if order.status == 'CANCELLED' %}selected{% endif %}>Cancelled</option>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Validated Transition</label>
+                        <select name="status" class="form-select form-select-sm">
+                            <option value="ACCEPTED">Accepted by Chef</option>
+                            <option value="PREPARING">Cooking Started (Preparing)</option>
+                            <option value="READY">Food Ready on Pass</option>
+                            <option value="SERVED">Served to Guest</option>
+                            <option value="COMPLETED">Completed</option>
+                            <option value="CANCELLED">Cancelled</option>
                         </select>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100 fw-semibold">
-                        Update Status
-                    </button>
+                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Update Validated Status</button>
                 </form>
+
+                {% if can_manual_override %}
+                <button type="button" class="btn btn-outline-danger btn-sm w-100 mt-1" data-bs-toggle="modal" data-bs-target="#manualOverrideModal">
+                    <i class="bi bi-shield-exclamation me-1"></i> Emergency Manual Override
+                </button>
+                {% endif %}
             </div>
         </div>
 
@@ -449,4 +522,39 @@
         </div>
     </div>
 </div>
+<!-- Emergency Manual Override Modal -->
+{% if can_manual_override %}
+<div class="modal fade" id="manualOverrideModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+            <form method="post" action="{% url 'orders:manual_override' order.id %}">
+                {% csrf_token %}
+                <div class="modal-header border-bottom">
+                    <h6 class="modal-title fw-bold text-danger"><i class="bi bi-shield-exclamation me-1"></i> Emergency Status Override</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">This override is permanently audited with your identity and reason.</p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Target Status</label>
+                        <select name="status" class="form-select" required>
+                            {% for code, label in order_statuses %}
+                            <option value="{{ code }}" {% if order.status == code %}selected{% endif %}>{{ label }} ({{ code }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label small fw-semibold">Mandatory Override Reason <span class="text-danger">*</span></label>
+                        <textarea name="reason" class="form-control" rows="2" required placeholder="e.g. Verified kitchen handover / POS correction"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger btn-sm rounded-pill px-4 fw-bold">Apply Audited Override</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

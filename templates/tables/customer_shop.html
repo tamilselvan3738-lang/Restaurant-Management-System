@@ -359,13 +359,20 @@
 
         <!-- 5-Stage Live Kitchen Progress Tracker Card -->
         <div class="card rounded-4 mb-3 p-3">
-            <div class="d-flex justify-content-between align-items-center mb-1">
+            <div class="d-flex justify-content-between align-items-center mb-1 gap-2 flex-wrap">
                 <h6 class="fw-bold mb-0 d-flex align-items-center gap-1.5" style="font-size: 0.92rem;">
                     <i class="bi bi-fire text-warning"></i> Live Kitchen Progress
                 </h6>
-                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-bold d-inline-flex align-items-center gap-1 ma-mono" style="font-size: 0.72rem;" id="livePollPulse">
-                    <span class="spinner-grow spinner-grow-sm text-success" role="status" style="width: 6px; height: 6px;"></span> LIVE
-                </span>
+                <div class="d-flex align-items-center gap-1.5">
+                    {% if active_order %}
+                    <a href="{% url 'tables:customer_order_status' table.table_number active_order.id %}" class="btn btn-sm btn-outline-warning rounded-pill px-2.5 py-0.5 fw-semibold text-nowrap" style="font-size: 0.72rem;" id="trackLiveJourneyBtn">
+                        <i class="bi bi-broadcast me-1"></i>Track Your Order
+                    </a>
+                    {% endif %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-bold d-inline-flex align-items-center gap-1 ma-mono" style="font-size: 0.72rem;" id="livePollPulse">
+                        <span class="spinner-grow spinner-grow-sm text-success" role="status" style="width: 6px; height: 6px;"></span> LIVE
+                    </span>
+                </div>
             </div>
 
             <!-- 5 Stages Workflow:
@@ -868,10 +875,15 @@
                     }
                 }
 
-                // 2. Update Status Message & Chef Name
+                // 2. Update Status Message, ETA, Delay & Track Link
                 const msgEl = document.getElementById('statusMessageText');
                 if (msgEl && data.status_message) {
-                    msgEl.textContent = data.status_message;
+                    const prepNote = data.estimated_prep_minutes ? ` (~${data.estimated_prep_minutes}m est.)` : '';
+                    msgEl.textContent = data.status_message + (data.is_delayed ? ' (Kitchen delay reported)' : prepNote);
+                }
+                const trackBtn = document.getElementById('trackLiveJourneyBtn');
+                if (trackBtn && data.active_tracking_url) {
+                    trackBtn.href = data.active_tracking_url;
                 }
 
                 // 3. Ready Banner & Countdown

@@ -16,7 +16,7 @@
     </a>
 
     <!-- Mobile & Tablet Sidebar Header -->
-    <div class="sidebar-brand d-flex d-lg-none align-items-center justify-content-between position-relative {% if RESTAURANT_LOGO_URL %}has-logo{% endif %}">
+    <div class="sidebar-brand d-flex d-lg-none align-items-center justify-content-between {% if RESTAURANT_LOGO_URL %}has-logo{% endif %}">
         <a href="{% url 'dashboard:index' %}" class="d-flex align-items-center gap-2 text-decoration-none overflow-hidden flex-grow-1 min-w-0" title="{{ RESTAURANT_NAME }}">
             {% if RESTAURANT_LOGO_URL %}
                 <img src="{{ RESTAURANT_LOGO_URL }}" alt="{{ RESTAURANT_NAME }} Logo" class="brand-logo-img" onerror="this.onerror=null; this.src='/static/images/default_restaurant_logo.svg';">
@@ -55,9 +55,9 @@
                 <i class="bi bi-box-arrow-right me-1"></i> Log Out
             </a>
         </div>
-        <div class="d-flex align-items-center justify-content-between gap-2 px-2.5 py-1.5 rounded-3 border" style="background: var(--ma-bg-secondary); font-size: 0.74rem;">
-            <span class="text-nowrap flex-shrink-0" style="color: var(--ma-text-muted);"><i class="bi bi-clock-history me-1" style="color: var(--ma-copper-text);"></i> Local Time</span>
-            <strong class="ma-mono text-nowrap text-truncate" style="color: var(--ma-porcelain);" id="liveTimeMobile"></strong>
+        <div class="d-flex align-items-center justify-content-between gap-2 px-2.5 py-1.5 rounded-3 border" style="background: var(--ma-bg-secondary); font-size: 0.72rem;">
+            <span class="text-nowrap flex-shrink-0" style="color: var(--ma-text-muted);"><i class="bi bi-clock-history me-1" style="color: var(--ma-copper-text);"></i> Time</span>
+            <strong class="ma-mono text-nowrap" style="color: var(--ma-porcelain);" id="liveTimeMobile"></strong>
         </div>
     </div>
 
@@ -77,9 +77,15 @@
                         </a>
                     </li>
                     <li>
-                        <a href="{% url 'orders:list' %}" data-ma-tooltip="Order Management" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' %}active{% endif %}">
+                        <a href="{% url 'orders:list' %}" data-ma-tooltip="Live Order Monitor" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' and request.resolver_match.url_name != 'waiter_serving' %}active{% endif %}">
                             <i data-lucide="clipboard-list"></i>
-                            <span class="nav-label-text">Order Management</span>
+                            <span class="nav-label-text">Live Order Monitor</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="{% url 'orders:waiter_serving' %}" data-ma-tooltip="Waiter Serving Queue" class="{% if request.resolver_match.url_name == 'waiter_serving' %}active{% endif %}">
+                            <i data-lucide="utensils-crossed"></i>
+                            <span class="nav-label-text">Serving Queue</span>
                         </a>
                     </li>
                     <li>
@@ -455,7 +461,13 @@
                 </a>
             </li>
             <li>
-                <a href="{% url 'orders:list' %}" data-ma-tooltip="Active Orders" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'pos' and request.resolver_match.url_name != 'kitchen_display' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' %}active{% endif %}">
+                <a href="{% url 'orders:waiter_serving' %}" data-ma-tooltip="Food Serving Queue" class="{% if request.resolver_match.url_name == 'waiter_serving' %}active{% endif %}">
+                    <i data-lucide="utensils-crossed" style="color: var(--ma-success-text);"></i>
+                    <span class="nav-label-text">Food Serving Queue</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:list' %}" data-ma-tooltip="Active Orders" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'pos' and request.resolver_match.url_name != 'kitchen_display' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' and request.resolver_match.url_name != 'waiter_serving' %}active{% endif %}">
                     <i data-lucide="clipboard-list"></i>
                     <span class="nav-label-text">Active Orders</span>
                 </a>

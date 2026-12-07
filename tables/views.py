@@ -1329,10 +1329,13 @@ def customer_table_order(request, table_number):
                         )
                     locked_table.sync_status()
 
-                # Check if existing active order can be updated in-place (legacy form support)
+                # Check if existing active order can be updated with a new batch
                 existing_pending_order = current_session.orders.exclude(
-                    status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]
+                    status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]
                 ).order_by('created_at').first()
+
+                from orders.models import OrderBatch
+                from django.db.models import Max
 
                 if existing_pending_order and request.POST.get('cart_data'):
                     order = existing_pending_order
@@ -1341,6 +1344,18 @@ def customer_table_order(request, table_number):
                     if special_instructions:
                         order.special_instructions = f"{order.special_instructions}\nExtra: {special_instructions}".strip()
                     order.save()
+                    next_batch_num = (order.batches.aggregate(m=Max('batch_number'))['m'] or 1) + 1
+                    batch = OrderBatch.objects.create(
+                        order=order,
+                        restaurant=order.restaurant or locked_table.restaurant,
+                        session=current_session,
+                        batch_number=next_batch_num,
+                        batch_type=OrderBatch.BatchType.ADDITIONAL,
+                        status=Order.Status.RECEIVED,
+                        submitted_by_name=current_member.name if current_member else 'Guest',
+                        special_instructions=special_instructions,
+                        received_at=timezone.now(),
+                    )
 
                     for ci in active_cart_items:
                         owner_name = ci.added_by_name or (ci.added_by.name if ci.added_by else 'Guest')
@@ -1435,13 +1450,25 @@ def customer_table_order(request, table_number):
                     order = Order.objects.create(
                         order_type=Order.OrderType.DINE_IN,
                         table=locked_table,
+                        restaurant=locked_table.restaurant,
                         session=current_session,
                         customer_name=current_session.customer_name,
                         customer_phone=current_session.customer_phone,
-                        status=Order.Status.PENDING,
+                        status=Order.Status.PLACED,
                         idempotency_key=idempotency_key,
                         special_instructions=special_instructions,
                         has_unseen_extra=has_prior
+                    )
+                    batch = OrderBatch.objects.create(
+                        order=order,
+                        restaurant=order.restaurant or locked_table.restaurant,
+                        session=current_session,
+                        batch_number=1,
+                        batch_type=OrderBatch.BatchType.INITIAL,
+                        status=Order.Status.RECEIVED,
+                        submitted_by_name=current_member.name if current_member else 'Guest',
+                        special_instructions=special_instructions,
+                        received_at=timezone.now(),
                     )
 
                     for ci in active_cart_items:
@@ -1451,6 +1478,8 @@ def customer_table_order(request, table_number):
                             fallback_menu_item = first_dish.menu_item if first_dish else MenuItem.objects.first()
                             OrderItem.objects.create(
                                 order=order,
+                                batch=batch,
+                                batch_number=batch.batch_number,
                                 menu_item=fallback_menu_item,
                                 combo=ci.combo,
                                 combo_name=ci.combo_name or ci.combo.name,
@@ -1468,6 +1497,8 @@ def customer_table_order(request, table_number):
                             for c_item in ci.combo.items.all():
                                 OrderItem.objects.create(
                                     order=order,
+                                    batch=batch,
+                                    batch_number=batch.batch_number,
                                     menu_item=c_item.menu_item,
                                     combo=ci.combo,
                                     combo_name=ci.combo_name or ci.combo.name,
@@ -1485,6 +1516,8 @@ def customer_table_order(request, table_number):
                         else:
                             OrderItem.objects.create(
                                 order=order,
+                                batch=batch,
+                                batch_number=batch.batch_number,
                                 menu_item=ci.menu_item,
                                 quantity=ci.quantity,
                                 initial_quantity=0 if has_prior else ci.quantity,
@@ -1507,10 +1540,17 @@ def customer_table_order(request, table_number):
                 )
                 invoice.recalculate(save=True)
 
+            from orders.services import register_new_order_submission
+            register_new_order_submission(order, batch=batch, actor_name=current_member.name if current_member else 'Guest')
+
             broadcast_group_cart_update(
                 current_session.session_token,
                 event_type='order_submitted',
-                data={'order_number': order.order_number}
+                data={
+                    'order_id': order.id,
+                    'order_number': order.order_number,
+                    'tracking_url': f"/tables/{table.table_number}/order/{order.id}/status/",
+                }
             )
 
             messages.success(request, f"Group Order #{order.order_number} sent to the kitchen!")
@@ -2075,8 +2115,11 @@ def api_group_submit_order(request, table_number):
             locked_table.sync_status()
 
         existing_order = current_session.orders.exclude(
-            status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]
+            status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]
         ).order_by('created_at').first()
+
+        from orders.models import OrderBatch
+        from django.db.models import Max
 
         if existing_order:
             order = existing_order
@@ -2087,21 +2130,45 @@ def api_group_submit_order(request, table_number):
                     order.special_instructions = f"{order.special_instructions}\nExtra: {special_instructions}".strip()
                 else:
                     order.special_instructions = special_instructions
-            if order.status in [Order.Status.READY, Order.Status.SERVED]:
-                order.status = Order.Status.PREPARING
+            if order.status in [Order.Status.READY, Order.Status.SERVED, Order.Status.COLLECTED, Order.Status.OUT_FOR_SERVING, Order.Status.PICKUP_ACCEPTED]:
+                order.status = Order.Status.PARTIALLY_SERVED if order.status == Order.Status.SERVED else Order.Status.PARTIALLY_READY
             order.save()
+            next_batch_num = (order.batches.aggregate(m=Max('batch_number'))['m'] or 1) + 1
+            batch = OrderBatch.objects.create(
+                order=order,
+                restaurant=order.restaurant or locked_table.restaurant,
+                session=current_session,
+                batch_number=next_batch_num,
+                batch_type=OrderBatch.BatchType.ADDITIONAL,
+                status=Order.Status.RECEIVED,
+                submitted_by_name=current_member.name,
+                special_instructions=special_instructions,
+                received_at=timezone.now(),
+            )
         else:
             has_prior = False
             order = Order.objects.create(
                 order_type=Order.OrderType.DINE_IN,
                 table=locked_table,
+                restaurant=locked_table.restaurant,
                 session=current_session,
                 customer_name=current_session.customer_name,
                 customer_phone=current_session.customer_phone,
-                status=Order.Status.PENDING,
+                status=Order.Status.PLACED,
                 idempotency_key=idempotency_key,
                 special_instructions=special_instructions,
                 has_unseen_extra=False
+            )
+            batch = OrderBatch.objects.create(
+                order=order,
+                restaurant=order.restaurant or locked_table.restaurant,
+                session=current_session,
+                batch_number=1,
+                batch_type=OrderBatch.BatchType.INITIAL,
+                status=Order.Status.RECEIVED,
+                submitted_by_name=current_member.name,
+                special_instructions=special_instructions,
+                received_at=timezone.now(),
             )
 
         for ci in active_cart_items:
@@ -2112,6 +2179,8 @@ def api_group_submit_order(request, table_number):
                 fallback_menu_item = first_dish.menu_item if first_dish else MenuItem.objects.first()
                 oi = OrderItem.objects.create(
                     order=order,
+                    batch=batch,
+                    batch_number=batch.batch_number,
                     menu_item=fallback_menu_item,
                     combo=ci.combo,
                     combo_name=ci.combo_name or ci.combo.name,
@@ -2129,6 +2198,8 @@ def api_group_submit_order(request, table_number):
                 for c_item in ci.combo.items.all():
                     OrderItem.objects.create(
                         order=order,
+                        batch=batch,
+                        batch_number=batch.batch_number,
                         menu_item=c_item.menu_item,
                         combo=ci.combo,
                         combo_name=ci.combo_name or ci.combo.name,
@@ -2146,6 +2217,8 @@ def api_group_submit_order(request, table_number):
             else:
                 oi = OrderItem.objects.create(
                     order=order,
+                    batch=batch,
+                    batch_number=batch.batch_number,
                     menu_item=ci.menu_item,
                     quantity=ci.quantity,
                     initial_quantity=0 if has_prior else ci.quantity,
@@ -2205,15 +2278,25 @@ def api_group_submit_order(request, table_number):
         )
         invoice.recalculate(save=True)
 
+    from orders.services import register_new_order_submission
+    register_new_order_submission(order, batch=batch, actor_name=current_member.name)
+
     broadcast_group_cart_update(
         current_session.session_token,
         event_type='order_submitted',
-        data={'order_number': order.order_number, 'redirect_url': f"/tables/{table.table_number}/shop/"}
+        data={
+            'order_id': order.id,
+            'order_number': order.order_number,
+            'tracking_url': f"/tables/{table.table_number}/order/{order.id}/status/",
+            'redirect_url': f"/tables/{table.table_number}/shop/",
+        }
     )
 
     return JsonResponse({
         'status': 'success',
+        'order_id': order.id,
         'order_number': order.order_number,
+        'tracking_url': f"/tables/{table.table_number}/order/{order.id}/status/",
         'redirect_url': f"/tables/{table.table_number}/shop/",
         'message': f"Order #{order.order_number} sent to kitchen!"
     })
@@ -2780,9 +2863,11 @@ def customer_shop(request, table_number):
 
 def api_customer_shop_live(request, table_number):
     """
-    Real-time polling endpoint for the customer Shop page.
-    Returns JSON updates on order preparation status, countdowns, and items.
+    Real-time polling endpoint for the customer Shop & Order Tracking page.
+    Returns full 8-stage progress, batches, ETA/delay notice, and items.
     """
+    from orders.services import serialize_order_live_payload
+
     table = get_dining_table_or_404(request, table_number, is_active=True)
     current_session, current_member = _get_active_session_and_member(request, table)
 
@@ -2801,34 +2886,18 @@ def api_customer_shop_live(request, table_number):
             'redirect_url': f"/tables/{table.table_number}/thank-you/?bill_requested=1"
         }, status=200)
 
-    session_orders = current_session.orders.select_related('accepted_by').prefetch_related('items__menu_item').order_by('created_at')
+    session_orders = current_session.orders.select_related('accepted_by', 'assigned_waiter').prefetch_related('items__menu_item', 'batches').order_by('created_at')
 
-    active_order = session_orders.exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED]).last()
+    active_order = session_orders.exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]).last()
     if not active_order and session_orders.exists():
         active_order = session_orders.last()
 
-    overall_step = 1
-    chef_name = None
-    is_ready = False
-    serving_countdown = 0
-    status_message = "Your order has been sent to the kitchen."
-
-    if active_order:
-        if active_order.status in [Order.Status.SERVED, Order.Status.COMPLETED]:
-            overall_step = 5
-            status_message = "Your food has been served. Enjoy your meal!"
-        elif active_order.status == Order.Status.READY:
-            overall_step = 4
-            is_ready = True
-            serving_countdown = active_order.serving_countdown_remaining_seconds
-            status_message = "Your food is ready! We will serve it within 5 minutes."
-        elif active_order.status in [Order.Status.PREPARING, 'IN_KITCHEN'] or active_order.cooking_started_at is not None:
-            overall_step = 3
-            status_message = "Your food is currently being cooked in the kitchen."
-        elif active_order.status == Order.Status.ACCEPTED or active_order.accepted_by is not None:
-            overall_step = 2
-            chef_name = active_order.accepted_by_name
-            status_message = f"Accepted by kitchen staff ({chef_name or 'Kitchen Staff'})."
+    active_payload = serialize_order_live_payload(active_order) if active_order else {}
+    overall_step = active_payload.get('stage', 1)
+    chef_name = active_payload.get('chef_name')
+    is_ready = active_payload.get('is_ready', False)
+    serving_countdown = active_payload.get('serving_countdown_seconds', 0)
+    status_message = active_payload.get('status_message', "Your order has been sent to the kitchen.")
 
     orders_data = []
     total_active_items = 0
@@ -2836,7 +2905,7 @@ def api_customer_shop_live(request, table_number):
     for ord_obj in session_orders:
         items_data = []
         for it in ord_obj.items.select_related('menu_item').all():
-            if it.status != OrderItem.ItemStatus.CANCELLED:
+            if not it.is_cancelled:
                 total_active_items += it.quantity
             items_data.append({
                 'id': it.id,
@@ -2844,12 +2913,13 @@ def api_customer_shop_live(request, table_number):
                 'is_combo_header': it.is_combo_header,
                 'is_combo_component': it.is_combo_component,
                 'quantity': it.quantity,
+                'batch_number': it.batch_number,
                 'unit_price': str(it.unit_price),
                 'total_price': str(it.total_price),
                 'status': it.status,
                 'status_display': it.get_status_display(),
-                'is_cancelled': it.status == OrderItem.ItemStatus.CANCELLED,
-                'can_cancel': it.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.COOKING],
+                'is_cancelled': it.is_cancelled,
+                'can_cancel': it.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED, OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING],
                 'special_notes': it.special_notes,
             })
         orders_data.append({
@@ -2857,11 +2927,14 @@ def api_customer_shop_live(request, table_number):
             'order_number': ord_obj.order_number,
             'status': ord_obj.status,
             'status_display': ord_obj.get_status_display(),
+            'step_index': ord_obj.customer_stage_index,
+            'tracking_url': f"/tables/{table.table_number}/order/{ord_obj.id}/status/",
             'total_amount': str(ord_obj.total_amount),
             'items_count': ord_obj.total_items,
             'created_at': ord_obj.created_at.strftime('%I:%M %p'),
-            'can_cancel': ord_obj.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED],
+            'can_cancel': ord_obj.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED],
             'items': items_data,
+            'batches': serialize_order_live_payload(ord_obj).get('batches', []),
         })
 
     invoice = current_session.invoices.first()
@@ -2886,6 +2959,11 @@ def api_customer_shop_live(request, table_number):
     return JsonResponse({
         'success': True,
         'overall_step': overall_step,
+        'active_order_id': active_order.id if active_order else None,
+        'active_tracking_url': f"/tables/{table.table_number}/order/{active_order.id}/status/" if active_order else None,
+        'active_timeline': active_payload.get('timeline', []),
+        'estimated_prep_minutes': active_payload.get('estimated_prep_minutes'),
+        'is_delayed': active_payload.get('is_delayed', False),
         'status_message': status_message,
         'chef_name': chef_name,
         'is_ready': is_ready,
@@ -2912,32 +2990,67 @@ def uuid_str():
     return uuid.uuid4().hex
 
 
-def customer_order_status(request, table_number, order_id):
-    """Live order tracking page for customer watching their meal progress."""
-    table = get_dining_table_or_404(request, table_number, is_active=None)
-    order = get_object_or_404(Order, id=order_id, table=table)
+def _verify_order_session_access(request, table, order):
+    """Strictly validates that a guest belongs to the session owning this order."""
     session = order.session
-
+    if not session:
+        return True, None
     session_cookie_key = f'rms_session_{table.id}'
     client_token = (
         request.GET.get('session') or
+        request.POST.get('session_token') or
         request.session.get(f'table_{table.id}_session_token') or
         request.COOKIES.get(session_cookie_key)
     )
-    if session and not client_token:
-        request.session[f'table_{table.id}_session_token'] = session.session_token
+    if client_token and client_token == session.session_token:
+        return True, client_token
+    user = getattr(request, 'user', None)
+    if user and getattr(user, 'is_authenticated', False):
+        if user.is_superuser or getattr(user, 'restaurant_id', None) == table.restaurant_id:
+            return True, session.session_token
+    return False, client_token
 
+
+def customer_order_status(request, table_number, order_id):
+    """Live 8-stage order tracking page for customer watching their meal progress."""
+    from orders.models import OrderNotification
+    from orders.services import serialize_order_live_payload
+
+    table = get_dining_table_or_404(request, table_number, is_active=None)
+    order = get_object_or_404(
+        Order.objects.select_related('restaurant', 'table', 'session', 'accepted_by', 'assigned_waiter').prefetch_related('items__menu_item', 'batches'),
+        id=order_id,
+        table=table,
+    )
+    session = order.session
+    allowed, _ = _verify_order_session_access(request, table, order)
+    if not allowed:
+        messages.error(request, "You are not authorized to view another group's order.")
+        return redirect(f"/tables/{table.table_number}/order/")
+
+    session_cookie_key = f'rms_session_{table.id}'
     invoice = session.invoices.first() if session else order.invoices.first()
-    all_items = order.items.select_related('menu_item').all()
-    active_items = [it for it in all_items if it.status != OrderItem.ItemStatus.CANCELLED]
-    cancelled_items = [it for it in all_items if it.status == OrderItem.ItemStatus.CANCELLED]
+    all_items = order.items.select_related('menu_item', 'batch').filter(is_combo_component=False)
+    active_items = [it for it in all_items if not it.is_cancelled]
+    cancelled_items = [it for it in all_items if it.is_cancelled]
+    batches = order.batches.prefetch_related('items__menu_item').all().order_by('batch_number')
 
-    can_cancel_order = order.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED] and len(active_items) > 0
+    can_cancel_order = order.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED] and len(active_items) > 0
 
     can_close_session = False
     if session:
         if session.is_paid or not session.has_active_orders or (order.status == Order.Status.CANCELLED and not session.has_active_orders):
             can_close_session = True
+
+    live_payload = serialize_order_live_payload(order)
+    notifications = list(
+        OrderNotification.objects.filter(
+            order=order,
+            target_role=OrderNotification.TargetRole.CUSTOMER,
+        ).order_by('-created_at')[:12]
+    )
+    target_restaurant = order.restaurant or table.restaurant
+    restaurant_logo_url = target_restaurant.logo_url if target_restaurant else None
 
     context = {
         'table': table,
@@ -2947,8 +3060,15 @@ def customer_order_status(request, table_number, order_id):
         'items': all_items,
         'active_items': active_items,
         'cancelled_items': cancelled_items,
+        'batches': batches,
+        'live_payload': live_payload,
+        'timeline_steps': live_payload.get('timeline', []),
+        'notifications': notifications,
+        'restaurant_name': target_restaurant.name if target_restaurant else 'The Grand Bistro',
+        'restaurant_logo_url': restaurant_logo_url,
         'can_cancel_order': can_cancel_order,
         'can_close_session': can_close_session,
+        'ws_tracking_path': f"/ws/tracking/order/{table.table_number}/{session.session_token}/" if session else '',
     }
     resp = render(request, 'tables/customer_order_status.html', context)
     if session and not request.COOKIES.get(session_cookie_key):
@@ -2958,19 +3078,17 @@ def customer_order_status(request, table_number, order_id):
 
 def api_customer_order_live(request, table_number, order_id):
     """
-    Real-time lightweight JSON endpoint polled by customer mobile tracking screen.
-    Returns the live 5-step status progression, kitchen staff details, and 5-minute countdown.
+    Real-time authorized JSON endpoint polled by customer live tracking screen (fallback & reconnect sync).
+    Returns full 8-stage timeline, item/batch states, ETA, delay notices, and persisted customer alerts.
     """
-    table = get_dining_table_or_404(request, table_number, is_active=None)
-    order = get_object_or_404(Order.objects.select_related('accepted_by', 'table', 'session'), id=order_id, table=table)
+    from orders.models import OrderNotification
+    from orders.services import serialize_order_live_payload
 
-    session_cookie_key = f'rms_session_{table.id}'
-    client_token = (
-        request.GET.get('session') or
-        request.session.get(f'table_{table.id}_session_token') or
-        request.COOKIES.get(session_cookie_key)
-    )
-    if order.session and client_token and order.session.session_token != client_token:
+    table = get_dining_table_or_404(request, table_number, is_active=None)
+    order = get_object_or_404(Order.objects.select_related('accepted_by', 'assigned_waiter', 'table', 'session'), id=order_id, table=table)
+
+    allowed, _ = _verify_order_session_access(request, table, order)
+    if not allowed:
         return JsonResponse({'error': 'Unauthorized session access'}, status=403)
 
     if order.session and order.session.status in [CustomerSession.Status.BILL_REQUESTED, CustomerSession.Status.COMPLETED, CustomerSession.Status.CANCELLED]:
@@ -2981,69 +3099,22 @@ def api_customer_order_live(request, table_number, order_id):
             'redirect_url': f"/tables/{table.table_number}/thank-you/?bill_requested=1"
         })
 
-    # 5-step progress sequence:
-    # 1: Order Placed
-    # 2: Accepted by Kitchen
-    # 3: Start Cooking (Preparing)
-    # 4: Food Ready
-    # 5: Served
-    if order.status == Order.Status.CANCELLED:
-        step_stage = -1
-    elif order.status in [Order.Status.SERVED, Order.Status.COMPLETED]:
-        step_stage = 5
-    elif order.status == Order.Status.READY:
-        step_stage = 4
-    elif order.status in [Order.Status.PREPARING, 'IN_KITCHEN'] or order.cooking_started_at is not None:
-        step_stage = 3
-    elif order.status == Order.Status.ACCEPTED or order.accepted_by is not None:
-        step_stage = 2
-    else:
-        step_stage = 1
-
-    status_message = "Your order has been placed and sent to the kitchen."
-    if step_stage == 3:
-        status_message = "Your food is being prepared in the kitchen."
-    elif step_stage == 4:
-        status_message = "Your order is ready! Our staff will serve your food within 5 minutes."
-    elif step_stage == 5:
-        status_message = "Your food has been served. Enjoy your meal!"
-    elif step_stage == 2:
-        status_message = f"Accepted by kitchen staff ({order.accepted_by_name or 'Kitchen Staff'})."
-
-    items_data = []
-    for it in order.items.select_related('menu_item').all():
-        items_data.append({
-            'id': it.id,
-            'name': it.menu_item.name,
-            'quantity': it.quantity,
-            'status': it.status,
-            'status_display': it.get_status_display(),
-            'is_cancelled': it.is_cancelled,
-        })
-
-    stage_title = "Start Cooking" if step_stage == 3 else order.get_status_display()
-    return JsonResponse({
-        'order_id': order.id,
-        'order_number': order.order_number,
-        'status': order.status,
-        'status_display': stage_title,
-        'stage_title': stage_title,
-        'step_stage': step_stage,
-        'stage': step_stage,
-        'status_message': status_message,
-        'is_accepted': order.is_accepted,
-        'accepted_by_name': order.accepted_by_name,
-        'chef_name': order.accepted_by_name,
-        'accepted_at': order.accepted_at.strftime('%I:%M %p') if order.accepted_at else None,
-        'cooking_started_at': order.cooking_started_at.strftime('%I:%M %p') if order.cooking_started_at else None,
-        'ready_at': order.ready_at.strftime('%I:%M %p') if order.ready_at else None,
-        'served_at': order.served_at.strftime('%I:%M %p') if order.served_at else None,
-        'is_ready': order.status == Order.Status.READY,
-        'is_serving_delayed': order.is_serving_delayed,
-        'serving_countdown_seconds': order.serving_countdown_remaining_seconds,
-        'countdown_seconds': order.serving_countdown_remaining_seconds,
-        'items': items_data,
-    })
+    payload = serialize_order_live_payload(order)
+    notifs = OrderNotification.objects.filter(
+        order=order,
+        target_role=OrderNotification.TargetRole.CUSTOMER,
+    ).order_by('-created_at')[:12]
+    payload['notifications'] = [
+        {
+            'id': n.id,
+            'event_type': n.event_type,
+            'title': n.title,
+            'message': n.message,
+            'time': n.created_at.strftime('%I:%M %p'),
+        }
+        for n in notifs
+    ]
+    return JsonResponse(payload)
 
 
 def customer_cancel_item(request, table_number, order_id, item_id):
@@ -3080,7 +3151,7 @@ def customer_cancel_item(request, table_number, order_id, item_id):
         return redirect('tables:customer_order_status', table_number=table.table_number, order_id=order.id)
 
     with transaction.atomic():
-        if item.status == OrderItem.ItemStatus.PENDING:
+        if item.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]:
             item.status = OrderItem.ItemStatus.CANCELLED
             item.cancelled_at = timezone.now()
             item.cancellation_reason = reason
@@ -3090,7 +3161,7 @@ def customer_cancel_item(request, table_number, order_id, item_id):
             order.calculate_totals(save=True)
             order.has_unseen_cancellation = True
 
-            if not order.items.exclude(status=OrderItem.ItemStatus.CANCELLED).exists():
+            if not order.items.exclude(status__in=[OrderItem.ItemStatus.CANCELLED, OrderItem.ItemStatus.UNAVAILABLE]).exists():
                 order.status = Order.Status.CANCELLED
                 order.cancelled_at = timezone.now()
                 order.cancellation_reason = f"All items cancelled: {reason}"
@@ -3121,10 +3192,18 @@ def customer_cancel_item(request, table_number, order_id, item_id):
 
             OrderStatusHistory.objects.create(
                 order=order,
+                order_item=item,
+                batch=item.batch,
+                restaurant=order.restaurant,
                 from_status=order.status,
                 to_status=order.status,
+                actor_role='CUSTOMER',
+                reason=reason,
                 notes=f"Customer cancelled {item.quantity}x {item.menu_item.name}. Reason: {reason}"
             )
+            from orders.services import recalculate_order_and_batch_status, broadcast_order_tracking_event
+            recalculate_order_and_batch_status(order, note=f"Customer cancelled {item.menu_item.name}.")
+            broadcast_order_tracking_event(order, event_type='item_cancelled')
 
             success_msg = f"{item.quantity}x {item.menu_item.name} has been cancelled and removed from your bill."
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':
@@ -3140,7 +3219,7 @@ def customer_cancel_item(request, table_number, order_id, item_id):
                 })
             messages.success(request, success_msg)
 
-        elif item.status == OrderItem.ItemStatus.COOKING:
+        elif item.status in [OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING]:
             item.status = OrderItem.ItemStatus.CANCELLATION_REQUESTED
             item.cancellation_reason = reason
             item.cancelled_by = f"Customer ({order.session.session_name if order.session else 'Guest'})"
@@ -3192,29 +3271,25 @@ def customer_cancel_order(request, table_number, order_id):
     table = get_dining_table_or_404(request, table_number, is_active=True)
     order = get_object_or_404(Order, id=order_id, table=table)
 
-    session_cookie_key = f'rms_session_{table.id}'
-    client_token = (
-        request.POST.get('session_token') or
-        request.session.get(f'table_{table.id}_session_token') or
-        request.COOKIES.get(session_cookie_key)
-    )
-    if order.session and client_token and order.session.session_token != client_token:
+    allowed, _ = _verify_order_session_access(request, table, order)
+    if not allowed:
         messages.error(request, "Unauthorized session access.")
         return redirect('tables:customer_order_status', table_number=table.table_number, order_id=order.id)
 
-    if order.status in [Order.Status.COMPLETED, Order.Status.CANCELLED]:
+    if order.status in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]:
         messages.warning(request, f"Order #{order.order_number} is already {order.get_status_display()}.")
         return redirect('tables:customer_order_status', table_number=table.table_number, order_id=order.id)
 
     reason = request.POST.get('reason', 'Cancelled entire order by customer').strip() or 'Cancelled entire order by customer'
+    prev_order_status = order.status
 
     with transaction.atomic():
         has_cooking = False
         cancelled_count = 0
         total_deducted = Decimal('0.00')
 
-        for item in order.items.exclude(status=OrderItem.ItemStatus.CANCELLED):
-            if item.status == OrderItem.ItemStatus.PENDING:
+        for item in order.items.exclude(status__in=[OrderItem.ItemStatus.CANCELLED, OrderItem.ItemStatus.UNAVAILABLE]):
+            if item.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]:
                 item.status = OrderItem.ItemStatus.CANCELLED
                 item.cancelled_at = timezone.now()
                 item.cancellation_reason = reason
@@ -3222,7 +3297,7 @@ def customer_cancel_order(request, table_number, order_id):
                 item.save()
                 total_deducted += item.original_total_price
                 cancelled_count += 1
-            elif item.status == OrderItem.ItemStatus.COOKING:
+            elif item.status in [OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING]:
                 item.status = OrderItem.ItemStatus.CANCELLATION_REQUESTED
                 item.cancellation_reason = reason
                 item.cancelled_by = f"Customer ({order.session.session_name if order.session else 'Guest'})"
@@ -3237,6 +3312,7 @@ def customer_cancel_order(request, table_number, order_id):
             order.has_unseen_cancellation = True
             order.calculate_totals(save=False)
             order.save()
+            order.batches.all().update(status=Order.Status.CANCELLED)
 
             if order.session:
                 for inv in order.session.invoices.all():
@@ -3257,10 +3333,15 @@ def customer_cancel_order(request, table_number, order_id):
 
             OrderStatusHistory.objects.create(
                 order=order,
-                from_status=order.status,
+                restaurant=order.restaurant or table.restaurant,
+                from_status=prev_order_status,
                 to_status=Order.Status.CANCELLED,
+                actor_role='CUSTOMER',
+                reason=reason,
                 notes=f"Customer cancelled entire order. Reason: {reason}"
             )
+            from orders.services import broadcast_order_tracking_event
+            broadcast_order_tracking_event(order, event_type='order_cancelled')
 
             messages.success(request, f"Order #{order.order_number} has been cancelled. Your bill has been updated.")
         else:
