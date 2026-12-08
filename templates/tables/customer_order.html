@@ -1527,6 +1527,13 @@
             }
 
             const btn = document.getElementById('submitOrderBtn');
+            const originalBtnHtml = btn ? btn.innerHTML : '';
+            const restoreBtn = () => {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalBtnHtml || '<i class="bi bi-send-fill me-1"></i> SEND GROUP ORDER TO KITCHEN';
+                }
+            };
             if (btn) {
                 btn.disabled = true;
                 btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Sending Group Order...';
@@ -1535,34 +1542,38 @@
             const notes = document.getElementById('groupSpecialInstructions') ? document.getElementById('groupSpecialInstructions').value.trim() : '';
 
             try {
-                const resp = await fetch(`/tables/${tableNumber}/group/order/submit/`, {
+                const encodedTable = encodeURIComponent(tableNumber);
+                const resp = await fetch(`/tables/${encodedTable}/group/order/submit/`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
-                        'X-CSRFToken': getCsrfToken()
+                        'X-CSRFToken': getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest'
                     },
                     body: JSON.stringify({
                         idempotency_key: idempotencyKey,
                         special_instructions: notes
                     })
                 });
-                const res = await resp.json();
-                if (res.status === 'success') {
-                    window.location.href = res.tracking_url || res.redirect_url || `/tables/${tableNumber}/shop/`;
+                const rawText = await resp.text();
+                let res = null;
+                try {
+                    res = rawText ? JSON.parse(rawText) : null;
+                } catch (parseErr) {
+                    res = null;
+                }
+                if (resp.ok && res && res.status === 'success') {
+                    window.location.href = res.tracking_url || res.redirect_url || `/tables/${encodedTable}/shop/`;
                 } else {
-                    alert(res.message || 'Failed to submit order');
-                    if (btn) {
-                        btn.disabled = false;
-                        btn.innerHTML = '<i class="bi bi-send-fill me-1"></i> SEND GROUP ORDER TO KITCHEN';
-                    }
+                    const errMsg = (res && (res.message || res.error))
+                        || (!resp.ok ? `Unable to place order (Server status ${resp.status}). Please try again.` : 'Failed to submit order');
+                    alert(errMsg);
+                    restoreBtn();
                 }
             } catch (e) {
                 console.error(e);
                 alert('Network error while placing order. Please try again.');
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="bi bi-send-fill me-1"></i> SEND GROUP ORDER TO KITCHEN';
-                }
+                restoreBtn();
             }
         }
 

@@ -1640,7 +1640,7 @@ def transfer_session_to_table(session_id, target_table_id, performed_by, reason=
         raise PermissionError("You do not have permission to transfer tables.")
 
     with transaction.atomic():
-        session = CustomerSession.objects.select_for_update().select_related('table', 'restaurant').get(id=session_id)
+        session = CustomerSession.objects.select_for_update(of=('self',)).select_related('table', 'restaurant').get(id=session_id)
         if session.status not in [CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]:
             raise ValueError("Only active or bill-requested sessions can be transferred.")
 

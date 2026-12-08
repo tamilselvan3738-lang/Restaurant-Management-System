@@ -20,7 +20,7 @@ def deduct_ingredients_for_order(order):
     deducted_items = 0
     with transaction.atomic():
         items = list(
-            order.items.select_for_update()
+            order.items.select_for_update(of=('self',))
             .select_related('menu_item')
             .filter(ingredients_deducted=False, is_combo_header=False)
             .exclude(status__in=['CANCELLED', 'UNAVAILABLE'])

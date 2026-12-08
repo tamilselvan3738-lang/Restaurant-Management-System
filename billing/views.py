@@ -644,7 +644,7 @@ def consolidated_pay(request, bill_id):
 
             # Transparent, auditable allocation of payment to original bills
             remaining_to_allocate = payment.amount
-            for link in consolidated_bill.bill_items.select_for_update().select_related('invoice'):
+            for link in consolidated_bill.bill_items.select_for_update(of=('self',)).select_related('invoice'):
                 orig_inv = link.invoice
                 orig_due = orig_inv.balance_due
                 if orig_due > Decimal('0.00') and remaining_to_allocate > Decimal('0.00'):
