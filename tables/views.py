@@ -1892,7 +1892,11 @@ def api_group_cart_add(request, table_number):
     config = RestaurantConfig.get_config(table.restaurant)
     loc_ok, _, _ = verify_table_authorization(request, table, config)
     if not loc_ok:
-        return JsonResponse({'status': 'error', 'message': 'Location verification required for this table QR.'}, status=403)
+        return JsonResponse({
+            'status': 'error',
+            'out_of_location': True,
+            'message': 'You are out of the restaurant location, so you cannot scan and order items.',
+        }, status=403)
     current_session, current_member = _get_active_session_and_member(request, table)
 
     if not current_session or not current_member:
@@ -2194,7 +2198,11 @@ def api_group_submit_order(request, table_number):
             return JsonResponse({'status': 'error', 'message': 'Dine-in ordering is currently unavailable or restaurant is closed.'}, status=403)
         loc_ok, _, _ = verify_table_authorization(request, locked_table, config)
         if not loc_ok:
-            return JsonResponse({'status': 'error', 'message': 'Table location verification expired or required.'}, status=403)
+            return JsonResponse({
+                'status': 'error',
+                'out_of_location': True,
+                'message': 'You are out of the restaurant location, so you cannot scan and order items.',
+            }, status=403)
 
         active_cart_items = list(
             cart.items.select_for_update()
@@ -4009,7 +4017,13 @@ def table_verify_location(request, table_number):
             )
             return JsonResponse({
                 'status': 'error',
-                'message': f"You appear to be {distance:.0f}m away from the restaurant (allowed radius: {max_radius:.0f}m).",
+                'out_of_location': True,
+                'distance_meters': round(distance, 1),
+                'allowed_radius_meters': int(max_radius),
+                'message': (
+                    f"You are out of the restaurant location ({distance:.0f}m away, "
+                    f"allowed radius: {max_radius:.0f}m), so you cannot scan and order items."
+                ),
             }, status=403)
 
         auth_obj = create_table_authorization(

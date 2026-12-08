@@ -36,8 +36,9 @@ urlpatterns = [
     path('delivery/<int:order_id>/status/', views_ops.delivery_update_status, name='delivery_update_status'),
     path('ops/orders/<int:order_id>/assign-delivery/', views_ops.parcel_assign_delivery, name='assign_delivery'),
 
-    # Direct Customer Parcel QR Entry, Cart & Checkout
+    # Direct Customer Parcel QR Entry, Location Verification, Cart & Checkout
     path('<str:qr_token>/', views_public.parcel_qr_entry, name='qr_entry'),
+    path('<str:qr_token>/verify-location/', views_public.parcel_verify_location, name='verify_location'),
     path('<str:qr_token>/cart/', views_public.parcel_cart_api, name='cart_api'),
     path('<str:qr_token>/checkout/', views_public.parcel_checkout, name='checkout'),
 ]

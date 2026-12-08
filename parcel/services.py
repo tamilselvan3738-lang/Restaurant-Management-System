@@ -1824,3 +1824,72 @@ def process_parcel_payment_webhook(payload_bytes, signature_header, event_id, ga
         )
     broadcast_parcel_event(order, event_type='parcel_payment_verified')
     return payment, True
+
+
+# ==============================================================================
+# PARCEL QR LOCATION GEOFENCE VERIFICATION
+# ==============================================================================
+
+_PARCEL_AUTH_SALT = 'growwpark-parcel-location-auth'
+
+
+def parcel_haversine_distance_meters(lat1, lon1, lat2, lon2):
+    """Calculate great-circle distance between two lat/lon coordinates in meters."""
+    import math
+    r_earth = 6371000.0
+    phi1 = math.radians(float(lat1))
+    phi2 = math.radians(float(lat2))
+    d_phi = math.radians(float(lat2) - float(lat1))
+    d_lam = math.radians(float(lon2) - float(lon1))
+    a = (math.sin(d_phi / 2.0) ** 2) + math.cos(phi1) * math.cos(phi2) * (math.sin(d_lam / 2.0) ** 2)
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return r_earth * c
+
+
+def verify_parcel_authorization(request, restaurant, rest_config):
+    """
+    Verify customer location authorization for Parcel QR ordering when
+    RestaurantConfig.location_verification_enabled is active.
+    Returns (is_authorized: bool, reason: str).
+    """
+    if not rest_config or not getattr(rest_config, 'location_verification_enabled', False):
+        return True, ''
+    if getattr(rest_config, 'latitude', None) is None or getattr(rest_config, 'longitude', None) is None:
+        return True, ''
+
+    user = getattr(request, 'user', None)
+    if user and getattr(user, 'is_authenticated', False):
+        if user.is_superuser or (user.role != User.Role.CUSTOMER and user.restaurant_id == restaurant.id):
+            return True, 'staff_session'
+
+    from django.core import signing
+    token = (
+        request.COOKIES.get(f'rms_parcel_auth_{restaurant.id}')
+        or (request.session.get(f'rms_parcel_auth_{restaurant.id}') if hasattr(request, 'session') else None)
+    )
+    if token:
+        max_age = max(300, int(getattr(rest_config, 'qr_auth_expiry_minutes', 120) or 120) * 60)
+        try:
+            payload = signing.loads(token, salt=_PARCEL_AUTH_SALT, max_age=max_age)
+            if isinstance(payload, dict) and payload.get('rid') == restaurant.id:
+                return True, payload.get('method', 'GPS')
+        except Exception:
+            pass
+
+    return False, 'location_verification_required'
+
+
+def create_parcel_authorization_token(request, restaurant, rest_config, method='GPS', distance_meters=None):
+    """Issue a signed, time-limited location authorization token for Parcel QR ordering."""
+    from django.core import signing
+    token = signing.dumps(
+        {
+            'rid': restaurant.id,
+            'method': method,
+            'dist': round(float(distance_meters), 1) if distance_meters is not None else None,
+        },
+        salt=_PARCEL_AUTH_SALT,
+    )
+    if hasattr(request, 'session'):
+        request.session[f'rms_parcel_auth_{restaurant.id}'] = token
+    return token

@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from decimal import Decimal
 
@@ -134,10 +135,47 @@ class StageCQRSecurityAndDineInTests(TestCase):
         bad_acc = self.client.post(verify_url, {'method': 'gps', 'latitude': '12.9716', 'longitude': '77.5945', 'accuracy': '250'})
         self.assertEqual(bad_acc.status_code, 400)
 
-        # 2. Far-away coordinates rejected (> 80m)
+        # 2. Far-away coordinates rejected (> 80m) with clear out-of-location message
         far_resp = self.client.post(verify_url, {'method': 'gps', 'latitude': '12.990000', 'longitude': '77.610000', 'accuracy': '20'})
         self.assertEqual(far_resp.status_code, 403)
+        far_data = far_resp.json()
+        self.assertTrue(far_data.get('out_of_location'))
+        self.assertIn("out of the restaurant location", far_data.get('message', '').lower())
         self.assertGreater(haversine_distance_meters(12.971599, 77.594566, 12.99, 77.61), 1000)
+
+        # Unverified client is also blocked from adding to table cart or placing orders
+        blocked_client = Client()
+        blocked_cart = blocked_client.post(
+            reverse('tables:group_cart_add', args=[self.table_a1.table_number]),
+            {'item_id': self.dish_a.id, 'quantity': 1},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(blocked_cart.status_code, 403)
+        self.assertTrue(blocked_cart.json().get('out_of_location'))
+        self.assertIn("out of the restaurant location", blocked_cart.json().get('message', '').lower())
+
+        s_unverified = CustomerSession.objects.create(
+            restaurant=self.rest_a,
+            table=self.table_a1,
+            session_name="Outside Group",
+            customer_name="Outside Guest",
+            guest_count=1,
+            status=CustomerSession.Status.ACTIVE,
+        )
+        m_unverified = GroupMember.objects.create(
+            session=s_unverified, name="Outside Guest", role=GroupMember.Role.LEADER, can_submit_order=True
+        )
+        SessionCart.objects.create(session=s_unverified)
+        blocked_client.cookies[f'rms_session_{self.table_a1.id}'] = s_unverified.session_token
+        blocked_client.cookies[f'rms_member_{self.table_a1.id}'] = m_unverified.member_token
+        blocked_place = blocked_client.post(
+            reverse('tables:group_submit_order', args=[self.table_a1.table_number]),
+            {},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(blocked_place.status_code, 403)
+        self.assertTrue(blocked_place.json().get('out_of_location'))
+        s_unverified.delete()
 
         # 3. Third attempt hits rate limit (max_verification_attempts=2)
         limit_resp = self.client.post(verify_url, {'method': 'gps', 'latitude': '12.971600', 'longitude': '77.594570', 'accuracy': '15'})
@@ -241,3 +279,71 @@ class StageCQRSecurityAndDineInTests(TestCase):
         logs_resp = self.client.get(reverse('tables:qr_security_logs'))
         self.assertEqual(logs_resp.status_code, 200)
         self.assertContains(logs_resp, "General Restaurant QR")
+
+    def test_parcel_qr_location_verification_blocks_out_of_location_scans_and_orders(self):
+        cfg = RestaurantConfig.get_config(self.rest_a)
+        cfg.location_verification_enabled = True
+        cfg.latitude = Decimal("12.971599")
+        cfg.longitude = Decimal("77.594566")
+        cfg.geofence_radius_meters = 80
+        cfg.allow_staff_assisted_verification = True
+        cfg.save()
+
+        ParcelSettings.get_for_restaurant(self.rest_a)
+        parcel_qr = ParcelQRConfiguration.get_or_create_for_restaurant(self.rest_a, user=self.admin_a)
+        self.dish_a.is_available_for_parcel = True
+        self.dish_a.save(update_fields=['is_available_for_parcel'])
+
+        entry_url = reverse('parcel:qr_entry', args=[parcel_qr.token])
+        verify_url = reverse('parcel:verify_location', args=[parcel_qr.token])
+        cart_url = reverse('parcel:cart_api', args=[parcel_qr.token])
+        checkout_url = reverse('parcel:checkout', args=[parcel_qr.token])
+
+        # 1. Unverified scan lands on Parcel location verification gate
+        gate_resp = self.client.get(entry_url)
+        self.assertEqual(gate_resp.status_code, 200)
+        self.assertContains(gate_resp, "Confirm You Are at the Restaurant")
+
+        # 2. Cart & checkout are blocked while out of location / unverified
+        cart_block = self.client.post(
+            cart_url,
+            data=json.dumps({'action': 'add', 'menu_item_id': self.dish_a.id, 'quantity': 1}),
+            content_type='application/json',
+        )
+        self.assertEqual(cart_block.status_code, 403)
+        self.assertTrue(cart_block.json().get('out_of_location'))
+        self.assertIn("out of the restaurant location", cart_block.json().get('error', '').lower())
+
+        checkout_block = self.client.get(checkout_url)
+        self.assertEqual(checkout_block.status_code, 403)
+        self.assertContains(checkout_block, "out of the restaurant location", status_code=403)
+
+        # 3. Far-away GPS check fails with 403 and out_of_location flag
+        far_resp = self.client.post(verify_url, {'method': 'gps', 'latitude': '12.990000', 'longitude': '77.610000', 'accuracy': '20'})
+        self.assertEqual(far_resp.status_code, 403)
+        far_data = far_resp.json()
+        self.assertTrue(far_data.get('out_of_location'))
+        self.assertIn("out of the restaurant location", far_data.get('message', '').lower())
+
+        # 4. In-range GPS check unlocks Parcel QR menu & cart ordering
+        ok_resp = self.client.post(verify_url, {'method': 'gps', 'latitude': '12.971610', 'longitude': '77.594580', 'accuracy': '12'})
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertIn(f'rms_parcel_auth_{self.rest_a.id}', ok_resp.cookies)
+
+        menu_resp = self.client.get(entry_url)
+        self.assertEqual(menu_resp.status_code, 200)
+        self.assertContains(menu_resp, self.dish_a.name)
+
+        add_resp = self.client.post(
+            cart_url,
+            data=json.dumps({'action': 'add', 'menu_item_id': self.dish_a.id, 'quantity': 1}),
+            content_type='application/json',
+        )
+        self.assertEqual(add_resp.status_code, 200)
+        self.assertTrue(add_resp.json().get('success'))
+
+        # 5. Staff PIN fallback unlocks Parcel QR too
+        staff_client = Client()
+        staff_resp = staff_client.post(verify_url, {'method': 'staff', 'staff_pin': '7391'})
+        self.assertEqual(staff_resp.status_code, 200)
+        self.assertIn(f'rms_parcel_auth_{self.rest_a.id}', staff_resp.cookies)

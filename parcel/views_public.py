@@ -3,13 +3,16 @@ import uuid
 from decimal import Decimal
 
 from django.contrib import messages
+from django.core.cache import cache
 from django.db.models import Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from accounts.models import User
 from menu.models import Category, MenuItem, MenuItemCustomization, FoodCombo
 from orders.models import Order, OrderNotification
 from orders.services import OrderTransitionError
@@ -17,14 +20,17 @@ from parcel.models import ParcelCartItem, ParcelPickupVerification, ParcelSettin
 from parcel.services import (
     calculate_cart_totals,
     cancel_parcel_order,
+    create_parcel_authorization_token,
     create_parcel_order_transaction,
     generate_pickup_verification_qr_png,
     get_or_create_parcel_cart,
     is_parcel_cancellable_by_customer,
+    parcel_haversine_distance_meters,
     process_parcel_payment_webhook,
     record_parcel_qr_scan,
     resolve_parcel_qr_token,
     serialize_parcel_live_payload,
+    verify_parcel_authorization,
 )
 from superadmin.models import RestaurantConfig
 
@@ -46,6 +52,22 @@ def parcel_qr_entry(request, qr_token):
     record_parcel_qr_scan(qr_cfg, request=request)
     restaurant = qr_cfg.restaurant
     rest_config = RestaurantConfig.get_config(restaurant)
+
+    if rest_config.location_verification_enabled:
+        is_authorized, auth_reason = verify_parcel_authorization(request, restaurant, rest_config)
+        if not is_authorized:
+            return render(
+                request,
+                'parcel/location_verify.html',
+                {
+                    'restaurant': restaurant,
+                    'rest_config': rest_config,
+                    'qr_cfg': qr_cfg,
+                    'qr_token': qr_token,
+                    'auth_reason': auth_reason,
+                },
+            )
+
     cart = get_or_create_parcel_cart(request, qr_cfg)
     totals = calculate_cart_totals(cart, p_settings)
 
@@ -127,11 +149,144 @@ def parcel_qr_entry(request, qr_token):
 
 
 @require_POST
+def parcel_verify_location(request, qr_token):
+    """Verify customer GPS or Staff PIN before allowing Parcel QR scanning and ordering."""
+    qr_cfg, _p_settings, code, err_msg = resolve_parcel_qr_token(qr_token)
+    if code != 200:
+        return JsonResponse({'status': 'error', 'message': err_msg}, status=code)
+
+    restaurant = qr_cfg.restaurant
+    rest_config = RestaurantConfig.get_config(restaurant)
+    redirect_url = reverse('parcel:qr_entry', kwargs={'qr_token': qr_token})
+
+    if request.content_type and 'application/json' in request.content_type:
+        try:
+            payload = json.loads(request.body.decode('utf-8') or '{}')
+        except (ValueError, UnicodeDecodeError):
+            payload = {}
+    else:
+        payload = request.POST
+
+    if not rest_config.location_verification_enabled:
+        auth_token = create_parcel_authorization_token(request, restaurant, rest_config, method='OPEN')
+        resp = JsonResponse({'status': 'success', 'message': 'Location verification not required.', 'redirect_url': redirect_url})
+        max_age = max(60, int(rest_config.qr_auth_expiry_minutes or 180) * 60)
+        resp.set_cookie(f'rms_parcel_auth_{restaurant.id}', auth_token, max_age=max_age, httponly=True, samesite='Lax')
+        return resp
+
+    method = (payload.get('method') or 'gps').strip().lower()
+
+    if method == 'staff':
+        if not rest_config.allow_staff_assisted_verification:
+            return JsonResponse({'status': 'error', 'message': 'Staff-assisted PIN verification is disabled.'}, status=403)
+        staff_pin = (payload.get('staff_pin') or '').strip()
+        staff_user = None
+        if staff_pin:
+            candidates = User.objects.filter(
+                restaurant=restaurant,
+                is_active=True,
+                is_suspended=False,
+                role__in=[
+                    User.Role.ADMIN,
+                    User.Role.MANAGER,
+                    User.Role.CHEF,
+                    User.Role.KITCHEN,
+                    User.Role.PACKING,
+                    User.Role.WAITER,
+                    User.Role.CASHIER,
+                ],
+            ).exclude(pin_code__isnull=True).exclude(pin_code='')
+            for candidate in candidates:
+                if candidate.check_pin(staff_pin):
+                    staff_user = candidate
+                    break
+        if not staff_user:
+            return JsonResponse({'status': 'error', 'message': 'Invalid Staff PIN. Please check with restaurant staff.'}, status=403)
+
+        auth_token = create_parcel_authorization_token(request, restaurant, rest_config, method='STAFF_PIN')
+        resp = JsonResponse({'status': 'success', 'message': 'Unlocked by staff verification.', 'redirect_url': redirect_url})
+        max_age = max(60, int(rest_config.qr_auth_expiry_minutes or 180) * 60)
+        resp.set_cookie(f'rms_parcel_auth_{restaurant.id}', auth_token, max_age=max_age, httponly=True, samesite='Lax')
+        return resp
+
+    ip_addr = (request.META.get('HTTP_X_FORWARDED_FOR') or request.META.get('REMOTE_ADDR') or 'unknown').split(',')[0].strip()
+    rl_key = f'parcel_geo_rl_{restaurant.id}_{ip_addr}'
+    attempts = cache.get(rl_key, 0) + 1
+    cache.set(rl_key, attempts, 60)
+    if attempts > 20:
+        return JsonResponse({'status': 'error', 'message': 'Too many location attempts. Please wait a minute and try again.'}, status=429)
+
+    try:
+        lat = float(payload.get('latitude'))
+        lon = float(payload.get('longitude'))
+        accuracy = float(payload.get('accuracy') or 0)
+    except (TypeError, ValueError):
+        return JsonResponse({'status': 'error', 'message': 'Valid GPS latitude and longitude are required to scan and order.'}, status=400)
+
+    if rest_config.latitude is None or rest_config.longitude is None:
+        return JsonResponse(
+            {'status': 'error', 'message': 'Restaurant coordinates are not configured yet. Ask staff for Staff PIN unlock.'},
+            status=400,
+        )
+
+    max_accuracy = float(getattr(rest_config, 'max_gps_accuracy_meters', 250) or 250)
+    if accuracy > max_accuracy:
+        return JsonResponse(
+            {'status': 'error', 'message': f'GPS signal accuracy is too low ({int(round(accuracy))}m). Move to an open area or use Staff PIN.'},
+            status=400,
+        )
+
+    distance = parcel_haversine_distance_meters(lat, lon, float(rest_config.latitude), float(rest_config.longitude))
+    allowed_radius = float(rest_config.geofence_radius_meters or 100)
+    if distance > allowed_radius:
+        return JsonResponse(
+            {
+                'status': 'error',
+                'out_of_location': True,
+                'distance_meters': round(distance, 1),
+                'allowed_radius_meters': int(allowed_radius),
+                'message': (
+                    f'You are out of the restaurant location ({int(round(distance))}m away, '
+                    f'allowed radius: {int(allowed_radius)}m), so you cannot scan and order items.'
+                ),
+            },
+            status=403,
+        )
+
+    auth_token = create_parcel_authorization_token(request, restaurant, rest_config, method='GPS', distance_meters=distance)
+    resp = JsonResponse(
+        {
+            'status': 'success',
+            'distance_meters': round(distance, 1),
+            'message': f'Location verified ({int(round(distance))}m away). Opening parcel menu...',
+            'redirect_url': redirect_url,
+        }
+    )
+    max_age = max(60, int(rest_config.qr_auth_expiry_minutes or 180) * 60)
+    resp.set_cookie(f'rms_parcel_auth_{restaurant.id}', auth_token, max_age=max_age, httponly=True, samesite='Lax')
+    return resp
+
+
+@require_POST
 def parcel_cart_api(request, qr_token):
     """Add, update, remove, or clear parcel cart items with strict backend pricing & tenant isolation."""
     qr_cfg, p_settings, code, err_msg = resolve_parcel_qr_token(qr_token)
     if code != 200:
         return JsonResponse({'success': False, 'error': err_msg}, status=code)
+
+    restaurant = qr_cfg.restaurant
+    rest_config = RestaurantConfig.get_config(restaurant)
+    if rest_config.location_verification_enabled:
+        is_authorized, _ = verify_parcel_authorization(request, restaurant, rest_config)
+        if not is_authorized:
+            return JsonResponse(
+                {
+                    'success': False,
+                    'out_of_location': True,
+                    'error': 'You are out of the restaurant location, so you cannot scan and order items.',
+                },
+                status=403,
+            )
 
     cart = get_or_create_parcel_cart(request, qr_cfg)
     try:
@@ -273,6 +428,23 @@ def parcel_checkout(request, qr_token):
 
     restaurant = qr_cfg.restaurant
     rest_config = RestaurantConfig.get_config(restaurant)
+    if rest_config.location_verification_enabled:
+        is_authorized, auth_reason = verify_parcel_authorization(request, restaurant, rest_config)
+        if not is_authorized:
+            return render(
+                request,
+                'parcel/location_verify.html',
+                {
+                    'restaurant': restaurant,
+                    'rest_config': rest_config,
+                    'qr_cfg': qr_cfg,
+                    'qr_token': qr_token,
+                    'auth_reason': auth_reason,
+                    'out_of_location_error': 'You are out of the restaurant location, so you cannot scan and order items.',
+                },
+                status=403,
+            )
+
     cart = get_or_create_parcel_cart(request, qr_cfg)
     totals = calculate_cart_totals(cart, p_settings)
 
