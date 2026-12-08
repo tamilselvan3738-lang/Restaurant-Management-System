@@ -1,8 +1,8 @@
 <div class="col-12 col-md-6 col-xl-4">
-    <div class="card border-0 shadow-sm rounded-4 h-100 p-3 {% if task.is_sla_delayed %}border border-danger{% endif %}" id="serving-task-card-{{ task.id }}">
-        <div class="d-flex justify-content-between align-items-start gap-2 border-bottom pb-2 mb-2.5">
-            <div>
-                <div class="d-flex align-items-center gap-1.5 flex-wrap">
+    <div class="card border-0 shadow-sm rounded-4 h-100 p-3 overflow-hidden {% if task.is_sla_delayed %}border border-danger{% endif %}" id="serving-task-card-{{ task.id }}">
+        <div class="border-bottom pb-2.5 mb-2.5">
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-1.5 flex-wrap min-w-0">
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1 fw-bold">
                         {% if task.table %}{{ task.table.display_name|default:task.table.table_number }}{% else %}Takeaway{% endif %}
                     </span>
@@ -13,16 +13,18 @@
                     <span class="badge bg-body-tertiary border ma-mono" style="font-size: 0.7rem;">B{{ task.batch.batch_number }}</span>
                     {% endif %}
                 </div>
-                <div class="small text-muted mt-1">
-                    Group: <strong class="text-body">{{ task.session.session_name|default:task.order.customer_name|default:"Guest" }}</strong>
-                    {% if task.order.accepted_by_name %}&bull; Chef: {{ task.order.accepted_by_name }}{% endif %}
-                </div>
-            </div>
-            <div class="text-end">
-                <span class="badge rounded-pill {% if task.status == 'SERVED' %}bg-success{% elif task.status == 'WAITING_UNASSIGNED' %}bg-danger{% elif task.status == 'OUT_FOR_SERVING' %}bg-info{% elif task.status == 'COLLECTED' %}bg-primary{% else %}bg-warning{% endif %}">
+                <span class="badge rounded-pill text-wrap text-center {% if task.status == 'SERVED' %}bg-success{% elif task.status == 'WAITING_UNASSIGNED' %}bg-danger{% elif task.status == 'OUT_FOR_SERVING' %}bg-info{% elif task.status == 'COLLECTED' %}bg-primary{% else %}bg-warning{% endif %}" style="max-width: 100%; line-height: 1.25;">
                     {{ task.get_status_display }}
                 </span>
-                <div class="ma-mono text-muted mt-1" style="font-size: 0.7rem;">
+            </div>
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+                <div class="small text-muted min-w-0">
+                    <span>Group: <strong class="text-body">{{ task.session.session_name|default:task.order.customer_name|default:"Guest" }}</strong></span>
+                    {% if task.order.accepted_by_name %}
+                    <span class="ms-2">&bull; Chef: <span class="text-body">{{ task.order.accepted_by_name }}</span></span>
+                    {% endif %}
+                </div>
+                <div class="ma-mono text-muted flex-shrink-0" style="font-size: 0.7rem;">
                     Ready {{ task.ready_at|date:"h:i A" }}
                     {% if task.is_sla_delayed %}<span class="text-danger fw-bold ms-1">&bull; DELAYED</span>{% endif %}
                 </div>
@@ -72,7 +74,7 @@
             </button>
             {% endif %}
 
-            <div class="d-flex gap-2">
+            <div class="d-flex flex-wrap gap-2">
                 {% if active_waiters and task.status != 'SERVED' and task.status != 'CANCELLED' %}
                 <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill flex-grow-1"
                         onclick="openReassignWaiterModal({{ task.id }}, '{{ task.order.order_number|escapejs }}')">
