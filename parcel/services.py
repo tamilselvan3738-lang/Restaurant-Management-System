@@ -558,6 +558,20 @@ def build_parcel_timeline_steps(order):
     return out
 
 
+def is_parcel_cancellable_by_customer(order, parcel_settings=None):
+    """
+    Customer self-cancellation for Parcel orders is available ONLY until Admin/Kitchen starts cooking.
+    Once status enters PREPARING ('Cooking Started') or any subsequent stage, cancellation is removed.
+    """
+    if not order:
+        return False
+    if order.has_cooking_started:
+        return False
+    if parcel_settings is None and order.restaurant:
+        parcel_settings = ParcelSettings.get_for_restaurant(order.restaurant)
+    return bool(parcel_settings.allow_cancel_before_accept) if parcel_settings else True
+
+
 def serialize_parcel_live_payload(order):
     order.refresh_from_db()
     invoice = order.invoices.first()
@@ -595,6 +609,9 @@ def serialize_parcel_live_payload(order):
         'order_type': order.order_type,
         'status': order.status,
         'status_display': order.get_status_display(),
+        'badge_class': order.badge_class,
+        'cooking_started': order.has_cooking_started,
+        'can_cancel': is_parcel_cancellable_by_customer(order),
         'estimated_prep_minutes': order.estimated_prep_minutes,
         'estimated_remaining_minutes': order.estimated_remaining_minutes,
         'expected_ready_at': order.expected_ready_at.strftime('%I:%M %p') if order.expected_ready_at else None,
@@ -1101,7 +1118,18 @@ def transition_parcel_order_status(
 
         order.save()
 
-        if to_status in [Order.Status.ACCEPTED, Order.Status.PREPARING]:
+        if to_status in [
+            Order.Status.ACCEPTED,
+            Order.Status.PREPARING,
+            Order.Status.READY_FOR_PACKING,
+            Order.Status.PACKING,
+            Order.Status.PACKED,
+            Order.Status.READY_FOR_PICKUP,
+            Order.Status.READY_FOR_DELIVERY,
+            Order.Status.HANDED_OVER,
+            Order.Status.DELIVERED,
+            Order.Status.COMPLETED,
+        ]:
             from menu.services import deduct_ingredients_for_order
             deduct_ingredients_for_order(order)
 
@@ -1436,9 +1464,17 @@ def transition_delivery_status(order_id, to_status, actor, otp_code='', reason='
             order.out_for_delivery_at = now
         elif to_status == DeliveryAssignment.Status.DELIVERED:
             if rest_cfg.require_delivery_otp and assignment.delivery_otp_hash:
+                if assignment.failed_attempts >= 5:
+                    raise OrderTransitionError(
+                        "Maximum delivery OTP attempts exceeded. Please ask a manager to verify delivery.",
+                        code='delivery_otp_locked',
+                        http_status=429,
+                    )
                 if not assignment.verify_otp(otp_code):
-                    assignment.failed_attempts += 1
-                    assignment.save(update_fields=['failed_attempts', 'updated_at'])
+                    DeliveryAssignment.objects.filter(id=assignment.id).update(
+                        failed_attempts=models.F('failed_attempts') + 1,
+                        updated_at=now,
+                    )
                     raise OrderTransitionError("Invalid customer delivery OTP code.", code='invalid_delivery_otp', http_status=400)
             assignment.status = DeliveryAssignment.Status.DELIVERED
             assignment.otp_verified_at = now
@@ -1499,91 +1535,101 @@ def verify_and_complete_parcel_pickup(order_id, raw_code, actor, override_reason
     if fail_count >= 5 and not ((is_admin_or_manager(actor) or actor.is_superuser) and (override_reason or '').strip()):
         raise OrderTransitionError("Too many failed pickup verification attempts. Please wait 5 minutes or request Admin override.", code='rate_limited', http_status=429)
 
-    with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.PARCEL_PICKUP).first()
-        if not order:
-            raise OrderTransitionError("Parcel order not found.", code='not_found', http_status=404)
-        verify_parcel_tenant(order, actor)
+    from django.db import OperationalError as DjangoOperationalError
+    import time as _time
 
-        if order.status not in [Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION]:
-            raise OrderTransitionError(
-                f"Order #{order.order_number} is {order.get_status_display()} and not ready for handover.",
-                code='not_ready_pickup',
-                http_status=400,
-            )
+    order = None
+    for attempt in range(4):
+        try:
+            with transaction.atomic():
+                order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.PARCEL_PICKUP).first()
+                if not order:
+                    raise OrderTransitionError("Parcel order not found.", code='not_found', http_status=404)
+                verify_parcel_tenant(order, actor)
 
-        verification = ParcelPickupVerification.objects.select_for_update().filter(order=order).first()
-        if not verification:
-            raise OrderTransitionError("Pickup verification code has not been generated for this order.", code='no_pickup_code', http_status=400)
-
-        if verification.is_used:
-            raise OrderTransitionError("This pickup code has already been redeemed and invalidated.", code='code_already_used', http_status=409)
-
-        is_override = False
-        if (is_admin_or_manager(actor) or actor.is_superuser) and (override_reason or '').strip():
-            is_override = True
-            verification.override_reason = override_reason.strip()[:255]
-        else:
-            if timezone.now() > verification.expires_at:
-                KitchenNotification.objects.create(
-                    restaurant=order.restaurant,
-                    notification_type=KitchenNotification.NotificationType.PICKUP_FAILED,
-                    title=f"Expired Pickup Code Attempt: #{order.order_number}",
-                    message=f"Expired pickup code attempt by staff @{actor.username}.",
-                    related_order=order,
-                )
-                raise OrderTransitionError("This pickup code has expired. Generate a fresh code or use an Admin override with reason.", code='code_expired', http_status=400)
-
-            expected_hash = ParcelPickupVerification.hash_code(clean_code)
-            if not clean_code or not hmac.compare_digest(verification.code_hash, expected_hash):
-                verification.failed_attempts += 1
-                verification.last_attempt_at = timezone.now()
-                verification.save(update_fields=['failed_attempts', 'last_attempt_at'])
-                cache.set(rl_key, fail_count + 1, 300)
-                if verification.failed_attempts >= 3:
-                    KitchenNotification.objects.create(
-                        restaurant=order.restaurant,
-                        notification_type=KitchenNotification.NotificationType.PICKUP_FAILED,
-                        title=f"Pickup Verification Alert: #{order.order_number}",
-                        message=f"Multiple invalid pickup code attempts recorded ({verification.failed_attempts}).",
-                        related_order=order,
+                if order.status not in [Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION]:
+                    raise OrderTransitionError(
+                        f"Order #{order.order_number} is {order.get_status_display()} and not ready for handover.",
+                        code='not_ready_pickup',
+                        http_status=400,
                     )
-                raise OrderTransitionError("Invalid pickup verification code.", code='invalid_pickup_code', http_status=400)
 
-        now = timezone.now()
-        updated_rows = ParcelPickupVerification.objects.filter(
-            pk=verification.pk,
-            is_used=False,
-        ).update(
-            is_used=True,
-            used_at=now,
-            verified_by=actor,
-            handed_over_by=actor,
-            handed_over_at=now,
-            override_reason=verification.override_reason,
-        )
-        if updated_rows != 1:
-            raise OrderTransitionError("This pickup code has already been redeemed and invalidated.", code='code_already_used', http_status=409)
-        cache.delete(rl_key)
+                verification = ParcelPickupVerification.objects.select_for_update().filter(order=order).first()
+                if not verification:
+                    raise OrderTransitionError("Pickup verification code has not been generated for this order.", code='no_pickup_code', http_status=400)
 
-    order, _ = transition_parcel_order_status(
-        order_id,
-        Order.Status.HANDED_OVER,
-        actor,
-        reason=override_reason.strip() if is_override else '',
-        notes="Physical parcel handover verified via single-use pickup code." if not is_override else f"Admin pickup override handover: {override_reason}",
-        is_manual_override=is_override,
-    )
+                if verification.is_used:
+                    raise OrderTransitionError("This pickup code has already been redeemed and invalidated.", code='code_already_used', http_status=409)
 
-    # Only mark COMPLETED automatically if invoice is ALSO fully PAID; unpaid parcels stay HANDED_OVER until settled!
-    inv = order.invoices.first()
-    if inv and inv.status == Invoice.Status.PAID:
-        order, _ = transition_parcel_order_status(
-            order_id,
-            Order.Status.COMPLETED,
-            actor,
-            notes="Handover verified and invoice settled in full.",
-        )
+                is_override = False
+                if (is_admin_or_manager(actor) or actor.is_superuser) and (override_reason or '').strip():
+                    is_override = True
+                    verification.override_reason = override_reason.strip()[:255]
+                else:
+                    if timezone.now() > verification.expires_at:
+                        KitchenNotification.objects.create(
+                            restaurant=order.restaurant,
+                            notification_type=KitchenNotification.NotificationType.PICKUP_FAILED,
+                            title=f"Expired Pickup Code Attempt: #{order.order_number}",
+                            message=f"Expired pickup code attempt by staff @{actor.username}.",
+                            related_order=order,
+                        )
+                        raise OrderTransitionError("This pickup code has expired. Generate a fresh code or use an Admin override with reason.", code='code_expired', http_status=400)
+
+                    expected_hash = ParcelPickupVerification.hash_code(clean_code)
+                    if not clean_code or not hmac.compare_digest(verification.code_hash, expected_hash):
+                        verification.failed_attempts += 1
+                        verification.last_attempt_at = timezone.now()
+                        verification.save(update_fields=['failed_attempts', 'last_attempt_at'])
+                        cache.set(rl_key, fail_count + 1, 300)
+                        if verification.failed_attempts >= 3:
+                            KitchenNotification.objects.create(
+                                restaurant=order.restaurant,
+                                notification_type=KitchenNotification.NotificationType.PICKUP_FAILED,
+                                title=f"Pickup Verification Alert: #{order.order_number}",
+                                message=f"Multiple invalid pickup code attempts recorded ({verification.failed_attempts}).",
+                                related_order=order,
+                            )
+                        raise OrderTransitionError("Invalid pickup verification code.", code='invalid_pickup_code', http_status=400)
+
+                now = timezone.now()
+                updated_rows = ParcelPickupVerification.objects.filter(
+                    pk=verification.pk,
+                    is_used=False,
+                ).update(
+                    is_used=True,
+                    used_at=now,
+                    verified_by=actor,
+                    handed_over_by=actor,
+                    handed_over_at=now,
+                    override_reason=verification.override_reason,
+                )
+                if updated_rows != 1:
+                    raise OrderTransitionError("This pickup code has already been redeemed and invalidated.", code='code_already_used', http_status=409)
+                cache.delete(rl_key)
+
+                order, _ = transition_parcel_order_status(
+                    order_id,
+                    Order.Status.HANDED_OVER,
+                    actor,
+                    reason=override_reason.strip() if is_override else '',
+                    notes="Physical parcel handover verified via single-use pickup code." if not is_override else f"Admin pickup override handover: {override_reason}",
+                    is_manual_override=is_override,
+                )
+
+                inv = order.invoices.first()
+                if inv and inv.status == Invoice.Status.PAID:
+                    order, _ = transition_parcel_order_status(
+                        order_id,
+                        Order.Status.COMPLETED,
+                        actor,
+                        notes="Handover verified and invoice settled in full.",
+                    )
+            break
+        except DjangoOperationalError:
+            if attempt >= 3:
+                raise
+            _time.sleep(0.03 * (attempt + 1))
 
     return order
 
@@ -1605,20 +1651,28 @@ def cancel_parcel_order(order_id, actor=None, reason='', is_customer=False, admi
 
         p_settings = ParcelSettings.get_for_restaurant(order.restaurant)
         if not admin_override:
-            stage = order.status
-            allowed_stage = (
-                (stage in [Order.Status.ORDER_PLACED, Order.Status.CONFIRMED, Order.Status.RECEIVED_BY_KITCHEN, Order.Status.PENDING] and p_settings.allow_cancel_before_accept)
-                or (stage in [Order.Status.ACCEPTED, Order.Status.PREPARING, Order.Status.PARTIALLY_READY] and p_settings.allow_cancel_during_prep)
-                or (stage in [Order.Status.READY_FOR_PACKING, Order.Status.PACKING] and p_settings.allow_cancel_before_packing)
-                or (stage == Order.Status.PACKED and p_settings.allow_cancel_after_packing)
-                or (stage in [Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION] and p_settings.allow_cancel_ready_pickup)
-            )
-            if not allowed_stage:
-                raise OrderTransitionError(
-                    f"Cancellation is not permitted in stage {order.get_status_display()} per restaurant policy.",
-                    code='policy_blocked',
-                    http_status=400,
+            if is_customer:
+                if not is_parcel_cancellable_by_customer(order, p_settings):
+                    raise OrderTransitionError(
+                        "Cooking has already started for this parcel order, so cancellation is no longer available.",
+                        code='cooking_started',
+                        http_status=400,
+                    )
+            else:
+                stage = order.status
+                allowed_stage = (
+                    (stage in [Order.Status.ORDER_PLACED, Order.Status.CONFIRMED, Order.Status.RECEIVED_BY_KITCHEN, Order.Status.PENDING] and p_settings.allow_cancel_before_accept)
+                    or (stage in [Order.Status.ACCEPTED, Order.Status.PREPARING, Order.Status.PARTIALLY_READY] and p_settings.allow_cancel_during_prep)
+                    or (stage in [Order.Status.READY_FOR_PACKING, Order.Status.PACKING] and p_settings.allow_cancel_before_packing)
+                    or (stage == Order.Status.PACKED and p_settings.allow_cancel_after_packing)
+                    or (stage in [Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION] and p_settings.allow_cancel_ready_pickup)
                 )
+                if not allowed_stage:
+                    raise OrderTransitionError(
+                        f"Cancellation is not permitted in stage {order.get_status_display()} per restaurant policy.",
+                        code='policy_blocked',
+                        http_status=400,
+                    )
 
         if admin_override and (not actor or not (is_admin_or_manager(actor) or actor.is_superuser)):
             raise UnauthorizedOrderAccess("Only Admin or Manager can override parcel cancellation policy.")
@@ -1715,38 +1769,51 @@ def process_parcel_payment_webhook(payload_bytes, signature_header, event_id, ga
     if event_id and Payment.objects.filter(webhook_event_id=event_id).exists():
         return Payment.objects.get(webhook_event_id=event_id), False
 
-    data = json.loads(payload_bytes.decode('utf-8'))
-    order_number = data.get('order_number')
-    amount = Decimal(str(data.get('amount', '0')))
-    status = str(data.get('status', '')).upper()
-    gateway_payment_id = str(data.get('payment_id', ''))
+    try:
+        data = json.loads(payload_bytes.decode('utf-8'))
+        order_number = data.get('order_number')
+        amount = Decimal(str(data.get('amount', '0')))
+    except Exception:
+        raise OrderTransitionError("Malformed payment webhook payload.", code='invalid_payload', http_status=400)
 
-    order = Order.objects.filter(order_number=order_number, order_type=Order.OrderType.PARCEL_PICKUP).first()
+    status = str(data.get('status', '')).upper()
+    gateway_payment_id = str(data.get('payment_id', '')).strip()
+
+    order = Order.objects.filter(
+        order_number=order_number,
+        order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+    ).first()
     if not order:
         raise OrderTransitionError("Referenced parcel order not found.", code='order_not_found', http_status=404)
     if status not in ['CAPTURED', 'PAID', 'SUCCEEDED', 'COMPLETED']:
         raise OrderTransitionError(f"Non-settled gateway payment status: {status}.", code='payment_not_settled', http_status=400)
 
-    invoice = order.invoices.first()
-    if not invoice:
-        raise OrderTransitionError("Invoice missing for parcel order.", code='invoice_missing', http_status=404)
-    if amount <= Decimal('0.00') or amount > invoice.balance_due:
-        raise OrderTransitionError("Gateway payment amount mismatch.", code='amount_mismatch', http_status=400)
+    with transaction.atomic():
+        if event_id and Payment.objects.filter(webhook_event_id=event_id).exists():
+            return Payment.objects.get(webhook_event_id=event_id), False
+        if gateway_payment_id and Payment.objects.filter(gateway_payment_id=gateway_payment_id).exists():
+            return Payment.objects.get(gateway_payment_id=gateway_payment_id), False
 
-    payment = Payment.objects.create(
-        restaurant=order.restaurant,
-        invoice=invoice,
-        payment_method=Payment.PaymentMethod.ONLINE,
-        amount=amount,
-        transaction_reference=gateway_payment_id[:100],
-        gateway_provider=gateway_provider[:30],
-        gateway_order_id=str(data.get('gateway_order_id', ''))[:120],
-        gateway_payment_id=gateway_payment_id[:120],
-        gateway_signature_verified=True,
-        webhook_event_id=event_id[:120] if event_id else None,
-        status=Payment.Status.COMPLETED,
-        paid_by_name=order.customer_name,
-        notes="Server-verified gateway webhook settlement",
-    )
+        invoice = Invoice.objects.select_for_update().filter(order=order).first()
+        if not invoice:
+            raise OrderTransitionError("Invoice missing for parcel order.", code='invoice_missing', http_status=404)
+        if amount <= Decimal('0.00') or amount > invoice.balance_due:
+            raise OrderTransitionError("Gateway payment amount mismatch.", code='amount_mismatch', http_status=400)
+
+        payment = Payment.objects.create(
+            restaurant=order.restaurant,
+            invoice=invoice,
+            payment_method=Payment.PaymentMethod.ONLINE,
+            amount=amount,
+            transaction_reference=gateway_payment_id[:100],
+            gateway_provider=gateway_provider[:30],
+            gateway_order_id=str(data.get('gateway_order_id', ''))[:120],
+            gateway_payment_id=gateway_payment_id[:120],
+            gateway_signature_verified=True,
+            webhook_event_id=event_id[:120] if event_id else None,
+            status=Payment.Status.COMPLETED,
+            paid_by_name=order.customer_name,
+            notes="Server-verified gateway webhook settlement",
+        )
     broadcast_parcel_event(order, event_type='parcel_payment_verified')
     return payment, True

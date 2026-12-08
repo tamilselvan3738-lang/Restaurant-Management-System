@@ -1,4 +1,5 @@
 import json
+import logging
 from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import JsonResponse, Http404
@@ -9,14 +10,17 @@ from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.conf import settings
 from django.utils import timezone
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Prefetch
 from django.core.paginator import Paginator
 from accounts.models import User
 from accounts.decorators import role_required
+from accounts.security_utils import check_and_increment_rate_limit, get_trusted_client_ip
 from accounts.tenant_utils import get_current_restaurant, get_tenant_object_or_404, filter_by_tenant, is_impersonating_restaurant
 from orders.models import Order, OrderItem, OrderStatusHistory
-from superadmin.models import RestaurantConfig
+from superadmin.models import RestaurantConfig, SecurityAuditLog
+
+logger = logging.getLogger(__name__)
 from tables.models import DiningTable, CustomerSession
 from .models import Invoice, Payment, ConsolidatedBill, ConsolidatedBillItem, ConsolidatedPayment, BillRequest
 from .forms import PaymentForm, DiscountApplyForm, ConsolidatedPaymentForm
@@ -123,6 +127,9 @@ def process_payment(request, invoice_id):
         form = PaymentForm(request.POST)
         if form.is_valid():
                 payment = form.save(commit=False)
+                if payment.amount > invoice.balance_due:
+                    messages.error(request, f"Payment amount (₹{payment.amount}) cannot exceed remaining balance (₹{invoice.balance_due}).")
+                    return redirect('billing:invoice_detail', invoice_id=invoice.id)
                 payment.invoice = invoice
                 payment.restaurant = invoice.restaurant
                 payment.cashier = request.user
@@ -135,6 +142,15 @@ def process_payment(request, invoice_id):
 
                 payment.status = Payment.Status.COMPLETED
                 payment.save()
+
+                SecurityAuditLog.log_event(
+                    request,
+                    action='PAYMENT_RECORDED',
+                    target_type='Invoice',
+                    target_id=invoice.id,
+                    restaurant=invoice.restaurant,
+                    details=f"Recorded {payment.payment_method} payment of {payment.amount} on {invoice.invoice_number}.",
+                )
 
                 # Recalculate invoice status
                 invoice.recalculate(save=True)
@@ -152,6 +168,10 @@ def process_payment(request, invoice_id):
                 else:
                     messages.warning(request, f"Partial payment of ₹{payment.amount} recorded. Remaining balance: ₹{invoice.balance_due}.")
                     return redirect('billing:invoice_detail', invoice_id=invoice.id)
+        else:
+            for field, errs in form.errors.items():
+                for err in errs:
+                    messages.error(request, f"{err}")
 
     return redirect('billing:invoice_detail', invoice_id=invoice_id)
 
@@ -173,19 +193,45 @@ def split_bill(request, invoice_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def apply_discount(request, invoice_id):
-    invoice = get_tenant_object_or_404(Invoice, request, id=invoice_id)
-    if request.method == 'POST':
+    if not request.user.is_superuser and not getattr(request.user, 'can_manage_discounts', True):
+        messages.error(request, "You do not have permission to apply discounts.")
+        return redirect('billing:invoice_detail', invoice_id=invoice_id)
+
+    with transaction.atomic():
+        invoice = get_tenant_object_or_404(Invoice.objects.select_for_update(), request, id=invoice_id)
+        if invoice.status in [Invoice.Status.PAID, Invoice.Status.MERGED, Invoice.Status.REFUNDED]:
+            messages.error(request, f"Cannot apply a discount to a {invoice.get_status_display()} invoice.")
+            return redirect('billing:invoice_detail', invoice_id=invoice.id)
+
         form = DiscountApplyForm(request.POST)
         if form.is_valid():
             discount_amount = form.cleaned_data['discount_amount']
             discount_notes = form.cleaned_data['discount_notes']
+            max_discount = (
+                invoice.subtotal
+                + invoice.tax_amount
+                + invoice.service_charge_amount
+                + invoice.packaging_charge_amount
+                + invoice.delivery_fee_amount
+            )
+            if discount_amount > max_discount:
+                messages.error(request, f"Discount (₹{discount_amount}) cannot exceed gross invoice total (₹{max_discount}).")
+                return redirect('billing:invoice_detail', invoice_id=invoice.id)
 
             invoice.discount_amount = discount_amount
             invoice.discount_notes = discount_notes
             invoice.recalculate(save=True)
-
+            SecurityAuditLog.log_event(
+                request,
+                action='INVOICE_DISCOUNT_APPLIED',
+                target_type='Invoice',
+                target_id=invoice.id,
+                restaurant=invoice.restaurant,
+                details=f"Discount ₹{discount_amount} applied on {invoice.invoice_number}. Notes: {discount_notes}",
+            )
             messages.success(request, f"Discount of ₹{discount_amount} applied successfully.")
 
     return redirect('billing:invoice_detail', invoice_id=invoice.id)
@@ -420,6 +466,13 @@ def merge_bills_confirm(request):
             messages.error(request, "Merge failed: One or more bills were already modified, merged, or paid by another cashier.")
             return redirect('billing:merge_bills_select')
 
+        tenant_ids = {inv.restaurant_id for inv in invoices}
+        if len(tenant_ids) > 1:
+            messages.error(request, "Cannot merge bills from different restaurants.")
+            return redirect('billing:merge_bills_select')
+        if not restaurant:
+            restaurant = invoices[0].restaurant
+
         # Create Consolidated Bill record
         consolidated_bill = ConsolidatedBill.objects.create(
             restaurant=restaurant,
@@ -576,6 +629,9 @@ def consolidated_pay(request, bill_id):
         form = ConsolidatedPaymentForm(request.POST)
         if form.is_valid():
             payment = form.save(commit=False)
+            if payment.amount > consolidated_bill.balance_due:
+                messages.error(request, f"Payment amount (₹{payment.amount}) cannot exceed consolidated balance due (₹{consolidated_bill.balance_due}).")
+                return redirect('billing:consolidated_detail', bill_id=consolidated_bill.id)
             payment.consolidated_bill = consolidated_bill
             payment.cashier = request.user
 
@@ -631,6 +687,10 @@ def consolidated_pay(request, bill_id):
                 f"Full consolidated payment of ₹{payment.amount} recorded successfully! (Change: ₹{payment.change_returned})"
             )
             return redirect(f"{reverse('billing:consolidated_detail', args=[consolidated_bill.id])}?paid_success=1")
+        else:
+            for field, errs in form.errors.items():
+                for err in errs:
+                    messages.error(request, f"{err}")
 
     return redirect('billing:consolidated_detail', bill_id=bill_id)
 
@@ -1140,30 +1200,42 @@ def bill_request_poll_api(request):
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def refund_invoice(request, invoice_id):
     """Issues an audited full or partial refund against settled invoice payments."""
-    invoice = get_tenant_object_or_404(Invoice, request, id=invoice_id)
     reason = (request.POST.get('refund_reason') or request.POST.get('reason') or '').strip()
     if not reason:
         messages.error(request, "A mandatory reason must be recorded when issuing a refund.")
-        return redirect('billing:invoice_detail', invoice_id=invoice.id)
-
-    try:
-        req_amt = request.POST.get('refund_amount', '').strip()
-        refund_amt = Decimal(req_amt) if req_amt else (invoice.refund_due if invoice.refund_due > Decimal('0.00') else invoice.total_paid)
-    except (ValueError, InvalidOperation):
-        messages.error(request, "Invalid refund amount specified.")
-        return redirect('billing:invoice_detail', invoice_id=invoice.id)
-
-    if refund_amt <= Decimal('0.00') or refund_amt > invoice.total_paid:
-        messages.error(request, f"Refund amount must be between 0.01 and total paid ({invoice.total_paid}).")
-        return redirect('billing:invoice_detail', invoice_id=invoice.id)
+        return redirect('billing:invoice_detail', invoice_id=invoice_id)
 
     with transaction.atomic():
-        locked = Invoice.objects.select_for_update().get(id=invoice.id)
+        locked = get_tenant_object_or_404(Invoice.objects.select_for_update(), request, id=invoice_id)
+        if locked.status == Invoice.Status.REFUNDED or locked.refund_status == 'COMPLETED':
+            messages.error(request, "This invoice has already been refunded.")
+            return redirect('billing:invoice_detail', invoice_id=locked.id)
+
+        try:
+            req_amt = request.POST.get('refund_amount', '').strip()
+            refund_amt = Decimal(req_amt) if req_amt else (locked.refund_due if locked.refund_due > Decimal('0.00') else locked.total_paid)
+        except (ValueError, InvalidOperation):
+            messages.error(request, "Invalid refund amount specified.")
+            return redirect('billing:invoice_detail', invoice_id=locked.id)
+
+        if refund_amt <= Decimal('0.00') or refund_amt > locked.total_paid:
+            messages.error(request, f"Refund amount must be between 0.01 and total paid ({locked.total_paid}).")
+            return redirect('billing:invoice_detail', invoice_id=locked.id)
+
         locked.refund_amount = refund_amt
         locked.refund_status = 'COMPLETED'
         if refund_amt >= locked.total_paid:
             locked.status = Invoice.Status.REFUNDED
         locked.save(update_fields=['refund_amount', 'refund_status', 'status'])
+
+        SecurityAuditLog.log_event(
+            request,
+            action='INVOICE_REFUND_ISSUED',
+            target_type='Invoice',
+            target_id=locked.id,
+            restaurant=locked.restaurant,
+            details=f"Refund {refund_amt:.2f} processed on {locked.invoice_number}. Reason: {reason}",
+        )
 
         if locked.order:
             OrderStatusHistory.objects.create(
@@ -1177,27 +1249,25 @@ def refund_invoice(request, invoice_id):
                 notes=f"Invoice {locked.invoice_number} refund processed: {refund_amt}. Reason: {reason}",
             )
 
-    messages.success(request, f"Refund of {refund_amt:.2f} marked COMPLETED on Invoice {invoice.invoice_number}.")
-    return redirect('billing:invoice_detail', invoice_id=invoice.id)
+    messages.success(request, f"Refund of {refund_amt:.2f} marked COMPLETED on Invoice {locked.invoice_number}.")
+    return redirect('billing:invoice_detail', invoice_id=locked.id)
 
 
 def _authorize_invoice_payer(request, invoice):
-    """Authorizes either tenant staff or the rightful customer holding session/tracking token."""
+    """Authorizes either tenant staff or the rightful customer holding session/tracking token (via POST/cookie/session)."""
     user = getattr(request, 'user', None)
     if user and getattr(user, 'is_authenticated', False):
-        if user.is_superuser or (user.role != User.Role.CUSTOMER and user.restaurant_id == invoice.restaurant_id):
+        if user.is_superuser or (user.role != User.Role.CUSTOMER and invoice.restaurant_id and user.restaurant_id == invoice.restaurant_id):
             return True
     sess_tok = (
-        request.GET.get('session_token')
-        or request.POST.get('session_token')
+        request.POST.get('session_token')
         or (request.COOKIES.get(f'rms_session_{invoice.table_id}') if invoice.table_id else None)
         or (request.session.get(f'table_{invoice.table_id}_session_token') if (invoice.table_id and hasattr(request, 'session')) else None)
     )
     if invoice.session and sess_tok and sess_tok == invoice.session.session_token:
         return True
     track_tok = (
-        request.GET.get('tracking_token')
-        or request.POST.get('tracking_token')
+        request.POST.get('tracking_token')
         or (request.COOKIES.get(f'parcel_track_{invoice.order_id}') if invoice.order_id else None)
     )
     if invoice.order and track_tok and track_tok == invoice.order.customer_tracking_token:
@@ -1207,6 +1277,11 @@ def _authorize_invoice_payer(request, invoice):
 
 @require_POST
 def razorpay_create_order_view(request, invoice_id):
+    ip_addr = get_trusted_client_ip(request)
+    ok, _ = check_and_increment_rate_limit(f"rzp_create_rl:{ip_addr}:{invoice_id}", limit=15, window_seconds=300)
+    if not ok:
+        return JsonResponse({'success': False, 'error': 'Too many payment attempts. Please wait a moment.'}, status=429)
+
     invoice = get_object_or_404(Invoice.objects.select_related('restaurant', 'session', 'order'), id=invoice_id)
     if not _authorize_invoice_payer(request, invoice):
         return JsonResponse({'success': False, 'error': 'Unauthorized invoice payment request.'}, status=403)
@@ -1220,6 +1295,20 @@ def razorpay_create_order_view(request, invoice_id):
     cfg = RestaurantConfig.get_config(invoice.restaurant) if invoice.restaurant else RestaurantConfig.get_config()
     try:
         data = create_razorpay_order(invoice, amount=invoice.balance_due, currency_symbol=cfg.currency)
+        Payment.objects.create(
+            restaurant=invoice.restaurant,
+            invoice=invoice,
+            payment_method=Payment.PaymentMethod.ONLINE,
+            amount=invoice.balance_due,
+            tendered_amount=invoice.balance_due,
+            change_returned=Decimal('0.00'),
+            gateway_provider='RAZORPAY',
+            gateway_order_id=data['razorpay_order_id'][:120],
+            status=Payment.Status.PENDING,
+            cashier=request.user if request.user.is_authenticated and request.user.role != User.Role.CUSTOMER else None,
+            paid_by_name=invoice.customer_name,
+            notes="Awaiting Razorpay checkout completion",
+        )
         return JsonResponse({'success': True, **data})
     except RazorpayError as exc:
         return JsonResponse({'success': False, 'error': exc.message, 'code': exc.code}, status=exc.http_status)
@@ -1241,37 +1330,43 @@ def razorpay_verify_payment_view(request, invoice_id):
     rp_signature = (body.get('razorpay_signature') or '').strip()
 
     if not verify_razorpay_payment_signature(rp_order_id, rp_payment_id, rp_signature):
+        logger.warning("Razorpay signature verification failed for invoice=%s order=%s", invoice_id, rp_order_id)
         return JsonResponse({'success': False, 'error': 'Invalid Razorpay payment signature.'}, status=400)
 
     with transaction.atomic():
         locked_inv = Invoice.objects.select_for_update().get(id=invoice.id)
         existing_pay = Payment.objects.filter(gateway_payment_id=rp_payment_id).first()
         if existing_pay:
+            if existing_pay.invoice_id != locked_inv.id:
+                return JsonResponse({'success': False, 'error': 'Payment ID already bound to a different invoice.'}, status=400)
             return JsonResponse({'success': True, 'payment_id': existing_pay.id, 'idempotent': True})
 
+        pending_pay = Payment.objects.select_for_update().filter(
+            invoice=locked_inv,
+            gateway_provider='RAZORPAY',
+            gateway_order_id=rp_order_id,
+            status=Payment.Status.PENDING,
+        ).first()
+        if not pending_pay:
+            return JsonResponse({'success': False, 'error': 'No matching pending Razorpay order found for this invoice.'}, status=400)
+
         locked_inv.recalculate(save=True)
-        amt = locked_inv.balance_due
+        amt = min(pending_pay.amount, locked_inv.balance_due)
         if amt <= Decimal('0.00'):
             return JsonResponse({'success': False, 'error': 'Invoice is already settled.'}, status=400)
 
-        pay = Payment.objects.create(
-            restaurant=locked_inv.restaurant,
-            invoice=locked_inv,
-            payment_method=Payment.PaymentMethod.ONLINE,
-            amount=amt,
-            tendered_amount=amt,
-            change_returned=Decimal('0.00'),
-            transaction_reference=rp_payment_id[:100],
-            gateway_provider='RAZORPAY',
-            gateway_order_id=rp_order_id[:120],
-            gateway_payment_id=rp_payment_id[:120],
-            gateway_signature_verified=True,
-            status=Payment.Status.COMPLETED,
-            cashier=request.user if request.user.is_authenticated and request.user.role != User.Role.CUSTOMER else None,
-            paid_by_name=locked_inv.customer_name,
-            notes="Verified via Razorpay HMAC-SHA256 Checkout",
-        )
-    return JsonResponse({'success': True, 'payment_id': pay.id, 'invoice_status': pay.invoice.status})
+        pending_pay.amount = amt
+        pending_pay.tendered_amount = amt
+        pending_pay.transaction_reference = rp_payment_id[:100]
+        pending_pay.gateway_payment_id = rp_payment_id[:120]
+        pending_pay.gateway_signature_verified = True
+        pending_pay.status = Payment.Status.COMPLETED
+        pending_pay.notes = "Verified via Razorpay HMAC-SHA256 Checkout"
+        try:
+            pending_pay.save()
+        except IntegrityError:
+            return JsonResponse({'success': False, 'error': 'Duplicate Razorpay payment reference.'}, status=400)
+    return JsonResponse({'success': True, 'payment_id': pending_pay.id, 'invoice_status': pending_pay.invoice.status})
 
 
 @csrf_exempt
@@ -1280,6 +1375,7 @@ def razorpay_webhook_view(request):
     """Idempotent Razorpay webhook endpoint validating X-Razorpay-Signature."""
     sig = request.META.get('HTTP_X_RAZORPAY_SIGNATURE', '')
     if not verify_razorpay_webhook_signature(request.body, sig):
+        logger.warning("Razorpay webhook signature verification failed from IP %s", get_trusted_client_ip(request))
         return JsonResponse({'success': False, 'error': 'Invalid webhook signature.'}, status=401)
 
     try:
@@ -1310,6 +1406,8 @@ def razorpay_webhook_view(request):
 
     with transaction.atomic():
         locked = Invoice.objects.select_for_update().get(id=invoice.id)
+        if locked.status == Invoice.Status.MERGED or locked.consolidated_bill_id:
+            return JsonResponse({'success': False, 'error': 'Invoice is merged into a consolidated bill.'}, status=400)
         if rp_payment_id and Payment.objects.filter(gateway_payment_id=rp_payment_id).exists():
             return JsonResponse({'success': True, 'idempotent': True})
         locked.recalculate(save=True)
@@ -1317,21 +1415,24 @@ def razorpay_webhook_view(request):
         if amt <= Decimal('0.00') or locked.balance_due <= Decimal('0.00'):
             return JsonResponse({'success': True, 'already_settled': True})
         amt = min(amt, locked.balance_due)
-        pay = Payment.objects.create(
-            restaurant=locked.restaurant,
-            invoice=locked,
-            payment_method=Payment.PaymentMethod.ONLINE,
-            amount=amt,
-            tendered_amount=amt,
-            change_returned=Decimal('0.00'),
-            transaction_reference=rp_payment_id[:100],
-            gateway_provider='RAZORPAY',
-            gateway_order_id=rp_order_id[:120],
-            gateway_payment_id=rp_payment_id[:120],
-            gateway_signature_verified=True,
-            webhook_event_id=event_id[:120] if event_id else None,
-            status=Payment.Status.COMPLETED,
-            paid_by_name=locked.customer_name,
-            notes="Settled via Razorpay verified webhook",
-        )
+        try:
+            pay = Payment.objects.create(
+                restaurant=locked.restaurant,
+                invoice=locked,
+                payment_method=Payment.PaymentMethod.ONLINE,
+                amount=amt,
+                tendered_amount=amt,
+                change_returned=Decimal('0.00'),
+                transaction_reference=rp_payment_id[:100],
+                gateway_provider='RAZORPAY',
+                gateway_order_id=rp_order_id[:120],
+                gateway_payment_id=rp_payment_id[:120],
+                gateway_signature_verified=True,
+                webhook_event_id=event_id[:120] if event_id else None,
+                status=Payment.Status.COMPLETED,
+                paid_by_name=locked.customer_name,
+                notes="Settled via Razorpay verified webhook",
+            )
+        except IntegrityError:
+            return JsonResponse({'success': True, 'idempotent': True})
     return JsonResponse({'success': True, 'payment_id': pay.id})

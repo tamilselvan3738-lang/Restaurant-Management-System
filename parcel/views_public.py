@@ -13,13 +13,14 @@ from django.views.decorators.http import require_POST
 from menu.models import Category, MenuItem, MenuItemCustomization, FoodCombo
 from orders.models import Order, OrderNotification
 from orders.services import OrderTransitionError
-from parcel.models import ParcelCartItem, ParcelPickupVerification, PickupSlot
+from parcel.models import ParcelCartItem, ParcelPickupVerification, ParcelSettings, PickupSlot
 from parcel.services import (
     calculate_cart_totals,
     cancel_parcel_order,
     create_parcel_order_transaction,
     generate_pickup_verification_qr_png,
     get_or_create_parcel_cart,
+    is_parcel_cancellable_by_customer,
     process_parcel_payment_webhook,
     record_parcel_qr_scan,
     resolve_parcel_qr_token,
@@ -87,6 +88,24 @@ def parcel_qr_entry(request, qr_token):
         .order_by('name')
     )
 
+    sess_key = f"parcel_active_tokens_{restaurant.id}"
+    recent_tokens = list(request.session.get(sess_key, []))
+    active_parcel_orders = []
+    if recent_tokens:
+        orders_by_tok = {
+            o.customer_tracking_token: o
+            for o in Order.objects.filter(
+                restaurant=restaurant,
+                order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
+                customer_tracking_token__in=recent_tokens,
+            ).order_by('-created_at')
+        }
+        for tok in reversed(recent_tokens):
+            po = orders_by_tok.get(tok)
+            if po and po.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]:
+                po.can_cancel_order = is_parcel_cancellable_by_customer(po, p_settings)
+                active_parcel_orders.append(po)
+
     resp = render(request, 'parcel/customer_menu.html', {
         'restaurant': restaurant,
         'rest_config': rest_config,
@@ -95,6 +114,7 @@ def parcel_qr_entry(request, qr_token):
         'categories': categories,
         'items': items_qs,
         'combos': combos,
+        'active_parcel_orders': active_parcel_orders,
         'order_mode': order_mode,
         'cart_totals': totals,
         'category_slug': category_slug,
@@ -293,6 +313,16 @@ def parcel_checkout(request, qr_token):
         deliv_dist = request.POST.get('delivery_distance_km') or None
 
         try:
+            from accounts.security_utils import get_trusted_client_ip, check_and_increment_rate_limit
+            ip_addr = get_trusted_client_ip(request)
+            ok, _ = check_and_increment_rate_limit(f"parcel_checkout_rl:{ip_addr}", limit=15, window_seconds=900)
+            if not ok:
+                raise OrderTransitionError("Too many checkout attempts. Please wait a few minutes and try again.", code='rate_limited', http_status=429)
+
+            parsed_lat = Decimal(deliv_lat) if deliv_lat else None
+            parsed_lng = Decimal(deliv_lng) if deliv_lng else None
+            parsed_dist = Decimal(deliv_dist) if deliv_dist else None
+
             order, created = create_parcel_order_transaction(
                 restaurant=restaurant,
                 parcel_settings=p_settings,
@@ -309,10 +339,14 @@ def parcel_checkout(request, qr_token):
                 delivery_address=request.POST.get('delivery_address', ''),
                 delivery_landmark=request.POST.get('delivery_landmark', ''),
                 delivery_pincode=request.POST.get('delivery_pincode', ''),
-                delivery_latitude=Decimal(deliv_lat) if deliv_lat else None,
-                delivery_longitude=Decimal(deliv_lng) if deliv_lng else None,
-                delivery_distance_km=Decimal(deliv_dist) if deliv_dist else None,
+                delivery_latitude=parsed_lat,
+                delivery_longitude=parsed_lng,
+                delivery_distance_km=parsed_dist,
             )
+            sess_key = f"parcel_active_tokens_{restaurant.id}"
+            tokens = [t for t in request.session.get(sess_key, []) if t != order.customer_tracking_token]
+            tokens.append(order.customer_tracking_token)
+            request.session[sess_key] = tokens[-8:]
             resp = redirect('parcel:customer_track', tracking_token=order.customer_tracking_token)
             resp.set_cookie(
                 f"parcel_track_{order.id}",
@@ -322,9 +356,12 @@ def parcel_checkout(request, qr_token):
                 samesite='Lax',
             )
             return resp
-        except (OrderTransitionError, Exception) as exc:
-            err_text = getattr(exc, 'message', None) or str(exc)
-            messages.error(request, err_text)
+        except OrderTransitionError as exc:
+            messages.error(request, exc.message)
+        except (ValueError, TypeError, InvalidOperation):
+            messages.error(request, "Invalid location coordinates or numeric input provided.")
+        except Exception:
+            messages.error(request, "Unable to complete checkout right now. Please verify your details and try again.")
 
     idempotency_key = str(uuid.uuid4())
     return render(request, 'parcel/customer_checkout.html', {
@@ -360,16 +397,7 @@ def parcel_customer_track(request, tracking_token):
     )
     qr_cfg = getattr(restaurant, 'parcel_qr', None) if restaurant else None
 
-    can_cancel = False
-    if p_settings and order.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED, Order.Status.HANDED_OVER]:
-        st = order.status
-        can_cancel = (
-            (st in [Order.Status.ORDER_PLACED, Order.Status.CONFIRMED, Order.Status.RECEIVED_BY_KITCHEN, Order.Status.PENDING] and p_settings.allow_cancel_before_accept)
-            or (st in [Order.Status.ACCEPTED, Order.Status.PREPARING, Order.Status.PARTIALLY_READY] and p_settings.allow_cancel_during_prep)
-            or (st in [Order.Status.READY_FOR_PACKING, Order.Status.PACKING] and p_settings.allow_cancel_before_packing)
-            or (st == Order.Status.PACKED and p_settings.allow_cancel_after_packing)
-            or (st in [Order.Status.READY_FOR_PICKUP, Order.Status.PICKUP_VERIFICATION] and p_settings.allow_cancel_ready_pickup)
-        )
+    can_cancel = is_parcel_cancellable_by_customer(order, p_settings)
 
     return render(request, 'parcel/customer_tracking.html', {
         'order': order,
@@ -420,6 +448,9 @@ def parcel_customer_cancel(request, tracking_token):
         messages.success(request, f"Parcel Order #{order.order_number} has been cancelled.")
     except OrderTransitionError as exc:
         messages.error(request, exc.message)
+    next_url = request.POST.get('next', '').strip()
+    if next_url.startswith('/') and not next_url.startswith('//'):
+        return redirect(next_url)
     return redirect('parcel:customer_track', tracking_token=tracking_token)
 
 

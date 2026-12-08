@@ -6,6 +6,8 @@ from django.contrib import messages
 from django.utils import timezone
 from django.db import transaction
 from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST
+from django.utils.http import url_has_allowed_host_and_scheme
 from accounts.models import User
 from accounts.decorators import role_required
 from accounts.tenant_utils import get_current_restaurant, get_tenant_object_or_404, filter_by_tenant
@@ -73,21 +75,32 @@ def kitchen_update_order_status(request, order_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.WAITER])
 def kitchen_update_item_status(request, item_id):
     item = get_tenant_object_or_404(OrderItem.objects.select_related('order'), request, id=item_id)
-    if request.method == 'POST':
-        new_status = request.POST.get('status')
-        if new_status in dict(OrderItem.ItemStatus.choices):
-            item.status = new_status
-            item.save(update_fields=['status'])
+    new_status = request.POST.get('status')
+    if new_status in dict(OrderItem.ItemStatus.choices):
+        from orders.services import transition_item_status
+        transition_item_status(
+            item_id=item.id,
+            to_status=new_status,
+            actor=request.user,
+            impersonated_restaurant=getattr(request, 'restaurant', None),
+            ip_address=request.META.get('REMOTE_ADDR'),
+        )
+        item.refresh_from_db()
 
     if request.headers.get('x-requested-with') == 'XMLHttpRequest':
         return JsonResponse({'success': True, 'new_status': item.status, 'display': item.get_status_display()})
-    return redirect(request.META.get('HTTP_REFERER', 'kitchen:dashboard'))
+    referer = request.META.get('HTTP_REFERER')
+    if referer and url_has_allowed_host_and_scheme(referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(referer)
+    return redirect('kitchen:dashboard')
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.WAITER])
 def kitchen_approve_cancellation(request, item_id):
     """
@@ -162,6 +175,7 @@ def kitchen_approve_cancellation(request, item_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.KITCHEN, User.Role.WAITER])
 def kitchen_reject_cancellation(request, item_id):
     """

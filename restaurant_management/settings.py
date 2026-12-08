@@ -4,7 +4,9 @@ Production-ready, highly secure configuration.
 """
 
 import os
+import sys
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 import dj_database_url
 
@@ -18,10 +20,14 @@ load_dotenv(BASE_DIR / '.env', override=True)
 SECRET_KEY = os.environ.get("SECRET_KEY") or os.environ.get("DJANGO_SECRET_KEY", "django-insecure-rms-production-key-change-in-env-please!")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = (os.environ.get("DEBUG") or os.environ.get("DJANGO_DEBUG", "True")).lower() in ("true", "1", "yes")
+DEBUG = (os.environ.get("DEBUG") or os.environ.get("DJANGO_DEBUG", "False")).lower() in ("true", "1", "yes")
+
+_management_cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+if not DEBUG and SECRET_KEY.startswith("django-insecure-") and _management_cmd not in ("test", "check", "collectstatic", "makemigrations", "migrate"):
+    raise ImproperlyConfigured("SECRET_KEY / DJANGO_SECRET_KEY must be set to a strong secret when DEBUG=False.")
 
 # Hosts Configuration
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0"]
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
 render_hostname = os.environ.get("RENDER_EXTERNAL_HOSTNAME")
 if render_hostname:
@@ -320,7 +326,7 @@ OTP_RESEND_COOLDOWN_SECONDS = int(os.getenv('OTP_RESEND_COOLDOWN_SECONDS', '60')
 OTP_MAX_VERIFY_ATTEMPTS = int(os.getenv('OTP_MAX_VERIFY_ATTEMPTS', '5'))  # 5 attempts
 OTP_MAX_RESENDS = int(os.getenv('OTP_MAX_RESENDS', '3'))  # 3 resends per session
 OTP_RESET_TOKEN_EXPIRY_SECONDS = int(os.getenv('OTP_RESET_TOKEN_EXPIRY_SECONDS', '600'))  # 10 minutes
-OTP_DIGITS_COUNT = int(os.getenv('OTP_DIGITS_COUNT', '4'))
+OTP_DIGITS_COUNT = int(os.getenv('OTP_DIGITS_COUNT', '6'))
 
 
 # Security Hardening (X_FRAME_OPTIONS = 'SAMEORIGIN' set below)
@@ -345,15 +351,16 @@ CSRF_TRUSTED_ORIGINS = [
 if render_hostname:
     CSRF_TRUSTED_ORIGINS.append(f"https://{render_hostname}")
 
-# Support additional trusted origins via environment variable or default to *.onrender.com
+# Support additional trusted origins via environment variable (no wildcard *.onrender.com default)
 csrf_origins_env = os.environ.get("CSRF_TRUSTED_ORIGINS")
 if csrf_origins_env:
     for origin in csrf_origins_env.split(","):
         origin = origin.strip()
         if origin and origin not in CSRF_TRUSTED_ORIGINS:
             CSRF_TRUSTED_ORIGINS.append(origin)
-else:
-    CSRF_TRUSTED_ORIGINS.append("https://*.onrender.com")
+
+NUM_PROXIES = int(os.environ.get("NUM_PROXIES", "1" if render_hostname else "0"))
+BACKUP_ENCRYPTION_KEY = os.environ.get("BACKUP_ENCRYPTION_KEY", "")
 
 # Security Headers & Cookie Policies
 SESSION_COOKIE_HTTPONLY = True

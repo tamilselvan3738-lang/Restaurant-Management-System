@@ -6,8 +6,8 @@ from django.core.exceptions import ValidationError
 from django.utils.text import slugify
 from PIL import Image
 
-# Allowed safe image extensions
-ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.svg'}
+# Allowed safe raster image extensions (SVG disallowed to prevent Stored XSS)
+ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
 
 # Magic byte signatures for safe formats
 MAGIC_SIGNATURES = {

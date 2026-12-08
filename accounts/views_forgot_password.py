@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 
 from .models import User, PasswordResetOTP
 from .forms import ForgotPasswordRequestForm, OTPVerifyForm, SetNewPasswordForm, UsernameVerificationForm
+from .security_utils import get_trusted_client_ip, check_and_increment_rate_limit
 from .services.delivery import (
     send_otp_email,
     send_otp_sms,
@@ -24,14 +25,11 @@ logger = logging.getLogger('accounts.forgot_password')
 
 
 def get_client_ip(request):
-    """Safely extracts client IP address from request headers."""
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        return x_forwarded_for.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+    """Safely extracts client IP address using trusted proxy rules."""
+    return get_trusted_client_ip(request)
 
 
-def generate_otp_code(digits=4):
+def generate_otp_code(digits=6):
     """Generates a secure numeric OTP of specified length."""
     limit = 10 ** digits
     num = secrets.randbelow(limit)
@@ -76,6 +74,14 @@ def forgot_password_username(request):
         return forgot_password_channel(request)
 
     if request.method == 'POST':
+        ip_addr = get_client_ip(request)
+        allowed, _ = check_and_increment_rate_limit(f"fp_user_rl:{ip_addr}", limit=15, window_seconds=900)
+        if not allowed:
+            messages.error(request, "Too many recovery attempts from this network. Please wait 15 minutes and try again.")
+            return render(request, 'accounts/forgot_password_username.html', {
+                'form': UsernameVerificationForm(),
+                'page_title': 'Forgot Password - Enter Username',
+            }, status=429)
         form = UsernameVerificationForm(request.POST)
         if form.is_valid():
             user = getattr(form, 'user', None)
@@ -176,8 +182,19 @@ def forgot_password_channel(request):
                     })
 
             ip_addr = get_client_ip(request)
-            digits_count = getattr(settings, 'OTP_DIGITS_COUNT', 4)
-            expiry_secs = getattr(settings, 'OTP_EXPIRY_SECONDS', 300)
+            ip_ok, _ = check_and_increment_rate_limit(f"otp_req_ip:{ip_addr}", limit=8, window_seconds=900)
+            dest_key = f"otp_req_dest:{destination.strip().lower()}"
+            dest_ok, _ = check_and_increment_rate_limit(dest_key, limit=5, window_seconds=900)
+            if not ip_ok or not dest_ok:
+                messages.error(request, "Too many OTP requests. Please wait 15 minutes before requesting another code.")
+                return render(request, 'accounts/forgot_password_request.html', {
+                    'form': form,
+                    'recovery_user': user,
+                    'page_title': 'Reset Your Password'
+                }, status=429)
+
+            digits_count = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
+            expiry_secs = int(getattr(settings, 'OTP_EXPIRY_SECONDS', 300))
 
             if user:
                 raw_otp = generate_otp_code(digits_count)
@@ -228,7 +245,7 @@ def forgot_password_channel(request):
                 request.session.pop('dev_otp_code', None)
                 messages.success(
                     request,
-                    f"A 4-digit verification code has been dispatched to {mask_contact(destination, channel)}. Please enter the code received on your mobile below."
+                    f"A {digits_count}-digit verification code has been dispatched to {mask_contact(destination, channel)}. Please enter the code below."
                 )
                 return redirect('accounts:forgot_password_verify')
             else:
@@ -328,8 +345,11 @@ def forgot_password_verify(request):
                     messages.success(request, "Verification successful! You can now choose a new secure password.")
                     return redirect('accounts:forgot_password_reset')
                 else:
-                    challenge.attempts += 1
-                    challenge.save(update_fields=['attempts'])
+                    PasswordResetOTP.objects.filter(
+                        id=challenge.id,
+                        attempts__lt=5
+                    ).update(attempts=models.F('attempts') + 1)
+                    challenge.refresh_from_db(fields=['attempts'])
                     attempts_left = max(0, 5 - challenge.attempts)
                     if attempts_left > 0:
                         messages.error(request, f"Incorrect verification code. You have {attempts_left} attempt{'s' if attempts_left > 1 else ''} remaining.")
@@ -345,8 +365,10 @@ def forgot_password_verify(request):
                 else:
                     messages.error(request, "Maximum verification attempts exceeded. Please request a new code.")
         else:
-            messages.error(request, "Please enter all 4 numeric digits of your verification code.")
+            digits_count = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
+            messages.error(request, f"Please enter all {digits_count} numeric digits of your verification code.")
 
+    digits_count = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
     context = {
         'channel': channel,
         'masked_destination': masked_destination,
@@ -355,6 +377,8 @@ def forgot_password_verify(request):
         'is_expired': is_expired,
         'attempts_left': attempts_left,
         'is_locked': is_locked,
+        'otp_digits_count': digits_count,
+        'otp_digits': list(range(digits_count)),
         'page_title': 'Verify Recovery Code',
     }
     return render(request, 'accounts/forgot_password_verify.html', context)
@@ -390,16 +414,15 @@ def forgot_password_resend_otp(request):
                     'message': "Maximum resend limit reached for this session. Please initiate recovery again."
                 }, status=429)
 
-        # Issue new OTP
-        digits_count = getattr(settings, 'OTP_DIGITS_COUNT', 4)
-        expiry_secs = getattr(settings, 'OTP_EXPIRY_SECONDS', 300)
+        # Issue new OTP (preserve cumulative failed attempts counter across resends)
+        digits_count = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
+        expiry_secs = int(getattr(settings, 'OTP_EXPIRY_SECONDS', 300))
         new_otp = generate_otp_code(digits_count)
 
         challenge.set_otp(new_otp)
         challenge.resend_count += 1
         challenge.last_resend_at = timezone.now()
         challenge.expires_at = timezone.now() + timedelta(seconds=expiry_secs)
-        challenge.attempts = 0  # Reset attempt counter for new OTP
         challenge.save()
 
         if challenge.channel == 'EMAIL':
@@ -493,9 +516,14 @@ def forgot_password_reset(request):
         if form.is_valid():
             new_password = form.cleaned_data['new_password']
 
-            # Step 6: Save password securely
+            # Step 6: Save password securely and revoke all active sessions
             user.set_password(new_password)
             user.save()
+            user.logout_all_devices()
+            try:
+                request.session.cycle_key()
+            except Exception:
+                pass
 
             # Mark challenge used and invalidate outstanding tokens
             challenge.mark_used()

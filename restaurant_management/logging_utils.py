@@ -6,6 +6,8 @@ SENSITIVE_PATTERNS = [
     (re.compile(r'(password(?:1|2|_hash|_reset)?["\']?\s*[:=]\s*["\']?)([^"\'\s,;&]+)', re.IGNORECASE), r'\1[MASKED]'),
     # OTPs
     (re.compile(r'(otp(?:_code|_pin)?["\']?\s*[:=]\s*["\']?)([^"\'\s,;&]+)', re.IGNORECASE), r'\1[MASKED]'),
+    # Bearer Authorization Headers
+    (re.compile(r'(Bearer\s+)([^\s"\']+)', re.IGNORECASE), r'\1[MASKED]'),
     # Tokens, Secrets & Parcel QR / Pickup Codes
     (re.compile(r'((?:api[_-]?key|secret|token|auth(?:orization)?|access[_-]?token|pickup[_-]?code|qr[_-]?token)["\']?\s*[:=]\s*["\']?)([^"\'\s,;&]+)', re.IGNORECASE), r'\1[MASKED]'),
     # Credit Card CVV / CVC

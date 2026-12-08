@@ -194,23 +194,38 @@ class CustomerShopAndCancellationTests(TestCase):
         self.assertEqual(self.table.occupied_seats_count, 2)
 
     def test_cancel_cooking_item_requires_kitchen_approval(self):
-        """Cancelling an item in COOKING status sets it to CANCELLATION_REQUESTED."""
+        """Customer cancellation is blocked and hidden once kitchen staff starts cooking."""
         self.client.cookies[f'rms_session_{self.table.id}'] = self.session_a.session_token
+        self.order_a.status = Order.Status.PREPARING
+        self.order_a.save(update_fields=['status'])
         self.order_item_a1.status = OrderItem.ItemStatus.COOKING
         self.order_item_a1.save()
 
+        # Customer cancel item POST is rejected once cooking has started
         url = reverse('tables:customer_cancel_item', kwargs={
             'table_number': self.table.table_number,
             'order_id': self.order_a.id,
             'item_id': self.order_item_a1.id
         })
-        response = self.client.post(url, {'reason': 'Taking too long'})
-        self.assertEqual(response.status_code, 302)
+        response = self.client.post(url, {'reason': 'Taking too long'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(response.json()['success'])
 
         self.order_item_a1.refresh_from_db()
-        self.assertEqual(self.order_item_a1.status, OrderItem.ItemStatus.CANCELLATION_REQUESTED)
+        self.assertEqual(self.order_item_a1.status, OrderItem.ItemStatus.COOKING)
 
-        # Staff logs in and approves cancellation
+        # Customer cancel entire order POST is also rejected once cooking has started
+        order_cancel_url = reverse('tables:customer_cancel_order', kwargs={
+            'table_number': self.table.table_number,
+            'order_id': self.order_a.id,
+        })
+        resp_order = self.client.post(order_cancel_url, {'reason': 'Too late'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(resp_order.status_code, 400)
+        self.assertFalse(resp_order.json()['success'])
+        self.order_a.refresh_from_db()
+        self.assertEqual(self.order_a.status, Order.Status.PREPARING)
+
+        # Staff kitchen override/approval remains functional if kitchen explicitly cancels an item
         self.client.force_login(self.staff)
         approve_url = reverse('kitchen:approve_cancellation', kwargs={'item_id': self.order_item_a1.id})
         response = self.client.post(approve_url)

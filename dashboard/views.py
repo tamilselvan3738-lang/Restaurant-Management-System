@@ -696,6 +696,13 @@ def analytics_view(request):
     return render(request, 'dashboard/analytics.html', _build_analytics_context(request))
 
 
+def _safe_csv_cell(val):
+    s = '' if val is None else str(val)
+    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + s
+    return s
+
+
 @login_required
 @role_required([User.Role.ADMIN, User.Role.MANAGER])
 def analytics_export_csv(request):
@@ -704,7 +711,7 @@ def analytics_export_csv(request):
     ctx = _build_analytics_context(request)
     buf = io.StringIO()
     writer = csv.writer(buf)
-    rest_name = ctx['restaurant'].name if ctx['restaurant'] else 'Platform Summary'
+    rest_name = _safe_csv_cell(ctx['restaurant'].name if ctx['restaurant'] else 'Platform Summary')
     writer.writerow(['Growwpark Analytics Report', rest_name, f"{ctx['start_date']} to {ctx['end_date']}"])
     writer.writerow([])
     writer.writerow(['Metric', 'Value'])
@@ -724,7 +731,7 @@ def analytics_export_csv(request):
     writer.writerow([])
     writer.writerow(['Top Selling Dish', 'Unit Price', 'Qty Sold', 'Gross Sales'])
     for d in ctx['top_dishes']:
-        writer.writerow([d['menu_item__name'], d['menu_item__price'], d['total_qty'], d['total_sales']])
+        writer.writerow([_safe_csv_cell(d['menu_item__name']), d['menu_item__price'], d['total_qty'], d['total_sales']])
 
     resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="analytics_{ctx["start_date"]}_{ctx["end_date"]}.csv"'
@@ -1022,6 +1029,11 @@ def restaurant_settings_view(request):
     import base64
     from superadmin.models import RestaurantConfig
     from .forms import TenantRestaurantSettingsForm
+
+    if not request.user.is_superuser and request.user.role == User.Role.MANAGER:
+        if getattr(request.user, 'admin_access_level', 'FULL') not in ('FULL', 'OPERATIONS'):
+            messages.error(request, "Your access level does not permit modifying restaurant settings.")
+            return redirect('dashboard:index')
 
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     if not restaurant:

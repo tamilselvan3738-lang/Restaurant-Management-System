@@ -122,10 +122,17 @@ def customer_join_queue(request):
     Registers a customer into the Digital Waiting List:
     - Validates inputs (name, phone, guest count, special requests).
     - Prevents accidental duplicates for active entries with the same phone number.
-    - Generates unique queue token (e.g. Q-024).
+    - Generates unique queue token.
     - Computes data-driven initial waiting time range.
     - Saves cookie & session token and redirects to the Live Tracking screen.
     """
+    from accounts.security_utils import get_trusted_client_ip, check_and_increment_rate_limit
+    ip_addr = get_trusted_client_ip(request)
+    ok, _ = check_and_increment_rate_limit(f"queue_join_rl:{ip_addr}", limit=10, window_seconds=900)
+    if not ok:
+        messages.error(request, "Too many queue join attempts. Please wait a few minutes and try again.")
+        return redirect('tables:queue_public')
+
     form = WaitingQueueForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Please correct the errors in the form below.")
@@ -156,7 +163,7 @@ def customer_join_queue(request):
     if existing_active:
         messages.info(request, f"You already have an active queue ticket ({existing_active.queue_token}). Welcome back!")
         response = redirect('tables:queue_track', queue_token=existing_active.queue_token)
-        response.set_cookie('rms_queue_token', existing_active.queue_token, max_age=86400)
+        response.set_cookie('rms_queue_token', existing_active.queue_token, max_age=86400, httponly=True, samesite='Lax')
         request.session['rms_queue_token'] = existing_active.queue_token
         return response
 
@@ -179,7 +186,7 @@ def customer_join_queue(request):
 
     messages.success(request, f"Welcome {customer_name}! You have been added to the waiting list with Token #{queue_entry.queue_token}.")
     response = redirect('tables:queue_track', queue_token=queue_entry.queue_token)
-    response.set_cookie('rms_queue_token', queue_entry.queue_token, max_age=86400)
+    response.set_cookie('rms_queue_token', queue_entry.queue_token, max_age=86400, httponly=True, samesite='Lax')
     request.session['rms_queue_token'] = queue_entry.queue_token
     return response
 
@@ -238,9 +245,23 @@ def api_queue_status_live(request, queue_token):
 @require_POST
 def customer_queue_cancel(request, queue_token):
     """
-    Allows a customer to cancel their waiting list entry.
+    Allows a customer (or tenant staff) to cancel their waiting list entry.
     """
     entry = get_object_or_404(TableWaitingQueue, queue_token=queue_token)
+    cookie_tok = request.COOKIES.get('rms_queue_token') or request.session.get('rms_queue_token')
+    is_owner = bool(cookie_tok and cookie_tok == queue_token)
+    is_staff = bool(
+        request.user.is_authenticated and (
+            request.user.is_superuser or (
+                getattr(request.user, 'role', None) != User.Role.CUSTOMER
+                and entry.restaurant_id
+                and getattr(request.user, 'restaurant_id', None) == entry.restaurant_id
+            )
+        )
+    )
+    if not (is_owner or is_staff):
+        messages.error(request, "You are not authorized to cancel this waiting list entry.")
+        return redirect('tables:queue_public')
 
     if entry.status in [TableWaitingQueue.Status.SEATED, TableWaitingQueue.Status.CANCELLED, TableWaitingQueue.Status.NO_SHOW]:
         messages.info(request, "This queue ticket has already been concluded.")

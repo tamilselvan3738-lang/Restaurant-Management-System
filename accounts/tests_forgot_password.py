@@ -113,7 +113,7 @@ class ForgotPasswordIntegrationTests(TestCase):
 
         # Submit deliberately wrong OTP
         response = self.client.post(reverse('accounts:forgot_password_verify'), {
-            'otp': '9999',
+            'otp': '999999',
         }, follow=True)
 
         otp_rec.refresh_from_db()
@@ -134,7 +134,7 @@ class ForgotPasswordIntegrationTests(TestCase):
         otp_rec.save()
 
         response = self.client.post(reverse('accounts:forgot_password_verify'), {
-            'otp': '1234',
+            'otp': '123456',
         }, follow=True)
 
         self.assertContains(response, "expired")
@@ -185,13 +185,13 @@ class ForgotPasswordIntegrationTests(TestCase):
         otp_rec = PasswordResetOTP.objects.filter(user=self.admin_user).first()
 
         for attempt in range(5):
-            self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '0000'})
+            self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '000000'})
 
         otp_rec.refresh_from_db()
         self.assertEqual(otp_rec.attempts, 5)
 
         # 6th attempt is blocked
-        response = self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '0000'}, follow=True)
+        response = self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '000000'}, follow=True)
         self.assertContains(response, "Maximum verification attempts exceeded")
 
     # 9. New and confirm passwords must match

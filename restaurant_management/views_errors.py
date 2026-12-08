@@ -1,5 +1,6 @@
 import logging
 import uuid
+from django.conf import settings
 from django.shortcuts import render
 from django.http import JsonResponse, HttpResponseServerError
 
@@ -30,10 +31,10 @@ def custom_bad_request_view(request, exception=None):
             'error': True,
             'status_code': 400,
             'message': 'Bad Request: The request was invalid or corrupted.',
-            'detail': str(exception) if exception else None
+            'detail': str(exception) if (exception and settings.DEBUG) else None
         }, status=400)
     
-    return render(request, '400.html', {'exception': exception}, status=400)
+    return render(request, '400.html', {'exception': exception if settings.DEBUG else None}, status=400)
 
 
 def custom_permission_denied_view(request, exception=None):
@@ -44,10 +45,10 @@ def custom_permission_denied_view(request, exception=None):
             'error': True,
             'status_code': 403,
             'message': 'Access Denied: You do not have permission to access this restaurant resource.',
-            'detail': str(exception) if exception else None
+            'detail': str(exception) if (exception and settings.DEBUG) else None
         }, status=403)
 
-    return render(request, '403.html', {'exception': exception}, status=403)
+    return render(request, '403.html', {'exception': exception if settings.DEBUG else None}, status=403)
 
 
 def custom_page_not_found_view(request, exception=None):

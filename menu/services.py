@@ -37,7 +37,10 @@ def deduct_ingredients_for_order(order):
                 req_qty = Decimal(str(recipe.quantity_required or 0)) * Decimal(item.quantity or 1)
                 if req_qty <= Decimal('0.00'):
                     continue
-                ing = Ingredient.objects.select_for_update().filter(pk=recipe.ingredient_id).first()
+                ing_qs = Ingredient.objects.select_for_update().filter(pk=recipe.ingredient_id)
+                if order.restaurant_id:
+                    ing_qs = ing_qs.filter(restaurant_id=order.restaurant_id)
+                ing = ing_qs.first()
                 if not ing:
                     continue
                 prev_stock = ing.current_stock or Decimal('0.00')

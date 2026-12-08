@@ -33,6 +33,6 @@ class ParcelTrackingCustomerConsumer(AsyncWebsocketConsumer):
         if not token:
             return False
         return Order.objects.filter(
-            order_type=Order.OrderType.PARCEL_PICKUP,
+            order_type__in=[Order.OrderType.PARCEL_PICKUP, Order.OrderType.DELIVERY],
             customer_tracking_token=token,
         ).exists()

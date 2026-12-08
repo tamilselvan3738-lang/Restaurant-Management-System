@@ -186,38 +186,13 @@ def get_dining_table_or_404(request, table_number, is_active=None):
                 session[f'active_table_{cleaned_number}_id'] = tenant_match.id
             return tenant_match
 
-    # 6. Fallback across all matching tables
+    # 6. Only allow fallback when unambiguously a single matching table exists
     candidate_count = candidates.count()
     if candidate_count == 1:
         table = candidates.first()
         if session is not None:
             session[f'active_table_{cleaned_number}_id'] = table.id
         return table
-    elif candidate_count > 1:
-        # Multiple tables exist with this table_number across restaurants/orphans.
-        # Prefer table that has an active or bill-requested customer session
-        active_sess_table = candidates.filter(
-            sessions__status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
-        ).first()
-        if active_sess_table:
-            table = active_sess_table
-        else:
-            table = candidates.order_by(
-                models.F('restaurant').desc(nulls_last=True),
-                '-is_active',
-                'id'
-            ).first()
-        if session is not None:
-            session[f'active_table_{cleaned_number}_id'] = table.id
-        return table
-
-    # If none found and is_active was enforced, check if an inactive table exists
-    if is_active is not None:
-        fallback_inactive = DiningTable.objects.filter(table_number__iexact=cleaned_number).select_related('restaurant').first()
-        if fallback_inactive:
-            if session is not None:
-                session[f'active_table_{cleaned_number}_id'] = fallback_inactive.id
-            return fallback_inactive
 
     raise Http404(f"Table '{cleaned_number}' not found.")
 
@@ -1352,10 +1327,9 @@ def broadcast_queue_event(queue_entry, event_type='queue_updated'):
 def get_client_ip(request):
     if not request:
         return None
-    xff = request.META.get('HTTP_X_FORWARDED_FOR')
-    if xff:
-        return xff.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+    from accounts.security_utils import get_trusted_client_ip
+    ip = get_trusted_client_ip(request)
+    return None if ip == 'unknown' else ip
 
 
 def haversine_distance_meters(lat1, lon1, lat2, lon2):

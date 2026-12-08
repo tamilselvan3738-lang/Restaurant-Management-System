@@ -202,8 +202,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const trendEl = document.getElementById('revenueTrendChart');
     if (trendEl) {
-        const labels = {{ trend_labels_json|safe }};
-        const values = {{ trend_values_json|safe }};
+        const labels = JSON.parse("{{ trend_labels_json|default:'[]'|escapejs }}");
+        const values = JSON.parse("{{ trend_values_json|default:'[]'|escapejs }}");
         new Chart(trendEl, {
             type: 'line',
             data: {

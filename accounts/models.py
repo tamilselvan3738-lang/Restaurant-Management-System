@@ -1,9 +1,19 @@
+import os
 import secrets
 from datetime import timedelta
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import IntegrityError, models, transaction
 from django.utils import timezone
+from restaurant_management.file_security import sanitize_filename
+
+
+def upload_restaurant_logo(instance, filename):
+    return os.path.join('restaurant_logos', sanitize_filename(filename))
+
+
+def upload_user_avatar(instance, filename):
+    return os.path.join('profile_pictures', sanitize_filename(filename))
 
 
 class Restaurant(models.Model):
@@ -27,7 +37,7 @@ class Restaurant(models.Model):
         db_index=True,
         help_text="Unique organization code (e.g. REST-0001 or restaurant identifier)"
     )
-    logo = models.ImageField(upload_to='restaurant_logos/', blank=True, null=True, help_text="Company logo image (PNG, JPG, WEBP)")
+    logo = models.ImageField(upload_to=upload_restaurant_logo, blank=True, null=True, help_text="Company logo image (PNG, JPG, WEBP)")
     logo_base64 = models.TextField(blank=True, default='', help_text="Persistent Base64 data URI for zero-latency, fail-safe rendering across server restarts")
     logo_icon = models.CharField(max_length=50, blank=True, default='bi-fire', help_text="Bootstrap icon class for brand placeholder (e.g. bi-fire, bi-cup-hot, bi-shop)")
     address = models.TextField(blank=True, default='')
@@ -255,7 +265,21 @@ class User(AbstractUser):
         help_text="Designates the system role and permission level."
     )
     phone_number = models.CharField(max_length=20, blank=True, null=True)
-    profile_picture = models.ImageField(upload_to='profiles/', blank=True, null=True)
+    profile_picture = models.ImageField(upload_to=upload_user_avatar, blank=True, null=True)
+    session_epoch = models.PositiveIntegerField(
+        default=1,
+        help_text="Incremented on password change or 'Logout All Devices' to invalidate all existing sessions."
+    )
+    mfa_enabled = models.BooleanField(
+        default=False,
+        help_text="Whether TOTP multi-factor authentication is active for this account."
+    )
+    mfa_secret = models.CharField(
+        max_length=64,
+        blank=True,
+        default='',
+        help_text="Base32 TOTP secret for authenticator app MFA."
+    )
     is_on_duty = models.BooleanField(
         default=True,
         help_text="Designates whether staff member is currently on duty/shift."
@@ -462,6 +486,28 @@ class User(AbstractUser):
                     raise
                 self.employee_id = None
         raise last_exc
+
+    def logout_all_devices(self, keep_session_key=None):
+        """
+        Revoke all active sessions for this user by incrementing session_epoch
+        and purging matching Django Session records.
+        """
+        User.objects.filter(pk=self.pk).update(session_epoch=models.F('session_epoch') + 1)
+        self.refresh_from_db(fields=['session_epoch'])
+        try:
+            from django.contrib.sessions.models import Session
+            for s in Session.objects.filter(expire_date__gte=timezone.now()):
+                if keep_session_key and s.session_key == keep_session_key:
+                    continue
+                try:
+                    data = s.get_decoded()
+                    if str(data.get('_auth_user_id', '')) == str(self.pk):
+                        s.delete()
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        return self.session_epoch
 
     @property
     def is_available_for_service(self):
@@ -702,4 +748,47 @@ class PasswordResetOTP(models.Model):
                 return f"{cleaned[:3]} {'*' * (len(cleaned) - 7)} {cleaned[-4:]}"
             return dest
         return dest
+
+
+class LoginAuditLog(models.Model):
+    """Centralized login and authentication audit log (never stores passwords/OTPs/tokens)."""
+    class Status(models.TextChoices):
+        SUCCESS = 'SUCCESS', 'Login Success'
+        FAILED = 'FAILED', 'Invalid Credentials'
+        LOCKED = 'LOCKED', 'Rate Limited / Locked'
+        SUSPENDED = 'SUSPENDED', 'Suspended / Inactive Blocked'
+        MFA_REQUIRED = 'MFA_REQUIRED', 'MFA Verification Prompted'
+        MFA_FAILED = 'MFA_FAILED', 'MFA Verification Failed'
+        LOGOUT_ALL = 'LOGOUT_ALL', 'Logged Out All Devices'
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='login_audit_logs',
+    )
+    username_attempted = models.CharField(max_length=150, blank=True, default='', db_index=True)
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='login_audit_logs',
+    )
+    ip_address = models.GenericIPAddressField(null=True, blank=True, db_index=True)
+    user_agent = models.CharField(max_length=300, blank=True, default='')
+    status = models.CharField(max_length=20, choices=Status.choices, db_index=True)
+    reason = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', 'created_at']),
+            models.Index(fields=['status', 'created_at']),
+        ]
+
+    def __str__(self):
+        return f"[{self.status}] {self.username_attempted or 'unknown'} ({self.ip_address or 'n/a'})"
 

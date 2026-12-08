@@ -251,6 +251,14 @@ class ParcelQRSystemTests(TestCase):
         order = self._place_sample_parcel_order()
         self.assertEqual(order.status, Order.Status.RECEIVED_BY_KITCHEN)
 
+        # Customer tracking HTML & JSON endpoints must both render cleanly without error
+        track_resp = self.client.get(reverse('parcel:customer_track', args=[order.customer_tracking_token]))
+        self.assertEqual(track_resp.status_code, 200)
+        self.assertContains(track_resp, order.order_number)
+        self.assertContains(track_resp, "Parcel Pickup")
+        track_live = self.client.get(reverse('parcel:customer_track_live', args=[order.customer_tracking_token]))
+        self.assertEqual(track_live.status_code, 200)
+
         # Waiter cannot touch parcel orders
         with self.assertRaises(OrderTransitionError):
             transition_parcel_order_status(order.id, Order.Status.ACCEPTED, self.waiter_a)
@@ -422,6 +430,74 @@ class ParcelQRSystemTests(TestCase):
         self.assertEqual(pos_ord.order_type, Order.OrderType.PARCEL_PICKUP)
         self.assertIsNone(pos_ord.table)
         self.assertEqual(pos_ord.invoices.first().status, Invoice.Status.PAID)
+
+    def test_parcel_customer_cancel_allowed_before_cooking_and_removed_after_cooking_starts(self):
+        c = Client()
+        c.post(
+            reverse('parcel:cart_api', args=[self.qr_a.token]),
+            data=json.dumps({'action': 'add', 'menu_item_id': self.dish_a.id, 'quantity': 1}),
+            content_type='application/json',
+        )
+        r_chk = c.post(
+            reverse('parcel:checkout', args=[self.qr_a.token]),
+            {
+                'customer_name': 'Cancel Check Guest',
+                'customer_phone': '9988776655',
+                'payment_method': 'CASH',
+                'idempotency_key': str(uuid.uuid4()),
+            },
+        )
+        self.assertEqual(r_chk.status_code, 302)
+        order = Order.objects.filter(customer_name='Cancel Check Guest', order_type=Order.OrderType.PARCEL_PICKUP).first()
+        self.assertIsNotNone(order)
+
+        track_url = reverse('parcel:customer_track', args=[order.customer_tracking_token])
+        track_live_url = reverse('parcel:customer_track_live', args=[order.customer_tracking_token])
+        menu_url = reverse('parcel:qr_entry', args=[self.qr_a.token])
+
+        # 1. Placed & Accepted (before cooking started): Cancel option MUST appear on menu and tracking pages
+        transition_parcel_order_status(order.id, Order.Status.ACCEPTED, self.chef_a)
+        r_track_pre = c.get(track_url)
+        self.assertEqual(r_track_pre.status_code, 200)
+        self.assertTrue(r_track_pre.context['can_cancel'])
+        self.assertNotContains(r_track_pre, 'id="parcelCancelBox" class="mt-3 d-none"')
+        self.assertTrue(c.get(track_live_url).json()['can_cancel'])
+
+        r_menu_pre = c.get(menu_url)
+        self.assertEqual(r_menu_pre.status_code, 200)
+        self.assertContains(r_menu_pre, order.order_number)
+        self.assertNotContains(r_menu_pre, 'parcel-mini-cancel-wrap d-none')
+
+        # 2. Admin / Kitchen clicks Start Cooking (PREPARING): Cancel option removed immediately & POST rejected
+        transition_parcel_order_status(order.id, Order.Status.PREPARING, self.chef_a)
+        r_track_post = c.get(track_url)
+        self.assertEqual(r_track_post.status_code, 200)
+        self.assertFalse(r_track_post.context['can_cancel'])
+        self.assertContains(r_track_post, 'id="parcelCancelBox" class="mt-3 d-none"')
+        live_after = c.get(track_live_url).json()
+        self.assertFalse(live_after['can_cancel'])
+        self.assertTrue(live_after['cooking_started'])
+
+        r_menu_post = c.get(menu_url)
+        self.assertContains(r_menu_post, 'parcel-mini-cancel-wrap d-none')
+
+        c.post(reverse('parcel:customer_cancel', args=[order.customer_tracking_token]), {'reason': 'Changed mind'})
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PREPARING)
+
+        # 3. Direct cancellation BEFORE Start Cooking works cleanly on Parcel
+        order2, _ = create_parcel_order_transaction(
+            restaurant=self.rest_a,
+            parcel_settings=self.settings_a,
+            customer_name="Pre Cook Cancel",
+            customer_phone="9876543211",
+            payment_method="CASH",
+            idempotency_key="pre-cook-cancel-1",
+            pos_items=[{'menu_item_id': self.dish_a.id, 'quantity': 1}],
+        )
+        c.post(reverse('parcel:customer_cancel', args=[order2.customer_tracking_token]), {'reason': 'Wrong pickup time'})
+        order2.refresh_from_db()
+        self.assertEqual(order2.status, Order.Status.CANCELLED)
 
 
 class ParcelConcurrencyAndWebSocketTests(TransactionTestCase):

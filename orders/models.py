@@ -229,9 +229,37 @@ class Order(models.Model):
     def total_extra_quantity(self):
         return sum(item.extra_quantity for item in self.items.all() if item.status != 'CANCELLED')
 
+    PRE_COOKING_STATUSES = (
+        'PENDING',
+        'PLACED',
+        'ORDER_PLACED',
+        'CONFIRMED',
+        'RECEIVED',
+        'RECEIVED_BY_KITCHEN',
+        'ACCEPTED',
+    )
+
     @property
     def is_accepted(self):
         return self.accepted_by is not None
+
+    @property
+    def has_cooking_started(self):
+        """True once Admin/Kitchen starts cooking (or any later/terminal status)."""
+        if self.cooking_started_at is not None:
+            return True
+        if self.status not in self.PRE_COOKING_STATUSES:
+            return True
+        return self.items.filter(
+            status__in=['COOKING', 'PREPARING', 'READY', 'COLLECTED', 'OUT_FOR_SERVING', 'SERVED']
+        ).exists()
+
+    @property
+    def can_customer_cancel(self):
+        """Customer cancellation is available only while cooking has not started and active items exist."""
+        if self.has_cooking_started:
+            return False
+        return self.items.exclude(status__in=['CANCELLED', 'UNAVAILABLE']).exists()
 
     @property
     def is_serving_delayed(self):
@@ -519,11 +547,13 @@ class OrderItem(models.Model):
 
     @property
     def can_cancel_direct(self):
-        return self.status in [self.ItemStatus.PENDING, self.ItemStatus.ACCEPTED]
+        if self.status not in [self.ItemStatus.PENDING, self.ItemStatus.ACCEPTED]:
+            return False
+        return not self.order.has_cooking_started
 
     @property
     def can_request_cancel(self):
-        return self.status in [self.ItemStatus.COOKING, self.ItemStatus.PREPARING]
+        return False
 
     @property
     def extra_total_price(self):

@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+
+{% block title %}Setup Two-Factor Authentication | {{ RESTAURANT_NAME }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-7 col-xl-6">
+        <div class="card border-0 shadow-sm rounded-4">
+            <div class="card-header py-3 px-4 border-bottom d-flex justify-content-between align-items-center">
+                <h5 class="mb-0 fw-bold d-flex align-items-center gap-2">
+                    <i class="bi bi-shield-lock text-primary"></i> Two-Factor Authentication (TOTP)
+                </h5>
+                <a href="{% url 'accounts:profile' %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                    <i class="bi bi-arrow-left me-1"></i> Back
+                </a>
+            </div>
+            <div class="card-body p-4">
+                <p class="text-muted small mb-3">
+                    Scan this QR code with Google Authenticator, Authy, or 1Password, then enter the 6-digit verification code below to activate MFA.
+                </p>
+
+                <div class="text-center p-3 rounded-4 border mb-4" style="background: var(--ma-bg-secondary);">
+                    <img src="{{ qr_data_uri }}" alt="TOTP MFA QR Code" class="rounded-3 bg-white p-2 mb-3" style="width: 180px; height: 180px;">
+                    <div class="small text-muted mb-1">Manual Setup Key</div>
+                    <code class="ma-mono fw-semibold px-2 py-1 rounded border d-inline-block">{{ secret }}</code>
+                </div>
+
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small" for="totp_code">6-Digit Authenticator Code</label>
+                        <input type="text" id="totp_code" name="totp_code" class="form-control form-control-lg ma-mono text-center fw-bold" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" required autofocus>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100 rounded-pill fw-semibold py-2">
+                        <i class="bi bi-shield-check me-1"></i> Verify &amp; Enable 2FA
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

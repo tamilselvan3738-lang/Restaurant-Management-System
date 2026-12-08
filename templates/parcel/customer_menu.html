@@ -87,6 +87,36 @@
         </div>
         {% endif %}
 
+        {% if active_parcel_orders %}
+        <div class="card border-info-subtle rounded-4 p-3 mb-3 shadow-xs">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="ma-display fw-bold mb-0 small text-uppercase text-info">
+                    <i class="bi bi-bag-check-fill me-1"></i> Your Active Parcel Order{{ active_parcel_orders|length|pluralize }}
+                </h6>
+            </div>
+            <div class="d-flex flex-column gap-2" id="activeParcelBannerList">
+                {% for po in active_parcel_orders %}
+                <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex flex-wrap justify-content-between align-items-center gap-2 small" data-parcel-track-url="{% url 'parcel:customer_track_live' po.customer_tracking_token %}" data-parcel-id="{{ po.id }}">
+                    <div class="min-w-0">
+                        <strong class="ma-mono text-warning">#{{ po.order_number }}</strong>
+                        <span class="badge bg-{{ po.badge_class }} rounded-pill ms-1 parcel-mini-badge">{{ po.get_status_display }}</span>
+                        <div class="text-muted" style="font-size: 0.72rem;">{{ po.total_items }} item{{ po.total_items|pluralize }} &bull; {{ currency }}{{ po.total_amount|floatformat:2 }}</div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                        <a href="{% url 'parcel:customer_track' po.customer_tracking_token %}" class="btn btn-sm btn-outline-info rounded-pill px-3">Track Order</a>
+                        <form method="post" action="{% url 'parcel:customer_cancel' po.customer_tracking_token %}" class="m-0 parcel-mini-cancel-wrap {% if not po.can_cancel_order %}d-none{% endif %}" onsubmit="return confirm('Cancel Parcel Order #{{ po.order_number }}?');">
+                            {% csrf_token %}
+                            <input type="hidden" name="reason" value="Cancelled by customer">
+                            <input type="hidden" name="next" value="{{ request.path }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">Cancel Order</button>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
         <!-- Search & Diet Filters -->
         <form method="get" class="row g-2 mb-3">
             {% if category_slug %}<input type="hidden" name="category" value="{{ category_slug }}">{% endif %}
@@ -406,6 +436,29 @@
                     `).join('');
                 }
             } catch (e) { console.error(e); }
+        }
+
+        async function refreshActiveParcelBanners() {
+            const rows = document.querySelectorAll('#activeParcelBannerList [data-parcel-track-url]');
+            for (const row of rows) {
+                try {
+                    const res = await fetch(row.dataset.parcelTrackUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    const badge = row.querySelector('.parcel-mini-badge');
+                    if (badge && data.status_display) {
+                        badge.textContent = data.status_display;
+                        if (data.badge_class) badge.className = `badge bg-${data.badge_class} rounded-pill ms-1 parcel-mini-badge`;
+                    }
+                    const cancelWrap = row.querySelector('.parcel-mini-cancel-wrap');
+                    if (cancelWrap) {
+                        cancelWrap.classList.toggle('d-none', !data.can_cancel);
+                    }
+                } catch (e) {}
+            }
+        }
+        if (document.querySelector('#activeParcelBannerList [data-parcel-track-url]')) {
+            setInterval(refreshActiveParcelBanners, 4000);
         }
     </script>
 </body>

@@ -407,8 +407,7 @@ def send_otp_sms(user, phone_number, otp, expires_in_minutes=5):
     if is_test_environment():
         masked_mobile = mask_phone_for_logs(phone_number)
         uname = user.username if user else 'Unknown'
-        logger.info(f"[SMS CONSOLE/MOCK DISPATCH] Destination: {masked_mobile} | User: @{uname} | OTP: {otp}")
-        print(f"\n{'='*55}\n[SMS CONSOLE BACKEND] To: {phone_number} (User: @{uname})\nVerification OTP Code: {otp}\nValid for: {expires_in_minutes} minutes\n{'='*55}\n")
+        logger.info(f"[SMS CONSOLE/MOCK DISPATCH] Destination: {masked_mobile} | User: @{uname} | OTP: [MASKED]")
         return True, None
 
     # 5. Production / Live server with unconfigured SMS provider

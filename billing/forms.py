@@ -19,6 +19,12 @@ class PaymentForm(forms.ModelForm):
             raise forms.ValidationError("Payment amount must be greater than zero.")
         return amt
 
+    def clean_tendered_amount(self):
+        tend = self.cleaned_data.get('tendered_amount')
+        if tend is not None and tend < Decimal('0.00'):
+            raise forms.ValidationError("Tendered amount cannot be negative.")
+        return tend or Decimal('0.00')
+
 
 class ConsolidatedPaymentForm(forms.ModelForm):
     class Meta:
@@ -37,6 +43,12 @@ class ConsolidatedPaymentForm(forms.ModelForm):
         if amt is None or amt <= Decimal('0.00'):
             raise forms.ValidationError("Consolidated payment amount must be greater than zero.")
         return amt
+
+    def clean_tendered_amount(self):
+        tend = self.cleaned_data.get('tendered_amount')
+        if tend is not None and tend < Decimal('0.00'):
+            raise forms.ValidationError("Tendered amount cannot be negative.")
+        return tend or Decimal('0.00')
 
 
 class DiscountApplyForm(forms.Form):

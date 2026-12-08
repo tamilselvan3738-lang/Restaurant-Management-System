@@ -67,6 +67,7 @@ def _resolve_table_with_revocation(request, table_number, is_active=True):
 # ============================================================================
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def floor_plan(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -500,6 +501,7 @@ def table_update_capacity(request, table_id):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def api_seats_live(request):
     tables = DiningTable.objects.filter(is_active=True).prefetch_related(
         'seats',
@@ -748,13 +750,12 @@ def _get_active_session_and_member(request, table):
     member_cookie_key = f'rms_member_{table.id}'
 
     session_token = (
-        request.GET.get('session') or
         request.session.get(f'table_{table.id}_session_token') or
-        request.COOKIES.get(session_cookie_key)
+        request.COOKIES.get(session_cookie_key) or
+        (request.GET.get('session') if request.method == 'GET' else None)
     )
 
     member_token = (
-        request.GET.get('member') or
         request.session.get(f'table_{table.id}_member_token') or
         request.COOKIES.get(member_cookie_key)
     )
@@ -781,12 +782,9 @@ def _get_active_session_and_member(request, table):
                     return None, None
                 current_member = matched_member
 
-        # If session exists but no specific member cookie, check if a leader exists or create one
-        if not current_member:
-            leader = current_session.leader
-            if not leader:
-                leader = current_session.get_or_create_leader()
-            current_member = leader
+        # Only auto-create/resolve leader when session has no GroupMembers yet (e.g., direct test setup)
+        if not current_member and not current_session.members.exists():
+            current_member = current_session.get_or_create_leader()
 
         # CRITICAL SAFETY: Ensure current_session has an active leader and permissions are properly granted
         if current_member:
@@ -867,7 +865,7 @@ def customer_table_order(request, table_number):
             'table': table,
             'restaurant': table.restaurant,
             'config': config,
-            'qr_token': scan_token or table.qr_token,
+            'qr_token': scan_token or '',
             'max_attempts': config.max_verification_attempts,
         })
 
@@ -1905,7 +1903,7 @@ def api_group_cart_add(request, table_number):
         data = request.POST
 
     try:
-        quantity = max(1, int(data.get('quantity', 1)))
+        quantity = min(50, max(1, int(data.get('quantity', 1))))
     except (ValueError, TypeError):
         quantity = 1
     special_notes = (data.get('special_notes') or data.get('notes') or '').strip()
@@ -1919,7 +1917,7 @@ def api_group_cart_add(request, table_number):
     if is_combo or combo_id:
         combo_qs = FoodCombo.objects.filter(id=combo_id, is_available=True)
         if table.restaurant:
-            combo_qs = combo_qs.filter(Q(restaurant=table.restaurant) | Q(restaurant__isnull=True))
+            combo_qs = combo_qs.filter(restaurant=table.restaurant)
         combo = get_object_or_404(combo_qs)
         with transaction.atomic():
             cart_item = cart.items.select_for_update().filter(
@@ -1961,7 +1959,7 @@ def api_group_cart_add(request, table_number):
 
     item_qs = MenuItem.objects.filter(id=menu_item_id, is_available=True)
     if table.restaurant:
-        item_qs = item_qs.filter(Q(restaurant=table.restaurant) | Q(restaurant__isnull=True))
+        item_qs = item_qs.filter(restaurant=table.restaurant)
     menu_item = get_object_or_404(item_qs)
 
     with transaction.atomic():
@@ -2175,7 +2173,7 @@ def api_group_submit_order(request, table_number):
     special_instructions = data.get('special_instructions', '').strip()
 
     if idempotency_key:
-        existing = Order.objects.filter(idempotency_key=idempotency_key).first()
+        existing = Order.objects.filter(session=current_session, idempotency_key=idempotency_key).first()
         if existing:
             return JsonResponse({
                 'status': 'success',
@@ -2185,19 +2183,25 @@ def api_group_submit_order(request, table_number):
             })
 
     cart = get_object_or_404(SessionCart, session=current_session)
-    active_cart_items = list(cart.items.filter(status=SessionCartItem.Status.ACTIVE).select_related('menu_item', 'added_by', 'combo'))
-
-    if not active_cart_items:
-        return JsonResponse({'status': 'error', 'message': 'Cannot send empty order. Please add dishes to cart.'}, status=400)
 
     with transaction.atomic():
         locked_table = DiningTable.objects.select_for_update().get(id=table.id)
         locked_table.sync_seats()
 
         config = RestaurantConfig.get_config(locked_table.restaurant)
+        if not config.dine_in_enabled or not config.is_currently_open():
+            return JsonResponse({'status': 'error', 'message': 'Dine-in ordering is currently unavailable or restaurant is closed.'}, status=403)
         loc_ok, _, _ = verify_table_authorization(request, locked_table, config)
         if not loc_ok:
             return JsonResponse({'status': 'error', 'message': 'Table location verification expired or required.'}, status=403)
+
+        active_cart_items = list(
+            cart.items.select_for_update()
+            .filter(status=SessionCartItem.Status.ACTIVE)
+            .select_related('menu_item', 'added_by', 'combo')
+        )
+        if not active_cart_items:
+            return JsonResponse({'status': 'error', 'message': 'Cannot send empty order. Please add dishes to cart.'}, status=400)
 
         # Seat allocation on order submission if not already allocated
         has_seats = current_session.seat_allocations.filter(status='ACTIVE').exists()
@@ -2586,6 +2590,7 @@ def api_group_member_remove(request, table_number, member_id):
     })
 
 
+@require_POST
 def customer_leave_group(request, table_number):
     """Allows a member to leave their current group."""
     table = get_dining_table_or_404(request, table_number, is_active=True)
@@ -2655,8 +2660,10 @@ def customer_request_bill(request, table_number, session_token):
         getattr(table, 'restaurant', None)
         or getattr(session, 'restaurant', None)
         or (first_ord.server.restaurant if (first_ord and first_ord.server and first_ord.server.restaurant) else None)
-        or Restaurant.objects.filter(status=Restaurant.RestaurantStatus.ACTIVE).first()
     )
+    if not restaurant:
+        messages.error(request, "Unable to determine restaurant for this session.")
+        return redirect('tables:customer_order', table_number=table.table_number)
     if restaurant:
         if getattr(table, 'restaurant', None) is None:
             table.restaurant = restaurant
@@ -2808,21 +2815,36 @@ def customer_pay_bill(request, table_number, session_token):
 
         payment_method = request.POST.get('payment_method', Payment.PaymentMethod.UPI)
         split_type = request.POST.get('split_type', 'FULL')
-        try:
-            amount = Decimal(request.POST.get('amount', str(invoice.balance_due)))
-        except (ValueError, TypeError):
-            amount = invoice.balance_due
+        if payment_method not in Payment.PaymentMethod.values:
+            messages.error(request, "Invalid payment method.")
+            return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
 
-        amount = max(Decimal('1.00'), min(amount, invoice.balance_due))
+        is_staff_actor = bool(
+            request.user.is_authenticated and (
+                request.user.is_superuser or (
+                    getattr(request.user, 'role', None) != User.Role.CUSTOMER
+                    and (invoice.restaurant_id or table.restaurant_id)
+                    and getattr(request.user, 'restaurant_id', None) == (invoice.restaurant_id or table.restaurant_id)
+                )
+            )
+        )
+        if payment_method in [Payment.PaymentMethod.CASH, Payment.PaymentMethod.CARD] and not is_staff_actor:
+            messages.error(request, "Cash and counter card payments must be recorded by restaurant staff.")
+            return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
 
-        # Fail-closed check for ONLINE gateway payments (must carry verified HMAC signature)
-        from billing.razorpay_service import verify_razorpay_payment_signature
+        # Fail-closed check for gateway payments
+        from billing.razorpay_service import verify_razorpay_payment_signature, is_razorpay_configured
         rp_order_id = (request.POST.get('razorpay_order_id') or '').strip()
         rp_payment_id = (request.POST.get('razorpay_payment_id') or '').strip()
         rp_signature = (request.POST.get('razorpay_signature') or '').strip()
+        requires_gateway_sig = (
+            payment_method == Payment.PaymentMethod.ONLINE
+            or bool(rp_payment_id or rp_signature)
+            or (is_razorpay_configured() and not is_staff_actor)
+        )
         sig_verified = False
 
-        if payment_method == Payment.PaymentMethod.ONLINE or rp_payment_id or rp_signature:
+        if requires_gateway_sig:
             if not verify_razorpay_payment_signature(rp_order_id, rp_payment_id, rp_signature):
                 messages.error(request, "Online payment could not be verified. Please complete gateway checkout or pay at the cashier counter.")
                 return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
@@ -2831,25 +2853,43 @@ def customer_pay_bill(request, table_number, session_token):
         else:
             tx_ref = request.POST.get('tx_ref', f"ONLINE-{uuid_str()[:8].upper()}")
 
-        Payment.objects.create(
-            restaurant=invoice.restaurant or table.restaurant or session.restaurant,
-            invoice=invoice,
-            payment_method=payment_method,
-            amount=amount,
-            tendered_amount=amount,
-            change_returned=Decimal('0.00'),
-            transaction_reference=tx_ref,
-            gateway_provider='RAZORPAY' if sig_verified else '',
-            gateway_order_id=rp_order_id[:120],
-            gateway_payment_id=rp_payment_id[:120],
-            gateway_signature_verified=sig_verified,
-            status=Payment.Status.COMPLETED,
-            paid_by_name=member_name,
-            split_type=split_type,
-            allocated_member=current_member
-        )
+        with transaction.atomic():
+            locked_invoice = Invoice.objects.select_for_update().get(id=invoice.id)
+            if locked_invoice.status == Invoice.Status.MERGED or locked_invoice.consolidated_bill_id:
+                messages.error(request, "This bill has been merged into a consolidated invoice.")
+                return redirect('tables:customer_shop', table_number=table.table_number)
+            if locked_invoice.balance_due <= Decimal('0.00'):
+                messages.info(request, "This bill is already fully settled.")
+                return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
+            if rp_payment_id and Payment.objects.filter(gateway_payment_id=rp_payment_id).exists():
+                messages.info(request, "This payment reference was already recorded.")
+                return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
 
-        invoice.recalculate(save=True)
+            try:
+                amount = Decimal(request.POST.get('amount', str(locked_invoice.balance_due)))
+            except Exception:
+                amount = locked_invoice.balance_due
+            amount = min(max(Decimal('0.01'), amount), locked_invoice.balance_due)
+
+            Payment.objects.create(
+                restaurant=locked_invoice.restaurant or table.restaurant or session.restaurant,
+                invoice=locked_invoice,
+                payment_method=payment_method,
+                amount=amount,
+                tendered_amount=amount,
+                change_returned=Decimal('0.00'),
+                transaction_reference=tx_ref,
+                gateway_provider='RAZORPAY' if sig_verified else '',
+                gateway_order_id=rp_order_id[:120],
+                gateway_payment_id=rp_payment_id[:120],
+                gateway_signature_verified=sig_verified,
+                status=Payment.Status.COMPLETED,
+                paid_by_name=member_name,
+                split_type=split_type,
+                allocated_member=current_member
+            )
+            locked_invoice.recalculate(save=True)
+            invoice = locked_invoice
 
         broadcast_group_cart_update(
             session.session_token,
@@ -3094,7 +3134,7 @@ def api_customer_shop_live(request, table_number):
                 'status': it.status,
                 'status_display': it.get_status_display(),
                 'is_cancelled': it.is_cancelled,
-                'can_cancel': it.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED, OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING],
+                'can_cancel': (not ord_obj.has_cooking_started and it.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]),
                 'special_notes': it.special_notes,
             })
         orders_data.append({
@@ -3102,12 +3142,14 @@ def api_customer_shop_live(request, table_number):
             'order_number': ord_obj.order_number,
             'status': ord_obj.status,
             'status_display': ord_obj.get_status_display(),
+            'badge_class': ord_obj.badge_class,
             'step_index': ord_obj.customer_stage_index,
             'tracking_url': f"/tables/{table.table_number}/order/{ord_obj.id}/status/",
             'total_amount': str(ord_obj.total_amount),
             'items_count': ord_obj.total_items,
             'created_at': ord_obj.created_at.strftime('%I:%M %p'),
-            'can_cancel': ord_obj.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED],
+            'cooking_started': ord_obj.has_cooking_started,
+            'can_cancel': ord_obj.can_customer_cancel,
             'items': items_data,
             'batches': serialize_order_live_payload(ord_obj).get('batches', []),
         })
@@ -3170,7 +3212,9 @@ def _verify_order_session_access(request, table, order):
     session = order.session
     user = getattr(request, 'user', None)
     if user and getattr(user, 'is_authenticated', False):
-        if user.is_superuser or getattr(user, 'restaurant_id', None) == table.restaurant_id:
+        if user.is_superuser:
+            return True, session.session_token if session else None
+        if getattr(user, 'role', None) != User.Role.CUSTOMER and table.restaurant_id and getattr(user, 'restaurant_id', None) == table.restaurant_id:
             return True, session.session_token if session else None
     if not session:
         return False, None
@@ -3210,7 +3254,7 @@ def customer_order_status(request, table_number, order_id):
     cancelled_items = [it for it in all_items if it.is_cancelled]
     batches = order.batches.prefetch_related('items__menu_item').all().order_by('batch_number')
 
-    can_cancel_order = order.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED] and len(active_items) > 0
+    can_cancel_order = order.can_customer_cancel
 
     can_close_session = False
     if session:
@@ -3322,7 +3366,9 @@ def customer_cancel_item(request, table_number, order_id, item_id):
         return redirect('tables:customer_order_status', table_number=table.table_number, order_id=order.id)
 
     with transaction.atomic():
-        if item.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]:
+        order = Order.objects.select_for_update().get(id=order.id)
+        item = OrderItem.objects.select_for_update().get(id=item.id, order=order)
+        if not order.has_cooking_started and item.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]:
             item.status = OrderItem.ItemStatus.CANCELLED
             item.cancelled_at = timezone.now()
             item.cancellation_reason = reason
@@ -3390,47 +3436,20 @@ def customer_cancel_item(request, table_number, order_id, item_id):
                 })
             messages.success(request, success_msg)
 
-        elif item.status in [OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING]:
-            item.status = OrderItem.ItemStatus.CANCELLATION_REQUESTED
-            item.cancellation_reason = reason
-            item.cancelled_by = f"Customer ({order.session.session_name if order.session else 'Guest'})"
-            item.save(update_fields=['status', 'cancellation_reason', 'cancelled_by'])
-
-            order.has_unseen_cancellation = True
-            order.save(update_fields=['has_unseen_cancellation'])
-
-            OrderCancellationLog.objects.create(
-                order=order,
-                order_item=item,
-                cancellation_type=OrderCancellationLog.CancellationType.ITEM,
-                item_name=item.menu_item.name,
-                quantity=item.quantity,
-                amount_deducted=item.original_total_price,
-                reason=reason,
-                requested_by=f"Customer ({order.session.session_name if order.session else 'Guest'})",
-                status=OrderCancellationLog.LogStatus.REQUESTED
-            )
-
-            req_msg = f"Preparation has already started for {item.menu_item.name}. A cancellation request has been sent to kitchen staff for confirmation."
-            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({
-                    'success': True,
-                    'requested': True,
-                    'message': req_msg,
-                    'item_id': item.id,
-                    'item_status': item.status
-                })
-            messages.info(request, req_msg)
-
         else:
-            err_msg = f"{item.menu_item.name} is {item.get_status_display()} and cannot be cancelled online. Please speak to your server."
+            err_msg = (
+                f"Cooking has already started for Order #{order.order_number}. Items can no longer be cancelled."
+                if order.has_cooking_started or item.status in [OrderItem.ItemStatus.COOKING, OrderItem.ItemStatus.PREPARING]
+                else f"{item.menu_item.name} is {item.get_status_display()} and cannot be cancelled online. Please speak to your server."
+            )
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'message': err_msg})
+                return JsonResponse({'success': False, 'message': err_msg}, status=400)
             messages.error(request, err_msg)
 
     return _get_cancel_redirect(request, table, order)
 
 
+@require_POST
 def customer_cancel_order(request, table_number, order_id):
     """
     Cancel entire order for this customer group.
@@ -3451,15 +3470,23 @@ def customer_cancel_order(request, table_number, order_id):
         messages.warning(request, f"Order #{order.order_number} is already {order.get_status_display()}.")
         return redirect('tables:customer_order_status', table_number=table.table_number, order_id=order.id)
 
+    if order.has_cooking_started:
+        err_msg = f"Cooking has already started for Order #{order.order_number}. Cancellation is no longer available."
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': err_msg}, status=400)
+        messages.error(request, err_msg)
+        return _get_cancel_redirect(request, table, order)
+
     reason = request.POST.get('reason', 'Cancelled entire order by customer').strip() or 'Cancelled entire order by customer'
     prev_order_status = order.status
 
     with transaction.atomic():
+        order = Order.objects.select_for_update().get(id=order.id)
         has_cooking = False
         cancelled_count = 0
         total_deducted = Decimal('0.00')
 
-        for item in order.items.exclude(status__in=[OrderItem.ItemStatus.CANCELLED, OrderItem.ItemStatus.UNAVAILABLE]):
+        for item in order.items.select_for_update().exclude(status__in=[OrderItem.ItemStatus.CANCELLED, OrderItem.ItemStatus.UNAVAILABLE]):
             if item.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]:
                 item.status = OrderItem.ItemStatus.CANCELLED
                 item.cancelled_at = timezone.now()
@@ -3539,6 +3566,7 @@ def customer_cancel_order(request, table_number, order_id):
     return _get_cancel_redirect(request, table, order)
 
 
+@require_POST
 def customer_close_session(request, table_number):
     """
     Leave Table & Close Session option:
@@ -3568,8 +3596,8 @@ def customer_close_session(request, table_number):
         messages.info(request, "Your table session is already closed.")
         return redirect('tables:customer_thank_you', table_number=table.table_number)
 
-    # Check if there is unpaid balance on active orders
-    if session.balance_due > Decimal('0.00') and session.has_active_orders:
+    # Block closing whenever an unpaid balance exists
+    if session.balance_due > Decimal('0.00'):
         messages.warning(request, f"Please settle your remaining bill of ₹{session.balance_due:.2f} before closing your session, or request your server for assistance.")
         return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
 
@@ -3809,7 +3837,8 @@ def table_verify_location(request, table_number):
 
     method = (data.get('method') or 'gps').strip().lower()
 
-    # Check sliding window verification attempt rate limit per guest session (last 15 minutes)
+    # Check sliding window verification attempt rate limit across ALL methods (cache + session)
+    from django.core.cache import cache as dj_cache
     max_attempts = int(config.max_verification_attempts or 5)
     window_cutoff_ts = (timezone.now() - datetime.timedelta(minutes=15)).timestamp()
     sess_key = f'_qr_fail_ts_{table.id}'
@@ -3817,23 +3846,31 @@ def table_verify_location(request, table_number):
         ts for ts in (request.session.get(sess_key, []) if hasattr(request, 'session') else [])
         if ts >= window_cutoff_ts
     ]
-    if method == 'gps' and len(fail_timestamps) >= max_attempts:
+    client_ip = get_client_ip(request)
+    ip_rl_key = f"qr_verify_fail:{table.id}:{client_ip}"
+    ip_fail_count = int(dj_cache.get(ip_rl_key, 0))
+    if len(fail_timestamps) >= max_attempts or ip_fail_count >= (max_attempts * 2):
         log_qr_security_event(
             restaurant=table.restaurant,
             table=table,
             event_type=TableQRSecurityLog.EventType.RATE_LIMIT,
             request=request,
-            details=f"Exceeded {max_attempts} location attempts in 15m.",
+            details=f"Exceeded {max_attempts} verification attempts in 15m.",
         )
         return JsonResponse({
             'status': 'error',
-            'message': 'Too many failed location checks. Please ask a staff member to verify your table.',
+            'message': 'Too many failed verification checks. Please ask a staff member to verify your table.',
         }, status=429)
 
     def _record_session_fail():
         if hasattr(request, 'session'):
             fail_timestamps.append(timezone.now().timestamp())
             request.session[sess_key] = fail_timestamps
+        try:
+            dj_cache.add(ip_rl_key, 0, timeout=900)
+            dj_cache.incr(ip_rl_key)
+        except Exception:
+            dj_cache.set(ip_rl_key, ip_fail_count + 1, timeout=900)
 
     auth_obj = None
     msg = ''
@@ -3855,6 +3892,7 @@ def table_verify_location(request, table_number):
                 matched_staff = st
                 break
         if not matched_staff:
+            _record_session_fail()
             log_qr_security_event(
                 restaurant=table.restaurant,
                 table=table,
@@ -3885,6 +3923,7 @@ def table_verify_location(request, table_number):
             return JsonResponse({'status': 'error', 'message': 'NFC verification is not enabled.'}, status=403)
         nfc_uid = (data.get('nfc_uid') or '').strip()
         if not nfc_uid or not table.nfc_tag_uid or nfc_uid.lower() != table.nfc_tag_uid.strip().lower():
+            _record_session_fail()
             return JsonResponse({'status': 'error', 'message': 'NFC tag does not match this table.'}, status=403)
         auth_obj = create_table_authorization(
             request=request,

@@ -295,10 +295,12 @@ def chef_order_detail(request, order_id):
     restaurant = get_user_restaurant(request.user, request=request)
 
     order_qs = Order.objects.select_related('table', 'session', 'server').prefetch_related('items__menu_item')
-    if restaurant and not request.user.is_superuser:
+    if restaurant:
         order = get_object_or_404(order_qs, id=order_id, restaurant=restaurant)
-    else:
+    elif request.user.is_superuser:
         order = get_object_or_404(order_qs, id=order_id)
+    else:
+        raise Http404("Order not found.")
 
     items = order.items.all().order_by('created_at')
     status_history = order.status_history.all().select_related('changed_by')[:15]

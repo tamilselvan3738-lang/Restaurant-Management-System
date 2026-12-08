@@ -247,7 +247,7 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     // Initial data from server
-    const initialPairs = {{ selected_pairs|safe|default:"[]" }};
+    const initialPairs = JSON.parse("{{ selected_pairs|default:'[]'|escapejs }}");
 
     const container = document.getElementById('selectedItemsContainer');
     const placeholder = document.getElementById('emptySelectedPlaceholder');

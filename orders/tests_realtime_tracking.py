@@ -510,13 +510,21 @@ class RealTimeOrderTrackingTests(TestCase):
         self.assertLess(self.order_a.total_amount, initial_total)
         self.assertEqual(invoice.subtotal, self.order_a.subtotal)
 
-    # 14. Customer cancellation of unaccepted/accepted item vs active preparing item
+    # 14. Customer cancellation allowed before cooking start, removed & blocked once Start Cooking is clicked
     def test_14_customer_item_cancellation_and_order_totals(self):
         sess_url = reverse('tables:customer_order_status', args=[self.table_a1.table_number, self.order_a.id])
-        self.client.force_login(self.admin_a) if False else None
+        shop_url = reverse('tables:customer_shop', args=[self.table_a1.table_number])
         # Set customer cookie to authorize session A1
         self.client.cookies[f'rms_session_{self.table_a1.id}'] = self.session_a1.session_token
         it2 = self.order_a.items.get(menu_item=self.dish_2)
+
+        # Before cooking start -> Cancel options are visible on order & shop pages
+        page_before = self.client.get(sess_url)
+        self.assertEqual(page_before.status_code, 200)
+        self.assertTrue(page_before.context['can_cancel_order'])
+        shop_before = self.client.get(shop_url)
+        self.assertEqual(shop_before.status_code, 200)
+        self.assertNotContains(shop_before, 'id="shopOrderCancelWrap-%d" class="d-none"' % self.order_a.id)
 
         resp = self.client.post(
             reverse('tables:customer_cancel_item', args=[self.table_a1.table_number, self.order_a.id, it2.id]),
@@ -526,15 +534,39 @@ class RealTimeOrderTrackingTests(TestCase):
         it2.refresh_from_db()
         self.assertEqual(it2.status, OrderItem.ItemStatus.CANCELLED)
 
-        # Now start cooking remaining item -> customer cancel sends CANCELLATION_REQUESTED
+        # Now Admin/Kitchen clicks Start Cooking -> Cancel options are removed in UI, JSON, & blocked on backend
         accept_order_atomically(self.order_a.id, self.chef_a, mode='accept_and_start')
+        page_after = self.client.get(sess_url)
+        self.assertEqual(page_after.status_code, 200)
+        self.assertFalse(page_after.context['can_cancel_order'])
+        self.assertContains(page_after, 'id="cancelEntireOrderWrap" class="d-none"')
+        self.assertNotContains(page_after, 'onclick="openCancelItemModal(')
+
+        live_json = self.client.get(reverse('tables:customer_order_status_live', args=[self.table_a1.table_number, self.order_a.id])).json()
+        self.assertFalse(live_json['can_cancel'])
+        self.assertTrue(live_json['cooking_started'])
+
+        shop_live = self.client.get(reverse('tables:customer_shop_live', args=[self.table_a1.table_number])).json()
+        self.assertFalse(shop_live['orders'][0]['can_cancel'])
+
         it1 = self.order_a.items.get(menu_item=self.dish_1)
-        self.client.post(
+        resp_block_item = self.client.post(
             reverse('tables:customer_cancel_item', args=[self.table_a1.table_number, self.order_a.id, it1.id]),
             {'reason': 'Too long'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
         )
+        self.assertEqual(resp_block_item.status_code, 400)
         it1.refresh_from_db()
-        self.assertEqual(it1.status, OrderItem.ItemStatus.CANCELLATION_REQUESTED)
+        self.assertEqual(it1.status, OrderItem.ItemStatus.COOKING)
+
+        resp_block_order = self.client.post(
+            reverse('tables:customer_cancel_order', args=[self.table_a1.table_number, self.order_a.id]),
+            {'reason': 'Too long'},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(resp_block_order.status_code, 400)
+        self.order_a.refresh_from_db()
+        self.assertEqual(self.order_a.status, Order.Status.PREPARING)
 
     # 15 & 16. Cross-tenant & cross-customer-session isolation
     def test_15_16_tenant_and_customer_session_isolation(self):

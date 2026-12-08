@@ -124,12 +124,16 @@ def ensure_database_ready():
                 except Exception:
                     pass
 
-        # 2. Provision Superadmin (only assign password on initial creation unless FORCE_RESET_BOOTSTRAP_PASSWORDS=true)
+        # 2. Provision Superadmin (never use hardcoded weak fallback passwords)
+        import secrets as _sec
         reset_bootstrap_pw = os.getenv('FORCE_RESET_BOOTSTRAP_PASSWORDS', '').lower() in ('1', 'true', 'yes')
-        password = os.getenv('BOOTSTRAP_SUPERADMIN_PASSWORD', '23MCA093@t')
+        password = os.getenv('BOOTSTRAP_SUPERADMIN_PASSWORD') or ''
 
         user = User.objects.filter(normalized_username=norm, restaurant__isnull=True).first()
         is_new_super = user is None
+        if (is_new_super or reset_bootstrap_pw) and not password:
+            password = _sec.token_urlsafe(18)
+            print("[DB BOOTSTRAP] Generated one-time superadmin bootstrap password because BOOTSTRAP_SUPERADMIN_PASSWORD was not set.")
         if not user:
             user = User(
                 username=username,
@@ -139,7 +143,7 @@ def ensure_database_ready():
                 is_superuser=True,
                 is_active=True,
             )
-        if is_new_super or reset_bootstrap_pw:
+        if is_new_super or (reset_bootstrap_pw and os.getenv('BOOTSTRAP_SUPERADMIN_PASSWORD')):
             user.set_password(password)
             user.role = 'ADMIN'
             user.is_staff = True
@@ -158,12 +162,15 @@ def ensure_database_ready():
             }
         )
 
-        # 4. Provision Restaurant Admin 'tamil' (never overwrite password on existing account)
-        admin_pw = os.getenv('BOOTSTRAP_ADMIN_PASSWORD', '23MCA095@t')
+        # 4. Provision Restaurant Admin 'tamil' (never overwrite password on existing account or use hardcoded password)
+        admin_pw = os.getenv('BOOTSTRAP_ADMIN_PASSWORD') or ''
         t_user = User.objects.filter(normalized_username='tamil', restaurant=restaurant).first()
         if not t_user:
             t_user = User.objects.filter(normalized_username='tamil').first()
         is_new_t_user = t_user is None
+        if is_new_t_user and not admin_pw:
+            admin_pw = _sec.token_urlsafe(18)
+            print("[DB BOOTSTRAP] Generated one-time admin bootstrap password because BOOTSTRAP_ADMIN_PASSWORD was not set.")
         if not t_user:
             t_user = User(
                 username='tamil',

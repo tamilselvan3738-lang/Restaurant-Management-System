@@ -466,16 +466,11 @@
                                 ₹{{ item.original_total_price|floatformat:2 }}
                             </div>
 
-                            <div>
+                            <div class="item-cancel-wrap" data-item-id="{{ item.id }}">
                                 {% if item.can_cancel_direct %}
                                     <button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0.5 px-2 d-inline-flex align-items-center gap-1 text-nowrap" style="font-size: 0.71rem;"
                                             onclick="openCancelItemModal({{ item.id }}, '{{ item.menu_item.name|escapejs }}', {{ item.quantity }}, '{{ item.original_total_price|floatformat:2 }}', false)">
                                         <i class="bi bi-x-circle"></i> Cancel
-                                    </button>
-                                {% elif item.can_request_cancel %}
-                                    <button type="button" class="btn btn-outline-warning btn-sm rounded-pill py-0.5 px-2 d-inline-flex align-items-center gap-1 text-nowrap" style="font-size: 0.71rem;"
-                                            onclick="openCancelItemModal({{ item.id }}, '{{ item.menu_item.name|escapejs }}', {{ item.quantity }}, '{{ item.original_total_price|floatformat:2 }}', true)">
-                                        <i class="bi bi-clock-history"></i> Request
                                     </button>
                                 {% endif %}
                             </div>
@@ -593,12 +588,12 @@
                 </div>
                 {% endif %}
 
-                {% if can_cancel_order %}
-                <button type="button" class="btn btn-outline-danger rounded-pill w-100 py-2.5 fw-semibold text-nowrap d-flex align-items-center justify-content-center gap-2" onclick="openCancelEntireOrderModal()">
-                    <i class="bi bi-trash3"></i>
-                    <span>Cancel Entire Order</span>
-                </button>
-                {% endif %}
+                <div id="cancelEntireOrderWrap" class="{% if not can_cancel_order %}d-none{% endif %}">
+                    <button type="button" class="btn btn-outline-danger rounded-pill w-100 py-2.5 fw-semibold text-nowrap d-flex align-items-center justify-content-center gap-2" onclick="openCancelEntireOrderModal()">
+                        <i class="bi bi-trash3"></i>
+                        <span>Cancel Entire Order</span>
+                    </button>
+                </div>
 
                 {% if can_close_session %}
                 <button type="button" class="btn btn-outline-secondary rounded-pill w-100 py-2.5 fw-bold d-flex align-items-center justify-content-center gap-2" onclick="openCloseSessionModal()">
@@ -795,6 +790,24 @@
                 }
             }
 
+            // Immediately remove/hide Cancel controls once Admin/Kitchen clicks Start Cooking
+            const cancelEntireWrap = document.getElementById('cancelEntireOrderWrap');
+            if (cancelEntireWrap) {
+                cancelEntireWrap.classList.toggle('d-none', !data.can_cancel);
+                if (!data.can_cancel) {
+                    const orderModalEl = document.getElementById('cancelEntireOrderModal');
+                    if (orderModalEl && window.bootstrap && bootstrap.Modal) {
+                        const inst = bootstrap.Modal.getInstance(orderModalEl);
+                        if (inst) inst.hide();
+                    }
+                    const itemModalEl = document.getElementById('cancelItemModal');
+                    if (itemModalEl && window.bootstrap && bootstrap.Modal) {
+                        const inst = bootstrap.Modal.getInstance(itemModalEl);
+                        if (inst) inst.hide();
+                    }
+                }
+            }
+
             // Delay notice
             const delayBox = document.getElementById('delayAlertBox');
             const delayTxt = document.getElementById('delayReasonText');
@@ -835,10 +848,11 @@
             if (servedBox) servedBox.classList.toggle('d-none', !showServed);
 
             if (data.assigned_waiter_name) {
+                const safeWaiter = String(data.assigned_waiter_name).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
                 const readyW = document.getElementById('readyWaiterInfo');
-                if (readyW) readyW.innerHTML = `Assigned server: <strong>${data.assigned_waiter_name}</strong>`;
+                if (readyW) readyW.innerHTML = `Assigned server: <strong>${safeWaiter}</strong>`;
                 const outW = document.getElementById('outForServingText');
-                if (outW) outW.innerHTML = `<strong>${data.assigned_waiter_name}</strong> is on the way to your table with your dishes.`;
+                if (outW) outW.innerHTML = `<strong>${safeWaiter}</strong> is on the way to your table with your dishes.`;
             }
 
             if (showReady) {
@@ -883,6 +897,10 @@
                     if (it.is_cancelled) {
                         const row = document.getElementById(`item-row-${it.id}`);
                         if (row) row.classList.add('cancelled-item');
+                    }
+                    const itemCancelWrap = document.querySelector(`.item-cancel-wrap[data-item-id="${it.id}"]`);
+                    if (itemCancelWrap && !it.can_cancel) {
+                        itemCancelWrap.classList.add('d-none');
                     }
                 });
             }

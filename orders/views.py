@@ -506,11 +506,13 @@ def api_poll_extra_food(request):
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def order_pos(request):
     return redirect('tables:floor_plan')
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
 def order_pos_submit(request):
     return redirect('tables:floor_plan')
 

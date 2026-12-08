@@ -152,6 +152,13 @@ class AdminReport(models.Model):
 
     report_id = models.CharField(max_length=30, unique=True, editable=False)
     submitted_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='submitted_reports')
+    restaurant = models.ForeignKey(
+        'accounts.Restaurant',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admin_reports',
+    )
     report_type = models.CharField(max_length=30, choices=ReportType.choices, default=ReportType.GENERAL)
     title = models.CharField(max_length=200)
     description = models.TextField()
@@ -253,3 +260,62 @@ class AccountStatusAuditLog(models.Model):
 
     def __str__(self):
         return f"[{self.get_action_display()}] on {self.target_user.username} by {self.performed_by} at {self.created_at}"
+
+
+class SecurityAuditLog(models.Model):
+    """Centralized audit trail for security, RBAC, administrative, backup, and financial operations."""
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='security_audit_logs',
+    )
+    restaurant = models.ForeignKey(
+        'accounts.Restaurant',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='security_audit_logs',
+    )
+    action = models.CharField(max_length=80, db_index=True)
+    target_type = models.CharField(max_length=80, blank=True, default='')
+    target_id = models.CharField(max_length=80, blank=True, default='')
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    details = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['action', 'created_at']),
+            models.Index(fields=['restaurant', 'created_at']),
+        ]
+
+    @classmethod
+    def log_event(cls, request, action, target_type='', target_id='', restaurant=None, details=''):
+        try:
+            if not SystemSetting.get_settings().enable_audit_logging:
+                return None
+            from accounts.security_utils import get_trusted_client_ip
+            ip_addr = get_trusted_client_ip(request) if request else None
+            if ip_addr == 'unknown':
+                ip_addr = None
+            actor = getattr(request, 'user', None) if request else None
+            if actor and not getattr(actor, 'is_authenticated', False):
+                actor = None
+            resolved_rest = restaurant or getattr(request, 'restaurant', None) or (getattr(actor, 'restaurant', None) if actor else None)
+            return cls.objects.create(
+                actor=actor,
+                restaurant=resolved_rest,
+                action=str(action)[:80],
+                target_type=str(target_type)[:80],
+                target_id=str(target_id)[:80],
+                ip_address=ip_addr,
+                details=str(details)[:1000],
+            )
+        except Exception:
+            return None
+
+    def __str__(self):
+        return f"[{self.action}] {self.target_type}:{self.target_id} by {self.actor_id}"

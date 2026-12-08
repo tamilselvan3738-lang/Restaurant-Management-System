@@ -8,6 +8,7 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
 from django.conf import settings
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.http import FileResponse, Http404
 from django.db.models import Sum, Count, Q
 from django.core.paginator import Paginator
@@ -23,7 +24,7 @@ from restaurant_management.file_security import validate_image_file
 from tables.models import DiningTable, CustomerSession, ServiceRequest
 from orders.models import Order
 from billing.models import Payment, Invoice, BillRequest
-from .models import RestaurantConfig, AdminReport, SystemSetting, AccountStatusAuditLog
+from .models import RestaurantConfig, AdminReport, SystemSetting, AccountStatusAuditLog, SecurityAuditLog
 from .forms import (
     AdminCreationForm, AdminEditForm,
     RestaurantDetailsForm, RestaurantStatusForm,
@@ -209,7 +210,17 @@ def admin_reset_password(request, user_id):
         form = SetPasswordForm(admin_user, request.POST)
         if form.is_valid():
             form.save()
-            messages.success(request, f"Password for '{admin_user.username}' reset successfully.")
+            admin_user.logout_all_devices()
+            invalidate_user_sessions([admin_user.id])
+            SecurityAuditLog.log_event(
+                request,
+                action='ADMIN_PASSWORD_RESET',
+                target_type='User',
+                target_id=admin_user.id,
+                restaurant=admin_user.restaurant,
+                details=f"SuperAdmin reset password and revoked active sessions for @{admin_user.username}.",
+            )
+            messages.success(request, f"Password for '{admin_user.username}' reset and active sessions signed out.")
             return redirect('superadmin:admin_list')
     else:
         form = SetPasswordForm(admin_user)
@@ -355,7 +366,9 @@ def admin_toggle_status(request, user_id):
         )
 
     next_url = request.POST.get('next') or request.GET.get('next')
-    if next_url and next_url.startswith('/'):
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
         return redirect(next_url)
     return redirect('superadmin:admin_list')
 
@@ -427,6 +440,13 @@ def admin_delete(request, user_id):
                     request,
                     f"Administrator '{admin_name}' (@{admin_username}) and {emp_count} associated employee account(s) have been permanently deleted."
                 )
+            SecurityAuditLog.log_event(
+                request,
+                action='ADMIN_PERMANENT_DELETE',
+                target_type='User',
+                target_id=user_id,
+                details=f"Deleted admin @{admin_username}, restaurant_deleted={restaurant_deleted}, employees_deleted={emp_count}.",
+            )
             logger.info(
                 "Superadmin %s permanently deleted admin %s, restaurant %s (deleted=%s), and %d associated employees.",
                 request.user.username,
@@ -440,7 +460,9 @@ def admin_delete(request, user_id):
             messages.error(request, f"Error permanently deleting administrator: {str(e)}")
 
         next_url = request.POST.get('next') or request.GET.get('next')
-        if next_url and next_url.startswith('/'):
+        if next_url and url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
             return redirect(next_url)
         return redirect('superadmin:admin_list')
 
@@ -585,6 +607,11 @@ def restaurant_edit(request, restaurant_id):
         plan = request.POST.get('plan', restaurant.plan)
         suspension_reason = request.POST.get('suspension_reason', '')
 
+        if status not in Restaurant.RestaurantStatus.values:
+            status = restaurant.status
+        if plan not in Restaurant.SubscriptionPlan.values:
+            plan = restaurant.plan
+
         if name:
             restaurant.name = name
         restaurant.address = address
@@ -665,10 +692,24 @@ def restaurant_toggle_status(request, restaurant_id):
 def view_as_restaurant(request, restaurant_id):
     """
     Enters Super Admin "View as Restaurant" mode.
-    Sets the target restaurant in session, audits the action, and redirects to dashboard.
+    Sets the target restaurant in session, rotates session key, audits the action, and redirects to dashboard.
     """
+    import time
     restaurant = get_object_or_404(Restaurant, id=restaurant_id)
+    try:
+        request.session.cycle_key()
+    except Exception:
+        pass
     request.session['impersonate_restaurant_id'] = restaurant.id
+    request.session['impersonate_started_at'] = int(time.time())
+    SecurityAuditLog.log_event(
+        request,
+        action='IMPERSONATION_START',
+        target_type='Restaurant',
+        target_id=restaurant.id,
+        restaurant=restaurant,
+        details=f"SuperAdmin started View-as-Restaurant session for {restaurant.name} ({restaurant.code}).",
+    )
     messages.success(
         request,
         f"You are now viewing the system as '{restaurant.name}' ({restaurant.code}). All pages will reflect this tenant."
@@ -681,7 +722,16 @@ def exit_view_as_restaurant(request):
     """
     Exits Super Admin "View as Restaurant" mode and returns to global Super Admin view.
     """
-    request.session.pop('impersonate_restaurant_id', None)
+    imp_id = request.session.pop('impersonate_restaurant_id', None)
+    request.session.pop('impersonate_started_at', None)
+    if imp_id:
+        SecurityAuditLog.log_event(
+            request,
+            action='IMPERSONATION_EXIT',
+            target_type='Restaurant',
+            target_id=imp_id,
+            details=f"SuperAdmin exited View-as-Restaurant session ({imp_id}).",
+        )
     messages.info(request, "Exited View as Restaurant mode. You are back in Super Admin global management.")
     return redirect('superadmin:restaurant_list')
 
@@ -804,9 +854,10 @@ def report_create(request):
         if form.is_valid():
             report = form.save(commit=False)
             report.submitted_by = request.user
+            report.restaurant = getattr(request.user, 'restaurant', None)
             report.save()
             messages.success(request, f"Report {report.report_id} submitted to Super Admin successfully.")
-            if request.user.is_superuser or request.user.role == User.Role.ADMIN:
+            if request.user.is_superuser:
                 return redirect('superadmin:report_list')
             return redirect('dashboard:index')
     else:
@@ -854,7 +905,12 @@ def switch_currency(request):
         config.save()
         curr_label = 'Rupees (₹ INR)' if target_currency == '₹' else ('Dollars ($ USD)' if target_currency == '$' else target_currency)
         messages.success(request, f"Currency switched to {curr_label}. All menu prices, bills, POS, and dashboards now display in {target_currency}.")
-    return redirect(request.META.get('HTTP_REFERER') or 'superadmin:general_settings')
+    referer = request.META.get('HTTP_REFERER')
+    if referer and url_has_allowed_host_and_scheme(
+        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(referer)
+    return redirect('superadmin:general_settings')
 
 
 @super_admin_required
@@ -872,6 +928,20 @@ def security_settings(request):
     return render(request, 'superadmin/settings_security.html', {'form': form, 'settings': settings_obj})
 
 
+def _get_backup_fernet():
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+    raw_key = getattr(settings, 'BACKUP_ENCRYPTION_KEY', '') or os.getenv('BACKUP_ENCRYPTION_KEY', '')
+    if raw_key:
+        try:
+            return Fernet(raw_key.encode('utf-8'))
+        except Exception:
+            pass
+    digest = hashlib.sha256(f"growwpark-backup:{settings.SECRET_KEY}".encode('utf-8')).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
 @super_admin_required
 def backup_settings(request):
     settings_obj = SystemSetting.get_settings()
@@ -885,21 +955,36 @@ def backup_settings(request):
             db_source = settings.DATABASES['default'].get('NAME', '')
 
             try:
+                fernet = _get_backup_fernet()
                 if 'sqlite' in db_engine and os.path.exists(db_source):
-                    backup_file = backup_dir / f"db_backup_{timestamp}.sqlite3"
-                    shutil.copy2(db_source, backup_file)
+                    raw_bytes = open(db_source, 'rb').read()
+                    backup_file = backup_dir / f"db_backup_{timestamp}.sqlite3.enc"
+                    backup_file.write_bytes(fernet.encrypt(raw_bytes))
                     created_name = backup_file.name
                 else:
-                    # Generic / PostgreSQL export using Django dumpdata
+                    # PostgreSQL / generic export excluding live sessions and OTP challenges
+                    import io
                     from django.core.management import call_command
-                    backup_file = backup_dir / f"db_backup_{timestamp}.json"
-                    with open(backup_file, 'w', encoding='utf-8') as f:
-                        call_command('dumpdata', exclude=['contenttypes', 'auth.permission'], stdout=f)
+                    buf = io.StringIO()
+                    call_command(
+                        'dumpdata',
+                        exclude=['contenttypes', 'auth.permission', 'sessions.session', 'accounts.passwordresetotp'],
+                        stdout=buf,
+                    )
+                    backup_file = backup_dir / f"db_backup_{timestamp}.json.enc"
+                    backup_file.write_bytes(fernet.encrypt(buf.getvalue().encode('utf-8')))
                     created_name = backup_file.name
 
                 settings_obj.last_backup_date = timezone.now()
                 settings_obj.save(update_fields=['last_backup_date'])
-                messages.success(request, f"New database snapshot created successfully: {created_name}")
+                SecurityAuditLog.log_event(
+                    request,
+                    action='BACKUP_CREATED',
+                    target_type='DatabaseBackup',
+                    target_id=created_name,
+                    details=f"Encrypted database backup created: {created_name}",
+                )
+                messages.success(request, f"Encrypted database snapshot created successfully: {created_name}")
             except Exception as e:
                 logger.error("Database backup creation failed: %s", e)
                 messages.error(request, f"Backup creation failed: {e}")
@@ -914,10 +999,16 @@ def backup_settings(request):
     else:
         form = BackupSettingsForm(instance=settings_obj)
 
-    # List recent backup snapshots (supporting both .sqlite3 and .json)
+    # List recent backup snapshots (supporting encrypted .enc as well as legacy .sqlite3 / .json)
     recent_backups = []
     if backup_dir.exists():
-        for f in list(backup_dir.glob('*.sqlite3')) + list(backup_dir.glob('*.json')):
+        files = (
+            list(backup_dir.glob('*.sqlite3.enc'))
+            + list(backup_dir.glob('*.json.enc'))
+            + list(backup_dir.glob('*.sqlite3'))
+            + list(backup_dir.glob('*.json'))
+        )
+        for f in files:
             recent_backups.append({
                 'name': f.name,
                 'size_kb': round(f.stat().st_size / 1024, 1),
@@ -938,7 +1029,7 @@ def download_backup(request, filename):
     if clean_filename != filename:
         raise Http404("Invalid backup filename.")
 
-    allowed_exts = ('.sqlite3', '.json', '.sql')
+    allowed_exts = ('.sqlite3.enc', '.json.enc', '.sqlite3', '.json', '.sql')
     if not any(clean_filename.endswith(ext) for ext in allowed_exts) or not clean_filename.startswith('db_backup_'):
         raise Http404("Invalid backup snapshot.")
 
@@ -954,6 +1045,13 @@ def download_backup(request, filename):
     if not backup_path.exists() or not backup_path.is_file():
         raise Http404("Backup snapshot not found.")
 
+    SecurityAuditLog.log_event(
+        request,
+        action='BACKUP_DOWNLOADED',
+        target_type='DatabaseBackup',
+        target_id=clean_filename,
+        details=f"SuperAdmin downloaded database backup: {clean_filename}",
+    )
     return FileResponse(open(backup_path, 'rb'), as_attachment=True, filename=clean_filename)
 
 

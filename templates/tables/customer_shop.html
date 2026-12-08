@@ -468,7 +468,7 @@
                                 </span>
                             </div>
                             <div class="ms-auto flex-shrink-0">
-                                <span class="badge bg-{{ ord.badge_class }} rounded-pill px-2.5 py-1" style="font-size: 0.72rem;">{{ ord.get_status_display }}</span>
+                                <span id="shopOrderBadge-{{ ord.id }}" class="badge bg-{{ ord.badge_class }} rounded-pill px-2.5 py-1" style="font-size: 0.72rem;">{{ ord.get_status_display }}</span>
                             </div>
                         </div>
                     </div>
@@ -503,7 +503,7 @@
                                             <span class="fw-semibold text-secondary font-monospace">₹{{ it.unit_price }} each</span>
                                             <span class="text-secondary opacity-40">&bull;</span>
                                             <span class="text-secondary">Prep:</span>
-                                            <span class="badge bg-secondary-subtle text-dark border px-1.5 py-0.5 rounded-pill" style="font-size: 0.66rem;">
+                                            <span id="shopItemBadge-{{ it.id }}" class="badge bg-secondary-subtle text-dark border px-1.5 py-0.5 rounded-pill" style="font-size: 0.66rem;">
                                                 {{ it.get_status_display }}
                                             </span>
                                         </div>
@@ -534,16 +534,11 @@
                                         </span>
                                     </div>
 
-                                    <div>
-                                        {% if it.status == 'PENDING' %}
+                                    <div class="shop-item-cancel-wrap" data-item-id="{{ it.id }}">
+                                        {% if it.can_cancel_direct %}
                                             <button type="button" class="btn btn-outline-danger btn-sm py-1 px-2.5 rounded-pill text-nowrap d-inline-flex align-items-center gap-1 fw-semibold shadow-xs" style="font-size: 0.7rem;" onclick="openCancelItemModal({{ ord.id }}, {{ it.id }}, '{{ it.menu_item.name|escapejs }}', false)">
                                                 <i class="bi bi-x-circle" style="font-size: 0.75rem;"></i>
                                                 <span>Cancel Item</span>
-                                            </button>
-                                        {% elif it.status == 'COOKING' %}
-                                            <button type="button" class="btn btn-outline-warning btn-sm py-1 px-2.5 rounded-pill text-nowrap d-inline-flex align-items-center gap-1 fw-semibold shadow-xs" style="font-size: 0.7rem;" onclick="openCancelItemModal({{ ord.id }}, {{ it.id }}, '{{ it.menu_item.name|escapejs }}', true)">
-                                                <i class="bi bi-hourglass-split" style="font-size: 0.75rem;"></i>
-                                                <span>Request Cancel</span>
                                             </button>
                                         {% endif %}
                                     </div>
@@ -560,12 +555,12 @@
                             </div>
                             <div class="d-flex align-items-center gap-2.5 flex-shrink-0">
                                 <span class="fw-bold fs-5 text-primary font-monospace text-nowrap">₹{{ ord.total_amount }}</span>
-                                {% if ord.status not in 'COMPLETED,CANCELLED' %}
-                                <button type="button" class="btn btn-sm btn-outline-danger py-1 px-3 rounded-pill text-nowrap fw-semibold d-inline-flex align-items-center gap-1 shadow-xs" style="font-size: 0.75rem;" onclick="openCancelOrderModal({{ ord.id }}, '{{ ord.order_number }}')">
-                                    <i class="bi bi-x-circle"></i>
-                                    <span>Cancel Order</span>
-                                </button>
-                                {% endif %}
+                                <span id="shopOrderCancelWrap-{{ ord.id }}" class="{% if not ord.can_customer_cancel %}d-none{% endif %}">
+                                    <button type="button" class="btn btn-sm btn-outline-danger py-1 px-3 rounded-pill text-nowrap fw-semibold d-inline-flex align-items-center gap-1 shadow-xs" style="font-size: 0.75rem;" onclick="openCancelOrderModal({{ ord.id }}, '{{ ord.order_number }}')">
+                                        <i class="bi bi-x-circle"></i>
+                                        <span>Cancel Order</span>
+                                    </button>
+                                </span>
                             </div>
                         </div>
                     </div>
@@ -828,7 +823,7 @@
                                 window.location.href = `/tables/${tableNumber}/order/?switch=1&removed=1`;
                                 return;
                             }
-                        } else if (payload.event_type === 'order_submitted' || payload.event_type === 'cart_updated') {
+                        } else if (['order_submitted', 'cart_updated', 'order_accepted', 'cooking_started', 'order_status_updated', 'item_cancelled', 'order_cancelled', 'order_ready'].includes(payload.event_type)) {
                             pollShopLive();
                         }
                     } catch (err) {
@@ -914,6 +909,29 @@
                     if (balEl) balEl.textContent = '₹' + data.balance_due;
                 }
 
+                // 5. Hide Cancel Order / Cancel Item buttons immediately once Admin/Kitchen starts cooking
+                if (Array.isArray(data.orders)) {
+                    data.orders.forEach(ord => {
+                        const ordBadge = document.getElementById(`shopOrderBadge-${ord.id}`);
+                        if (ordBadge && ord.status_display) {
+                            ordBadge.textContent = ord.status_display;
+                            if (ord.badge_class) ordBadge.className = `badge bg-${ord.badge_class} rounded-pill px-2.5 py-1`;
+                        }
+                        const ordCancelWrap = document.getElementById(`shopOrderCancelWrap-${ord.id}`);
+                        if (ordCancelWrap) {
+                            ordCancelWrap.classList.toggle('d-none', !ord.can_cancel);
+                        }
+                        if (Array.isArray(ord.items)) {
+                            ord.items.forEach(it => {
+                                const itBadge = document.getElementById(`shopItemBadge-${it.id}`);
+                                if (itBadge && it.status_display) itBadge.textContent = it.status_display;
+                                const itWrap = document.querySelector(`.shop-item-cancel-wrap[data-item-id="${it.id}"]`);
+                                if (itWrap && !it.can_cancel) itWrap.classList.add('d-none');
+                            });
+                        }
+                    });
+                }
+
                 // Update live bill request status banner if present
                 if (data.bill_request) {
                     const br = data.bill_request;
@@ -928,14 +946,16 @@
                         if (br.status === 'ACCEPTED') {
                             title.innerHTML = '<i class="bi bi-person-check-fill text-primary me-1"></i> Request Accepted!';
                         } else if (br.status === 'BILL_GENERATED') {
-                            title.innerHTML = `<i class="bi bi-file-earmark-check-fill text-info me-1"></i> Bill Generated (₹${br.total_amount})`;
+                            const safeAmt = String(br.total_amount ?? '0.00').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+                            title.innerHTML = `<i class="bi bi-file-earmark-check-fill text-info me-1"></i> Bill Generated (₹${safeAmt})`;
                         } else if (br.status === 'PAID' || br.status === 'COMPLETED') {
                             title.innerHTML = '<i class="bi bi-check-circle-fill text-success me-1"></i> Bill Paid!';
                         }
                     }
                     if (msg) {
                         if (br.status === 'ACCEPTED') {
-                            msg.innerHTML = `Accepted by <strong>${br.accepted_by || 'Staff'}</strong>. Staff is on the way to your table with the bill.`;
+                            const safeAcceptedBy = String(br.accepted_by || 'Staff').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+                            msg.innerHTML = `Accepted by <strong>${safeAcceptedBy}</strong>. Staff is on the way to your table with the bill.`;
                         } else if (br.status === 'BILL_GENERATED') {
                             msg.textContent = 'Your final invoice is ready. Staff will bring your receipt shortly.';
                         } else if (br.status === 'PAID' || br.status === 'COMPLETED') {

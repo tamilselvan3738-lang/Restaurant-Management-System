@@ -39,7 +39,10 @@ def _is_valid_customer_session(table_number, session_token):
     if not session_token:
         return False
     from tables.models import CustomerSession
-    qs = CustomerSession.objects.filter(session_token=session_token)
+    qs = CustomerSession.objects.filter(
+        session_token=session_token,
+        status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED],
+    )
     if table_number:
         qs = qs.filter(table__table_number__iexact=table_number)
     return qs.exists()
@@ -174,7 +177,14 @@ def _is_valid_queue_token(queue_token):
     if not queue_token:
         return False
     from tables.models import TableWaitingQueue
-    return TableWaitingQueue.objects.filter(queue_token=queue_token).exists()
+    return TableWaitingQueue.objects.filter(
+        queue_token=queue_token,
+        status__in=[
+            TableWaitingQueue.Status.WAITING,
+            TableWaitingQueue.Status.CALLED,
+            TableWaitingQueue.Status.TABLE_ASSIGNED,
+        ],
+    ).exists()
 
 
 class ServiceRequestSessionConsumer(AsyncWebsocketConsumer):

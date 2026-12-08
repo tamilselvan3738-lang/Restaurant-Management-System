@@ -87,7 +87,10 @@ class Invoice(models.Model):
             self.subtotal = sub
             self.tax_amount = round(sub * self.tax_rate, 2)
             self.service_charge_amount = round(sub * self.service_charge_rate, 2)
-            self.total_amount = self.subtotal + self.tax_amount + self.service_charge_amount - self.discount_amount
+            self.total_amount = max(
+                Decimal('0.00'),
+                self.subtotal + self.tax_amount + self.service_charge_amount - self.discount_amount
+            )
             self.customer_name = self.session.customer_name
             self.customer_phone = self.session.customer_phone
             self.table = self.session.table
@@ -223,6 +226,13 @@ class Payment(models.Model):
 
     class Meta:
         ordering = ['-payment_date']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['gateway_payment_id'],
+                condition=~models.Q(gateway_payment_id=''),
+                name='unique_nonempty_gateway_payment_id',
+            )
+        ]
 
     def __str__(self):
         return f"Payment of ${self.amount} ({self.get_payment_method_display()}) for {self.invoice.invoice_number}"

@@ -6,7 +6,12 @@ app_name = 'accounts'
 
 urlpatterns = [
     path('login/', views.user_login, name='login'),
+    path('mfa/verify/', views.mfa_verify_view, name='mfa_verify'),
+    path('mfa/setup/', views.mfa_setup_view, name='mfa_setup'),
+    path('mfa/disable/', views.mfa_disable_view, name='mfa_disable'),
     path('logout/', views.user_logout, name='logout'),
+    path('logout-all-devices/', views.logout_all_devices_view, name='logout_all_devices'),
+    path('login-history/', views.login_history_view, name='login_history'),
     path('profile/', views.user_profile, name='profile'),
     path('staff/', views.staff_list, name='staff_list'),
     path('staff/create/', views.staff_create, name='staff_create'),

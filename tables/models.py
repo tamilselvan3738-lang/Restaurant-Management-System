@@ -78,7 +78,8 @@ def build_table_qr_url(table, host=None):
 
 
 def generate_join_code():
-    return str(random.randint(100000, 999999))
+    import secrets
+    return f"{secrets.randbelow(900000) + 100000}"
 
 
 class DiningTable(models.Model):
@@ -1537,15 +1538,9 @@ class TableWaitingQueue(models.Model):
     @classmethod
     def generate_next_token(cls, restaurant=None):
         prefix = f"Q-{restaurant.id}-" if restaurant and restaurant.id else "Q-"
-        today = timezone.now().date()
-        qs = cls.objects.filter(created_at__date=today)
-        if restaurant:
-            qs = qs.filter(restaurant=restaurant)
-        count = qs.count() + 1
-        candidate = f"{prefix}{count:03d}"
+        candidate = f"{prefix}{secrets.token_hex(3).upper()}"
         while cls.objects.filter(queue_token=candidate).exists():
-            count += 1
-            candidate = f"{prefix}{count:03d}"
+            candidate = f"{prefix}{secrets.token_hex(3).upper()}"
         return candidate
 
     def save(self, *args, **kwargs):

@@ -127,17 +127,6 @@ class StaffCreationForm(UserCreationForm):
     )
 
     # Kitchen Permission Checkboxes
-    pin_code = forms.CharField(
-        max_length=6,
-        required=False,
-        label="New Quick POS Login PIN (Leave blank to keep unchanged)",
-        widget=forms.PasswordInput(render_value=False, attrs={
-            'class': 'form-control font-monospace',
-            'placeholder': '4-6 digit PIN (optional)',
-            'inputmode': 'numeric',
-            'autocomplete': 'new-password'
-        })
-    )
     can_view_all_orders = forms.BooleanField(required=False, initial=True, label="View All Restaurant Orders")
     can_accept_orders = forms.BooleanField(required=False, initial=True, label="Accept Incoming Orders")
     can_reject_orders = forms.BooleanField(required=False, initial=False, label="Reject Incoming Orders")
@@ -348,17 +337,6 @@ class StaffUpdateForm(forms.ModelForm):
     )
 
     # Kitchen Permission Checkboxes
-    pin_code = forms.CharField(
-        max_length=6,
-        required=False,
-        label="New Quick POS Login PIN (Leave blank to keep unchanged)",
-        widget=forms.PasswordInput(render_value=False, attrs={
-            'class': 'form-control font-monospace',
-            'placeholder': '4-6 digit PIN (optional)',
-            'inputmode': 'numeric',
-            'autocomplete': 'new-password'
-        })
-    )
     can_view_all_orders = forms.BooleanField(required=False, initial=True, label="View All Restaurant Orders")
     can_accept_orders = forms.BooleanField(required=False, initial=True, label="Accept Incoming Orders")
     can_reject_orders = forms.BooleanField(required=False, initial=False, label="Reject Incoming Orders")
@@ -761,10 +739,12 @@ class OTPVerifyForm(forms.Form):
     )
 
     def clean_otp(self):
+        from django.conf import settings as django_settings
+        digits_count = int(getattr(django_settings, 'OTP_DIGITS_COUNT', 6))
         otp = (self.cleaned_data.get('otp') or '').strip()
         otp = re.sub(r'\D', '', otp)
-        if len(otp) != 4:
-            raise forms.ValidationError('Please enter all 4 digits of the verification code.')
+        if len(otp) != digits_count:
+            raise forms.ValidationError(f'Please enter all {digits_count} digits of the verification code.')
         return otp
 
 

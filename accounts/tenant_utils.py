@@ -24,12 +24,20 @@ def get_current_restaurant(request):
         if user and user.is_authenticated:
             if user.is_superuser:
                 impersonate_id = request.session.get('impersonate_restaurant_id')
+                started_at = request.session.get('impersonate_started_at')
+                if impersonate_id and started_at:
+                    import time
+                    if (int(time.time()) - int(started_at)) > 1800:
+                        request.session.pop('impersonate_restaurant_id', None)
+                        request.session.pop('impersonate_started_at', None)
+                        impersonate_id = None
                 if impersonate_id:
                     restaurant = Restaurant.objects.filter(id=impersonate_id).first()
                     if restaurant:
                         is_impersonating = True
                     else:
                         request.session.pop('impersonate_restaurant_id', None)
+                        request.session.pop('impersonate_started_at', None)
             else:
                 restaurant = getattr(user, 'restaurant', None)
                 if not restaurant and hasattr(user, 'kitchen_profile') and user.kitchen_profile:

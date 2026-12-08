@@ -118,6 +118,11 @@ class AdminCreationForm(UserCreationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if 'role' in self.fields:
+            self.fields['role'].choices = [
+                (User.Role.ADMIN, User.Role.ADMIN.label),
+                (User.Role.MANAGER, User.Role.MANAGER.label),
+            ]
         self.fields['username'].widget.attrs.update({'class': 'form-control', 'placeholder': 'Login Username'})
         if 'password1' in self.fields:
             self.fields['password1'].widget.attrs.update({
@@ -363,6 +368,11 @@ class AdminEditForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if 'role' in self.fields:
+            self.fields['role'].choices = [
+                (User.Role.ADMIN, User.Role.ADMIN.label),
+                (User.Role.MANAGER, User.Role.MANAGER.label),
+            ]
         if self.instance and self.instance.restaurant:
             rest = self.instance.restaurant
             self.fields['restaurant_name'].initial = rest.name

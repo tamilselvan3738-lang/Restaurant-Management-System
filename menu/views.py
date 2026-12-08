@@ -23,6 +23,7 @@ from django.db import IntegrityError
 
 
 @login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.CASHIER, User.Role.WAITER, User.Role.PACKING])
 def menu_list(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -246,6 +247,7 @@ def menu_item_delete(request, item_id):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CHEF, User.Role.KITCHEN, User.Role.CASHIER])
 def menu_item_toggle_availability(request, item_id):
     item = get_tenant_object_or_404(MenuItem, request, id=item_id)
@@ -255,7 +257,11 @@ def menu_item_toggle_availability(request, item_id):
         messages.success(request, f"'{item.name}' is now Active and visible on the menu and search.")
     else:
         messages.warning(request, f"'{item.name}' has been Deactivated and hidden from the active menu and search.")
-    return redirect(request.META.get('HTTP_REFERER', 'menu:list'))
+    from django.utils.http import url_has_allowed_host_and_scheme
+    referer = request.META.get('HTTP_REFERER')
+    if referer and url_has_allowed_host_and_scheme(referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(referer)
+    return redirect('menu:list')
 
 
 @login_required
@@ -342,6 +348,7 @@ def category_list(request):
 
 
 @login_required
+@require_POST
 @role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def category_toggle_status(request, category_id):
     category = get_tenant_object_or_404(Category, request, id=category_id)

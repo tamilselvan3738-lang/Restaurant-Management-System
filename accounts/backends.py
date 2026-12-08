@@ -18,7 +18,7 @@ class MultiCredentialBackend(ModelBackend):
             return None
 
         identifier = str(username).strip()
-        raw_secret = str(password).strip()
+        raw_secret = str(password)
         org_code = str(organization).strip() if organization else None
 
         # Support embedded organization syntax (e.g. REST-0001/rahul or REST-0001\rahul)
@@ -52,32 +52,33 @@ class MultiCredentialBackend(ModelBackend):
                     Q(restaurant__name__iexact=org_code)
                 )
             else:
-                matching = User.objects.filter(normalized_username=norm)
-                if matching.count() == 1:
+                matching = User.objects.filter(normalized_username=norm).select_related('restaurant')[:10]
+                if len(matching) == 1:
                     users = matching
                 else:
                     # Multiple accounts share this username across different restaurants.
-                    # Resolve by validating credentials against candidates.
+                    # Resolve by validating password only (never short PINs) against active tenants.
                     candidates = []
                     for cand in matching:
-                        pwd_valid = cand.check_password(raw_secret)
-                        p_valid = cand.check_pin(raw_secret) if hasattr(cand, 'check_pin') else False
-                        if (pwd_valid or p_valid) and self.user_can_authenticate(cand):
-                            if not getattr(cand, 'is_suspended', False):
-                                candidates.append(cand)
+                        if getattr(cand, 'is_suspended', False):
+                            continue
+                        if not cand.is_superuser and getattr(cand, 'restaurant', None):
+                            if cand.restaurant.status == 'SUSPENDED':
+                                continue
+                        if cand.check_password(raw_secret) and self.user_can_authenticate(cand):
+                            candidates.append(cand)
                     if len(candidates) == 1:
                         return candidates[0]
                     return None
 
-        user = users.first()
+        user = users[0] if isinstance(users, list) else users.first()
         if not user:
             return None
 
-        # Verify password or quick staff PIN
+        # Verify full password on web authentication (PIN login is restricted to POS/table verification)
         password_valid = user.check_password(raw_secret)
-        pin_valid = user.check_pin(raw_secret) if hasattr(user, 'check_pin') else False
 
-        if (password_valid or pin_valid) and self.user_can_authenticate(user):
+        if password_valid and self.user_can_authenticate(user):
             # Check if user is suspended
             if getattr(user, 'is_suspended', False):
                 return None

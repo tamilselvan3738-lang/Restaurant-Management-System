@@ -59,8 +59,12 @@ def serve_media_with_fallback(request, path):
     full_path = os.path.normpath(os.path.join(str(settings.MEDIA_ROOT), unquoted_path))
     media_root_str = os.path.normpath(str(settings.MEDIA_ROOT))
 
-    # Strict containment check within MEDIA_ROOT
-    if not full_path.lower().startswith(media_root_str.lower()):
+    # Strict containment check within MEDIA_ROOT via commonpath
+    try:
+        is_contained = os.path.commonpath([media_root_str.lower(), full_path.lower()]) == media_root_str.lower()
+    except ValueError:
+        is_contained = False
+    if not is_contained:
         raise Http404("Media asset not found.")
 
     # 1. Direct file in MEDIA_ROOT
@@ -72,7 +76,11 @@ def serve_media_with_fallback(request, path):
     # 2. Check under media/menu_items/ or media/combos/
     for sub in ['menu_items', 'combos']:
         sub_path = os.path.normpath(os.path.join(str(settings.MEDIA_ROOT), sub, basename))
-        if sub_path.lower().startswith(media_root_str.lower()) and os.path.isfile(sub_path):
+        try:
+            sub_contained = os.path.commonpath([media_root_str.lower(), sub_path.lower()]) == media_root_str.lower()
+        except ValueError:
+            sub_contained = False
+        if sub_contained and os.path.isfile(sub_path):
             return serve(request, f"{sub}/{basename}", document_root=settings.MEDIA_ROOT)
 
     static_images_dir = os.path.join(str(settings.BASE_DIR), 'static', 'images')
@@ -128,13 +136,6 @@ def serve_media_with_fallback(request, path):
                     header, b64_data = parts
                     c_type = header.split(';')[0].replace('data:', '') or 'image/png'
                     raw_bytes = base64.b64decode(b64_data)
-                    try:
-                        dest_dir = os.path.dirname(full_path)
-                        os.makedirs(dest_dir, exist_ok=True)
-                        with open(full_path, 'wb') as f:
-                            f.write(raw_bytes)
-                    except Exception:
-                        pass
                     resp = HttpResponse(raw_bytes, content_type=c_type)
                     resp['Cache-Control'] = 'public, max-age=300, must-revalidate'
                     return resp

@@ -277,21 +277,27 @@ def parcel_pickup_verification(request):
                 messages.success(request, f"Fresh pickup verification code issued for Parcel #{order.order_number}: {new_code}")
                 return redirect(f"{request.path}?q={order.order_number}")
             elif action == 'collect_payment' and order_id:
-                order = get_object_or_404(Order, id=order_id, restaurant=restaurant, order_type=Order.OrderType.PARCEL_PICKUP)
-                inv = order.invoices.first()
-                if inv and inv.balance_due > Decimal('0.00'):
-                    Payment.objects.create(
-                        restaurant=restaurant,
-                        invoice=inv,
-                        payment_method=request.POST.get('payment_method', Payment.PaymentMethod.CASH),
-                        amount=inv.balance_due,
-                        status=Payment.Status.COMPLETED,
-                        cashier=request.user,
-                        paid_by_name=order.customer_name,
-                        notes="Parcel counter settlement",
-                    )
-                    messages.success(request, f"Payment collected for Parcel #{order.order_number}.")
-                    return redirect(f"{request.path}?q={order.order_number}")
+                if not request.user.is_superuser and request.user.role not in [User.Role.CASHIER, User.Role.ADMIN, User.Role.MANAGER]:
+                    raise OrderTransitionError("Only Cashier, Manager, or Admin staff may collect parcel payments.", code='forbidden', http_status=403)
+                pm_method = request.POST.get('payment_method', Payment.PaymentMethod.CASH)
+                if pm_method not in Payment.PaymentMethod.values:
+                    raise OrderTransitionError("Invalid payment method selected.", code='invalid_payment_method', http_status=400)
+                with transaction.atomic():
+                    order = get_object_or_404(Order, id=order_id, restaurant=restaurant, order_type=Order.OrderType.PARCEL_PICKUP)
+                    inv = Invoice.objects.select_for_update().filter(order=order).first()
+                    if inv and inv.balance_due > Decimal('0.00'):
+                        Payment.objects.create(
+                            restaurant=restaurant,
+                            invoice=inv,
+                            payment_method=pm_method,
+                            amount=inv.balance_due,
+                            status=Payment.Status.COMPLETED,
+                            cashier=request.user,
+                            paid_by_name=order.customer_name,
+                            notes="Parcel counter settlement",
+                        )
+                        messages.success(request, f"Payment collected for Parcel #{order.order_number}.")
+                        return redirect(f"{request.path}?q={order.order_number}")
         except OrderTransitionError as exc:
             messages.error(request, exc.message)
 

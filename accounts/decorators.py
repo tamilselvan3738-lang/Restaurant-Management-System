@@ -1,8 +1,17 @@
 from functools import wraps
 from django.contrib import messages
 from django.contrib.auth.mixins import UserPassesTestMixin
+from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch
+
+
+def _wants_json(request):
+    return (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or request.path.startswith('/api/')
+        or 'application/json' in (request.headers.get('accept') or '')
+    )
 
 
 def _redirect_for_role(user):
@@ -39,11 +48,21 @@ def role_required(allowed_roles=None):
         @wraps(view_func)
         def _wrapped_view(request, *args, **kwargs):
             if not request.user.is_authenticated:
+                if _wants_json(request):
+                    return JsonResponse({'error': 'Authentication required.'}, status=401)
+                return redirect('accounts:login')
+
+            if not getattr(request.user, 'is_active', False) or getattr(request.user, 'is_suspended', False):
+                if _wants_json(request):
+                    return JsonResponse({'error': 'Account inactive or suspended.'}, status=403)
+                messages.error(request, "Your account is inactive or suspended.")
                 return redirect('accounts:login')
 
             if request.user.is_superuser or request.user.role in allowed_roles:
                 return view_func(request, *args, **kwargs)
 
+            if _wants_json(request):
+                return JsonResponse({'error': 'Forbidden: Insufficient permissions.'}, status=403)
             messages.error(request, "Access denied. You do not have permission to view this resource.")
             return _redirect_for_role(request.user)
 
@@ -58,11 +77,21 @@ def chef_required(view_func):
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
         if not request.user.is_authenticated:
+            if _wants_json(request):
+                return JsonResponse({'error': 'Authentication required.'}, status=401)
+            return redirect('accounts:login')
+
+        if not getattr(request.user, 'is_active', False) or getattr(request.user, 'is_suspended', False):
+            if _wants_json(request):
+                return JsonResponse({'error': 'Account inactive or suspended.'}, status=403)
+            messages.error(request, "Your account is inactive or suspended.")
             return redirect('accounts:login')
 
         if request.user.is_superuser or request.user.role in ['CHEF', 'KITCHEN', 'ADMIN', 'MANAGER']:
             return view_func(request, *args, **kwargs)
 
+        if _wants_json(request):
+            return JsonResponse({'error': 'Forbidden: Kitchen access required.'}, status=403)
         messages.error(request, "Access restricted to authorized Kitchen & Chef personnel.")
         if getattr(request.user, 'role', None) == 'CASHIER':
             return redirect('dashboard:cashier')

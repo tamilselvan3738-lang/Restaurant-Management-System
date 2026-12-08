@@ -22,7 +22,7 @@
 }
 .password-toggle-btn {
     position: absolute;
-    right: 10px;
+    right: 8px;
     top: 50%;
     transform: translateY(-50%);
     background: transparent;
@@ -30,7 +30,16 @@
     color: var(--ma-text-muted);
     cursor: pointer;
     z-index: 5;
-    padding: 4px 8px;
+    padding: 0;
+    width: 32px;
+    height: 32px;
+    min-height: 32px !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.password-input-wrap input {
+    padding-right: 42px !important;
 }
 .password-toggle-btn:hover {
     color: var(--ma-copper-text);
@@ -77,11 +86,11 @@
 
             <!-- SECTION 1: UNIQUE CREDENTIALS & SYSTEM ACCESS -->
             <div class="form-card-section border-primary-subtle">
-                <div class="d-flex justify-content-between align-items-center mb-1">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                     <div class="section-badge-header">
-                        <i class="bi bi-key-fill"></i> 1. Unique Login Credentials & Access
+                        <i class="bi bi-key-fill"></i> 1. Unique Login Credentials &amp; Access
                     </div>
-                    <span class="badge bg-info-subtle text-info-emphasis rounded-pill" style="font-size: 0.72rem;">
+                    <span class="badge bg-info-subtle text-info-emphasis rounded-pill px-2 py-1" style="font-size: 0.72rem;">
                         <i class="bi bi-shield-check me-1"></i>Multi-Identifier Login Enabled
                     </span>
                 </div>
@@ -92,7 +101,7 @@
                 <div class="row g-3">
                     <!-- Employee ID -->
                     <div class="col-12 col-md-6">
-                        <label class="form-label fw-semibold small text-dark d-flex justify-content-between" for="{{ form.employee_id.id_for_label }}">
+                        <label class="form-label fw-semibold small text-dark d-flex justify-content-between align-items-center gap-2 flex-wrap" for="{{ form.employee_id.id_for_label }}">
                             <span><i class="bi bi-hash text-primary me-1"></i>Employee ID / Staff Code <span class="text-danger">*</span></span>
                             <span class="text-muted font-monospace" style="font-size: 0.7rem;">e.g. EMP-1008</span>
                         </label>
@@ -259,11 +268,11 @@
 
             <!-- SECTION: KITCHEN STATION & ORDER PERMISSIONS -->
             <div class="form-card-section" id="kitchenConfigSection">
-                <div class="d-flex justify-content-between align-items-center mb-1">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                     <div class="section-badge-header">
-                        <i class="bi bi-fire text-primary"></i> Kitchen Station & Order Permissions
+                        <i class="bi bi-fire text-primary"></i> Kitchen Station &amp; Order Permissions
                     </div>
-                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
                         Department: Kitchen
                     </span>
                 </div>
@@ -297,7 +306,8 @@
                         <label class="form-label fw-semibold small text-dark mb-2">
                             <i class="bi bi-shield-lock me-1 text-primary"></i>Granular Kitchen Capabilities
                         </label>
-                        <div class="row g-2 p-3 bg-light rounded-3 border">
+                        <div class="p-3 bg-light rounded-3 border">
+                            <div class="row g-2">
                             <div class="col-12 col-md-6">
                                 <div class="form-check">
                                     {{ form.can_view_all_orders }}
@@ -395,7 +405,7 @@
                         <label class="form-label fw-semibold small text-dark" for="{{ form.password1.id_for_label }}">
                             Password <span class="text-danger">*</span>
                         </label>
-                        <div class="position-relative">
+                        <div class="position-relative password-input-wrap">
                             {{ form.password1 }}
                             <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('{{ form.password1.id_for_label }}', this)" title="Show/Hide password">
                                 <i class="bi bi-eye"></i>
@@ -413,7 +423,7 @@
                         <label class="form-label fw-semibold small text-dark" for="{{ form.password2.id_for_label }}">
                             Password Confirmation <span class="text-danger">*</span>
                         </label>
-                        <div class="position-relative">
+                        <div class="position-relative password-input-wrap">
                             {{ form.password2 }}
                             <button type="button" class="password-toggle-btn" onclick="togglePasswordVisibility('{{ form.password2.id_for_label }}', this)" title="Show/Hide password">
                                 <i class="bi bi-eye"></i>

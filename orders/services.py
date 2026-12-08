@@ -173,10 +173,10 @@ def verify_order_tenant_access(order, actor, impersonated_restaurant=None):
         actor_rest = actor.kitchen_profile.restaurant
 
     order_rest = order.restaurant or (order.table.restaurant if order.table else None) or (order.session.restaurant if order.session else None)
-    if actor_rest and order_rest and actor_rest.id != order_rest.id:
-        raise UnauthorizedOrderAccess("Permission denied: Cross-restaurant order access is strictly prohibited.")
     if not actor_rest and not actor.is_superuser:
         raise UnauthorizedOrderAccess("Permission denied: Your account is not linked to an active restaurant.")
+    if actor_rest and (not order_rest or actor_rest.id != order_rest.id):
+        raise UnauthorizedOrderAccess("Permission denied: Cross-restaurant order access is strictly prohibited.")
 
 
 def estimate_order_preparation_time(order, batch=None, save=True):
@@ -359,6 +359,9 @@ def serialize_order_live_payload(order):
 
     is_delayed = order.is_delayed or order.is_serving_delayed
 
+    cooking_started = order.has_cooking_started
+    can_cancel = order.can_customer_cancel
+
     items_data = []
     for it in items:
         if it.is_combo_component:
@@ -372,6 +375,7 @@ def serialize_order_live_payload(order):
             'batch_number': it.batch_number,
             'is_extra': it.is_extra,
             'is_cancelled': it.is_cancelled,
+            'can_cancel': (not cooking_started and it.status in [OrderItem.ItemStatus.PENDING, OrderItem.ItemStatus.ACCEPTED]),
             'unavailable_reason': it.unavailable_reason,
             'special_notes': it.special_notes,
         })
@@ -411,6 +415,8 @@ def serialize_order_live_payload(order):
         'is_preparation_delayed': order.is_preparation_delayed,
         'delay_reason': order.delay_reason,
         'is_accepted': order.is_accepted,
+        'cooking_started': cooking_started,
+        'can_cancel': can_cancel,
         'accepted_by_name': order.accepted_by_name,
         'chef_name': order.accepted_by_name,
         'assigned_waiter_name': order.assigned_waiter_name,
@@ -701,7 +707,9 @@ def recalculate_order_and_batch_status(order, actor=None, note="", emit_notifica
 
         if derived != prev_status:
             locked_order.status = derived
-            if derived == Order.Status.PARTIALLY_READY and not locked_order.partially_ready_at:
+            if derived == Order.Status.PREPARING and not locked_order.cooking_started_at:
+                locked_order.cooking_started_at = now
+            elif derived == Order.Status.PARTIALLY_READY and not locked_order.partially_ready_at:
                 locked_order.partially_ready_at = now
             elif derived == Order.Status.READY_FOR_PACKING and not locked_order.ready_for_packing_at:
                 locked_order.ready_for_packing_at = now

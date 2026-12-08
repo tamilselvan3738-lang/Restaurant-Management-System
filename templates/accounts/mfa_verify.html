@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+
+{% block title %}Two-Factor Verification | {{ RESTAURANT_NAME }}{% endblock %}
+
+{% block auth_content %}
+<div class="d-flex align-items-center justify-content-center min-vh-100 py-5 px-3">
+    <div class="card border-0 shadow-lg rounded-4" style="max-width: 440px; width: 100%;">
+        <div class="card-body p-4 p-md-5">
+            <div class="text-center mb-4">
+                <div class="d-inline-flex align-items-center justify-content-center brand-flame-icon rounded-4 mb-3" style="width: 58px !important; height: 58px !important;">
+                    <i class="bi bi-shield-lock-fill fs-2"></i>
+                </div>
+                <h3 class="ma-display fw-semibold mb-1">Two-Factor Verification</h3>
+                <p class="text-muted small mb-0">Enter the 6-digit code from your authenticator app for <strong>@{{ pending_user.username }}</strong>.</p>
+            </div>
+
+            {% include 'includes/messages.html' %}
+
+            <form method="post" action="{% url 'accounts:mfa_verify' %}">
+                {% csrf_token %}
+                <div class="mb-4">
+                    <label class="form-label fw-semibold small" for="totp_code">Authenticator Code</label>
+                    <input type="text" id="totp_code" name="totp_code" class="form-control form-control-lg text-center ma-mono fw-bold" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="000000" autofocus required>
+                </div>
+                <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-semibold">
+                    <i class="bi bi-check2-circle me-1"></i> Verify &amp; Sign In
+                </button>
+            </form>
+
+            <div class="text-center mt-3 pt-3 border-top">
+                <a href="{% url 'accounts:login' %}" class="text-decoration-none small text-muted">
+                    <i class="bi bi-arrow-left me-1"></i> Back to Login
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

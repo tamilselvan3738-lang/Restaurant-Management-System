@@ -1122,7 +1122,10 @@
         const hasPriorOrders = {{ has_prior_orders|yesno:"true,false" }};
         let canSubmit = {{ can_submit_order|yesno:"true,false" }};
 
-        let sharedCartItems = {{ cart_items_json|default:'[]'|safe }};
+        let sharedCartItems = JSON.parse("{{ cart_items_json|default:'[]'|escapejs }}");
+        function escapeHtml(val) {
+            return String(val ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+        }
         let idempotencyKey = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('idemp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9));
 
         function getCsrfToken() {
@@ -1342,14 +1345,14 @@
                                 <div class="d-flex align-items-start justify-content-between gap-2 mb-1">
                                     <div class="pe-2">
                                         <div class="d-flex align-items-center gap-1.5 flex-wrap">
-                                            <div class="fw-bold text-dark fs-6">${item.name}</div>
+                                            <div class="fw-bold text-dark fs-6">${escapeHtml(item.name)}</div>
                                             ${item.is_combo ? '<span class="badge bg-warning text-dark rounded-pill fw-bold" style="font-size: 0.68rem; padding: 2px 7px;">Combo</span>' : ''}
                                         </div>
                                         <div class="d-flex align-items-center gap-1.5 mt-0.5">
                                             <span class="badge ${isMyItem ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-secondary border'} rounded-pill" style="font-size: 0.7rem;">
-                                                <i class="bi bi-person-fill me-0.5"></i> Added by ${item.added_by_name}
+                                                <i class="bi bi-person-fill me-0.5"></i> Added by ${escapeHtml(item.added_by_name)}
                                             </span>
-                                            ${item.special_notes ? `<span class="text-muted small" style="font-size: 0.72rem;">(${item.special_notes})</span>` : ''}
+                                            ${item.special_notes ? `<span class="text-muted small" style="font-size: 0.72rem;">(${escapeHtml(item.special_notes)})</span>` : ''}
                                         </div>
                                     </div>
                                     <div class="fw-bold font-monospace text-dark fs-6 text-end flex-shrink-0">
@@ -1367,7 +1370,7 @@
                                         </button>
                                         ` : `
                                         <span class="text-muted opacity-50">&bull;</span>
-                                        <span class="text-muted" style="font-size: 0.72rem;">(Only ${item.added_by_name} can edit)</span>
+                                        <span class="text-muted" style="font-size: 0.72rem;">(Only ${escapeHtml(item.added_by_name)} can edit)</span>
                                         `}
                                     </div>
                                     <div>
@@ -1424,7 +1427,7 @@
                             <div>
                                 <strong>Waiting for Group Leader</strong>
                                 <div class="text-muted" style="font-size: 0.76rem;">
-                                    Only the Group Leader (<strong>${leaderName}</strong>) has permission to send this combined group order to the kitchen.
+                                    Only the Group Leader (<strong>${escapeHtml(leaderName)}</strong>) has permission to send this combined group order to the kitchen.
                                 </div>
                             </div>
                         </div>
