@@ -537,44 +537,6 @@ class UserProfileForm(forms.ModelForm):
         label="Brand Icon",
         widget=forms.HiddenInput(attrs={'id': 'restLogoIconInput'})
     )
-    restaurant_address = forms.CharField(
-        required=False,
-        label="Restaurant Location / Address",
-        widget=forms.Textarea(attrs={
-            'class': 'form-control',
-            'rows': 2,
-            'id': 'id_rest_location_address',
-            'placeholder': 'Search on Google Map above or enter full restaurant street address, city, postal code...',
-        })
-    )
-    restaurant_latitude = forms.DecimalField(
-        required=False,
-        max_digits=9,
-        decimal_places=6,
-        min_value=-90,
-        max_value=90,
-        label="Latitude",
-        widget=forms.NumberInput(attrs={
-            'class': 'form-control font-monospace',
-            'step': '0.000001',
-            'id': 'id_rest_location_lat',
-            'placeholder': 'e.g. 12.971599',
-        })
-    )
-    restaurant_longitude = forms.DecimalField(
-        required=False,
-        max_digits=9,
-        decimal_places=6,
-        min_value=-180,
-        max_value=180,
-        label="Longitude",
-        widget=forms.NumberInput(attrs={
-            'class': 'form-control font-monospace',
-            'step': '0.000001',
-            'id': 'id_rest_location_lng',
-            'placeholder': 'e.g. 77.594566',
-        })
-    )
 
     class Meta:
         model = User
@@ -609,37 +571,19 @@ class UserProfileForm(forms.ModelForm):
             'profile_picture': 'Profile Photo',
         }
 
-    def __init__(self, *args, restaurant=None, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         user = self.instance
         is_admin_user = user and (user.role == User.Role.ADMIN or user.is_superuser or getattr(user, 'is_super_or_admin', False))
-        rest = restaurant or getattr(user, 'restaurant', None)
-        if not rest and user and user.pk:
-            rest = Restaurant.objects.filter(users=user).first()
-
-        if is_admin_user and rest:
-            if 'restaurant_logo_icon' in self.fields:
+        if is_admin_user:
+            rest = getattr(user, 'restaurant', None)
+            if not rest and user.pk:
+                rest = Restaurant.objects.filter(users=user).first()
+            if rest and 'restaurant_logo_icon' in self.fields:
                 self.fields['restaurant_logo_icon'].initial = rest.logo_icon or 'bi-fire'
-            try:
-                from superadmin.models import RestaurantConfig
-                cfg = RestaurantConfig.objects.filter(restaurant=rest).first()
-            except Exception:
-                cfg = None
-            if 'restaurant_address' in self.fields:
-                self.fields['restaurant_address'].initial = rest.address or (cfg.address if cfg else '')
-            if 'restaurant_latitude' in self.fields:
-                self.fields['restaurant_latitude'].initial = cfg.latitude if cfg else None
-            if 'restaurant_longitude' in self.fields:
-                self.fields['restaurant_longitude'].initial = cfg.longitude if cfg else None
         else:
-            for extra_field in (
-                'restaurant_logo',
-                'restaurant_logo_icon',
-                'restaurant_address',
-                'restaurant_latitude',
-                'restaurant_longitude',
-            ):
-                self.fields.pop(extra_field, None)
+            self.fields.pop('restaurant_logo', None)
+            self.fields.pop('restaurant_logo_icon', None)
 
     def clean_restaurant_logo(self):
         logo = self.cleaned_data.get('restaurant_logo')
@@ -652,14 +596,6 @@ class UserProfileForm(forms.ModelForm):
         if pic:
             validate_image_file(pic, max_size_mb=5)
         return pic
-
-    def clean(self):
-        cleaned_data = super().clean()
-        lat = cleaned_data.get('restaurant_latitude')
-        lng = cleaned_data.get('restaurant_longitude')
-        if (lat is not None and lng is None) or (lng is not None and lat is None):
-            raise forms.ValidationError("Please provide both Latitude and Longitude coordinates for the restaurant location.")
-        return cleaned_data
 
     def clean_email(self):
         email = (self.cleaned_data.get('email') or '').strip().lower()

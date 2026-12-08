@@ -220,19 +220,7 @@ def user_logout(request):
 @login_required
 def user_profile(request):
     user = request.user
-    current_restaurant = getattr(user, 'restaurant', None) or get_current_restaurant(request)
-    if not current_restaurant and user.pk:
-        current_restaurant = Restaurant.objects.filter(users=user).first()
-
-    rest_config = None
-    if current_restaurant:
-        try:
-            from superadmin.models import RestaurantConfig
-            rest_config = RestaurantConfig.get_config(current_restaurant)
-        except Exception:
-            rest_config = None
-
-    form = UserProfileForm(instance=user, restaurant=current_restaurant)
+    form = UserProfileForm(instance=user)
     password_form = PasswordChangeForm(user=user)
 
     if request.method == 'POST':
@@ -252,7 +240,7 @@ def user_profile(request):
             else:
                 messages.error(request, "Please correct the password errors below.")
         else:
-            form = UserProfileForm(request.POST, request.FILES, instance=user, restaurant=current_restaurant)
+            form = UserProfileForm(request.POST, request.FILES, instance=user)
             if form.is_valid():
                 instance = form.save(commit=False)
                 if request.POST.get('remove_profile_picture') == '1':
@@ -266,10 +254,13 @@ def user_profile(request):
                 instance.save()
                 form.save_m2m()
 
-                # If admin user, handle restaurant logo, brand icon & map location updates
+                # If admin user, handle restaurant logo & brand emblem icon updates
                 is_admin_user = user.is_superuser or user.role == User.Role.ADMIN or getattr(user, 'is_super_or_admin', False)
                 if is_admin_user:
-                    restaurant = current_restaurant
+                    restaurant = getattr(user, 'restaurant', None) or get_current_restaurant(request)
+                    if not restaurant and user.pk:
+                        restaurant = Restaurant.objects.filter(users=user).first()
+
                     if restaurant:
                         rest_logo = form.cleaned_data.get('restaurant_logo')
                         rest_logo_icon = form.cleaned_data.get('restaurant_logo_icon')
@@ -303,47 +294,13 @@ def user_profile(request):
                             restaurant.logo_icon = rest_logo_icon
                             rest_changed = True
 
-                        if 'restaurant_address' in form.cleaned_data:
-                            new_rest_addr = (form.cleaned_data.get('restaurant_address') or '').strip()
-                            if new_rest_addr != (restaurant.address or ''):
-                                restaurant.address = new_rest_addr
-                                rest_changed = True
-
                         if rest_changed:
                             restaurant.save()
                             if not user.restaurant:
                                 user.restaurant = restaurant
                                 user.save(update_fields=['restaurant'])
 
-                        # Sync address & GPS map pin coordinates to RestaurantConfig
-                        if (
-                            'restaurant_address' in form.cleaned_data
-                            or 'restaurant_latitude' in form.cleaned_data
-                            or 'restaurant_longitude' in form.cleaned_data
-                        ):
-                            try:
-                                from superadmin.models import RestaurantConfig
-                                cfg = RestaurantConfig.get_config(restaurant)
-                                cfg_fields = []
-                                if 'restaurant_address' in form.cleaned_data:
-                                    addr_val = (form.cleaned_data.get('restaurant_address') or '').strip()
-                                    if addr_val != (cfg.address or ''):
-                                        cfg.address = addr_val
-                                        cfg_fields.append('address')
-                                new_lat = form.cleaned_data.get('restaurant_latitude')
-                                new_lng = form.cleaned_data.get('restaurant_longitude')
-                                if new_lat != cfg.latitude:
-                                    cfg.latitude = new_lat
-                                    cfg_fields.append('latitude')
-                                if new_lng != cfg.longitude:
-                                    cfg.longitude = new_lng
-                                    cfg_fields.append('longitude')
-                                if cfg_fields:
-                                    cfg.save(update_fields=cfg_fields)
-                            except Exception:
-                                pass
-
-                messages.success(request, "Your personal information, restaurant branding, and location have been updated successfully.")
+                messages.success(request, "Your personal information and restaurant branding have been updated successfully.")
                 return redirect('accounts:profile')
             else:
                 messages.error(request, "Please correct the errors in the form below.")
@@ -351,8 +308,6 @@ def user_profile(request):
     return render(request, 'accounts/profile.html', {
         'form': form,
         'password_form': password_form,
-        'profile_restaurant': current_restaurant,
-        'profile_rest_config': rest_config,
     })
 
 

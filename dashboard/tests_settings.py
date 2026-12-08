@@ -50,6 +50,14 @@ class TenantRestaurantSettingsTests(TestCase):
         get_resp = self.client.get(url)
         self.assertEqual(get_resp.status_code, 200)
         self.assertContains(get_resp, "Bistro Alpha")
+        self.assertContains(get_resp, 'id="restGoogleMap"')
+        self.assertContains(get_resp, 'id="gmapSearchInput"')
+        self.assertContains(get_resp, 'mt{s}.google.com/vt/lyrs=m')
+
+        profile_resp = self.client.get(reverse('accounts:profile'))
+        self.assertEqual(profile_resp.status_code, 200)
+        self.assertNotContains(profile_resp, 'id="restGoogleMap"')
+        self.assertNotContains(profile_resp, 'id="restaurantLocationSection"')
 
         post_data = {
             'restaurant_name': 'Bistro Alpha Updated',
