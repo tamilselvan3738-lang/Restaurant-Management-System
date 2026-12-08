@@ -28,6 +28,8 @@ class SmartGPSGeofenceSecurityTests(TestCase):
     """
 
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.rest_a = Restaurant.objects.create(name='Geo Alpha', status=Restaurant.RestaurantStatus.ACTIVE)
         self.rest_b = Restaurant.objects.create(name='Geo Beta', status=Restaurant.RestaurantStatus.ACTIVE)
 
@@ -78,6 +80,10 @@ class SmartGPSGeofenceSecurityTests(TestCase):
             is_available=True,
             is_available_for_parcel=True,
         )
+
+    def tearDown(self):
+        from django.core.cache import cache
+        cache.clear()
 
     def _verify_url(self, table):
         return reverse('tables:table_verify_location', args=[table.table_number]) + f"?token={table.qr_token}"

@@ -145,6 +145,14 @@ class TenantRestaurantSettingsForm(forms.ModelForm):
             self.initial['accepted_payment_methods_select'] = list(inst.accepted_payment_methods or ['CASH', 'UPI', 'ONLINE'])
         if self.restaurant:
             self.initial['restaurant_logo_icon'] = self.restaurant.logo_icon or 'bi-fire'
+        for opt_field in (
+            'uncertainty_margin_meters',
+            'location_verification_timeout_seconds',
+            'location_freshness_seconds',
+            'require_fresh_location_on_order',
+        ):
+            if opt_field in self.fields:
+                self.fields[opt_field].required = False
 
     def clean_restaurant_logo(self):
         pic = self.cleaned_data.get('restaurant_logo')
@@ -183,6 +191,14 @@ class TenantRestaurantSettingsForm(forms.ModelForm):
         cfg.holidays_json = self.cleaned_data.get('holidays_text', [])
         cfg.closed_weekdays = [int(d) for d in self.cleaned_data.get('closed_weekdays_select', [])]
         cfg.accepted_payment_methods = list(self.cleaned_data.get('accepted_payment_methods_select', []))
+        if cfg.uncertainty_margin_meters is None:
+            cfg.uncertainty_margin_meters = 25
+        if cfg.location_verification_timeout_seconds is None:
+            cfg.location_verification_timeout_seconds = 12
+        if cfg.location_freshness_seconds is None:
+            cfg.location_freshness_seconds = 120
+        if cfg.require_fresh_location_on_order is None:
+            cfg.require_fresh_location_on_order = False
         if commit:
             cfg.save()
         return cfg

@@ -748,6 +748,24 @@
                             <label class="form-label fw-semibold">Max Verify Attempts</label>
                             {{ form.max_verification_attempts }}
                         </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Boundary Margin (m)</label>
+                            {{ form.uncertainty_margin_meters }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">GPS Timeout (sec)</label>
+                            {{ form.location_verification_timeout_seconds }}
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Reading Freshness (sec)</label>
+                            {{ form.location_freshness_seconds }}
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check form-switch mb-2">
+                                {{ form.require_fresh_location_on_order }}
+                                <label class="form-check-label small fw-semibold" for="{{ form.require_fresh_location_on_order.id_for_label }}">Re-Verify on Order</label>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
