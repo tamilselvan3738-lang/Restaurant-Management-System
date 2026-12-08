@@ -139,30 +139,72 @@
         color: #15803d !important;
     }
 
+    @page {
+        size: portrait;
+        margin: 12mm;
+    }
+
     @media print {
-        body * {
-            visibility: hidden;
+        #sidebar,
+        .sidebar,
+        .sidebar-backdrop,
+        .top-navbar,
+        nav.navbar,
+        .no-print,
+        .toast-container {
+            display: none !important;
         }
-        .qr-stand-card, .qr-stand-card * {
-            visibility: visible;
+        html,
+        body,
+        .main-wrapper,
+        main.page-content {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            min-height: 0 !important;
+            height: auto !important;
+            background: #ffffff !important;
+            display: block !important;
+            position: static !important;
+            transform: none !important;
+            overflow: visible !important;
         }
-        .qr-stand-card {
-            position: absolute;
-            left: 50%;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            border: 2px solid #000 !important;
+        .qr-stand-card,
+        [data-bs-theme="dark"] .qr-stand-card,
+        [data-bs-theme="dark"] .qr-stand-card:not(.paper-mode) {
+            position: static !important;
+            transform: none !important;
+            margin: 8px auto 0 auto !important;
+            padding: 22px 22px !important;
+            border: 2px solid #000000 !important;
+            border-radius: 20px !important;
             box-shadow: none !important;
             background: #ffffff !important;
             color: #000000 !important;
-            width: 360px;
-            max-width: 95%;
+            width: 370px !important;
+            max-width: 100% !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
         }
-        .qr-stand-card * {
+        .qr-stand-card *,
+        [data-bs-theme="dark"] .qr-stand-card * {
             color: #000000 !important;
         }
-        .no-print {
-            display: none !important;
+        [data-bs-theme="dark"] .qr-stand-card .qr-url-box,
+        .qr-stand-card .qr-url-box {
+            background-color: #f8fafc !important;
+            border: 1px solid #cbd5e1 !important;
+        }
+        .qr-box-container {
+            padding: 12px !important;
+            border: 2px solid #cbd5e1 !important;
+            box-shadow: none !important;
+        }
+        .qr-box-container img {
+            width: 200px !important;
+            height: 200px !important;
         }
     }
 </style>
