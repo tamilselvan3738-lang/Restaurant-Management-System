@@ -4340,8 +4340,8 @@ def table_verify_location(request, table_number):
                 'distance_meters': round(distance, 1),
                 'allowed_radius_meters': int(max_radius),
                 'message': (
-                    f"You are out of the restaurant location ({distance:.0f}m away, "
-                    f"allowed radius: {max_radius:.0f}m), so you cannot scan and order items."
+                    f"You are outside of the restaurant location ({distance:.0f}m away, "
+                    f"allowed radius: {max_radius:.0f}m), so you cannot order food items."
                 ),
             }, status=403)
 

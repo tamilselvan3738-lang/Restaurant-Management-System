@@ -69,15 +69,27 @@
             <div class="d-flex align-items-start gap-2.5">
                 <i class="bi bi-geo-alt-fill text-danger fs-5 flex-shrink-0 mt-0.5"></i>
                 <div>
-                    <div class="fw-bold text-white mb-1">You Are Out of the Restaurant Location</div>
+                    <div class="fw-bold text-white mb-1">You Are Outside of the Restaurant Location</div>
                     <div class="small" id="outOfLocationText">
-                        You are out of the restaurant location, so you cannot scan and order items.
+                        You are outside of the restaurant location, so you cannot order food items.
                     </div>
                     {% if restaurant.address %}
                     <div class="small mt-1.5 opacity-75">
                         <i class="bi bi-shop me-1"></i> {{ restaurant.address }}
                     </div>
                     {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div id="locationOffBanner" class="d-none mb-3 p-3 rounded-3" style="background: rgba(217, 164, 91, 0.16); border: 1px solid rgba(217, 164, 91, 0.65); color: #FCE8C3;">
+            <div class="d-flex align-items-start gap-2.5">
+                <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0 mt-0.5"></i>
+                <div>
+                    <div class="fw-bold text-white mb-1">First Turn On Your Location</div>
+                    <div class="small" id="locationOffText">
+                        Location access is required to scan this table QR and order food. Please turn on your device GPS / Location and allow browser location permission, then tap retry.
+                    </div>
                 </div>
             </div>
         </div>
@@ -123,11 +135,30 @@
         const feedbackEl = document.getElementById('verifyFeedback');
         const outBanner = document.getElementById('outOfLocationBanner');
         const outText = document.getElementById('outOfLocationText');
+        const locOffBanner = document.getElementById('locationOffBanner');
+        const locOffText = document.getElementById('locationOffText');
         const statusIconWrap = document.getElementById('verifyStatusIconWrap');
         const statusIcon = document.getElementById('verifyStatusIcon');
         const gpsBtn = document.getElementById('gpsVerifyBtn');
 
+        function showLocationOffNotice(message) {
+            if (outBanner) outBanner.classList.add('d-none');
+            if (feedbackEl) feedbackEl.classList.add('d-none');
+            if (locOffBanner && locOffText) {
+                locOffText.textContent = message;
+                locOffBanner.classList.remove('d-none');
+            }
+            if (statusIconWrap) {
+                statusIconWrap.style.background = 'rgba(217, 164, 91, 0.2)';
+                statusIconWrap.style.borderColor = 'rgba(217, 164, 91, 0.65)';
+            }
+            if (statusIcon) {
+                statusIcon.className = 'bi bi-geo-alt fs-2 text-warning';
+            }
+        }
+
         function showFeedback(message, isError, isOutOfLocation) {
+            if (locOffBanner) locOffBanner.classList.add('d-none');
             if (isOutOfLocation && outBanner && outText) {
                 outText.textContent = message;
                 outBanner.classList.remove('d-none');
@@ -168,11 +199,11 @@
 
         function runTableGpsCheck() {
             if (!navigator.geolocation) {
-                showFeedback('Geolocation is not supported on this browser. Please ask staff for PIN verification.', true, false);
+                showLocationOffNotice('First turn on location on a supported browser/device to scan and order food items.');
                 return;
             }
             gpsBtn.disabled = true;
-            gpsBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Checking GPS...';
+            gpsBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Checking Your Location...';
             navigator.geolocation.getCurrentPosition(
                 function (pos) {
                     submitVerification({
@@ -187,8 +218,12 @@
                 },
                 function (err) {
                     gpsBtn.disabled = false;
-                    gpsBtn.innerHTML = '<i class="bi bi-crosshair"></i><span>Verify My Table Location</span>';
-                    showFeedback('Unable to read GPS coordinates (' + err.message + '). Enable location services or ask staff for PIN verification.', true, false);
+                    gpsBtn.innerHTML = '<i class="bi bi-geo-alt-fill"></i><span>Turn On Location & Retry</span>';
+                    if (err && err.code === 1) {
+                        showLocationOffNotice('First turn on your location! Location permission was denied. Please enable GPS / Location access in your browser or device settings to order food items.');
+                    } else {
+                        showLocationOffNotice('First turn on your device location! Unable to detect your GPS location (' + (err ? err.message : 'Location OFF') + '). Please turn on Location Services and tap retry.');
+                    }
                 },
                 { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
             );
@@ -196,10 +231,21 @@
 
         gpsBtn.addEventListener('click', runTableGpsCheck);
 
-        document.addEventListener('DOMContentLoaded', function () {
-            if (navigator.geolocation) {
-                runTableGpsCheck();
+        document.addEventListener('DOMContentLoaded', async function () {
+            if (!navigator.geolocation) {
+                showLocationOffNotice('First turn on location on a supported browser/device to scan and order food items.');
+                return;
             }
+            if (navigator.permissions && navigator.permissions.query) {
+                try {
+                    const perm = await navigator.permissions.query({ name: 'geolocation' });
+                    if (perm.state === 'denied') {
+                        showLocationOffNotice('First turn on your location! Location permission is currently blocked. Please allow location access in your browser settings and tap retry.');
+                        return;
+                    }
+                } catch (e) {}
+            }
+            runTableGpsCheck();
         });
 
         const staffForm = document.getElementById('staffPinForm');
