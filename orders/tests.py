@@ -14,7 +14,7 @@ class OrderFoodPicDisplayTests(TestCase):
             username='staff_user',
             email='staff@test.com',
             password='testpassword123',
-            role=User.Role.WAITER,
+            role=User.Role.CASHIER,
             restaurant=self.restaurant
         )
         self.category = Category.objects.create(name='Pizzas', slug='pizzas', is_active=True, restaurant=self.restaurant)

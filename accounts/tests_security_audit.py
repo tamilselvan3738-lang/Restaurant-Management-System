@@ -337,3 +337,37 @@ class ComprehensiveSecurityAuditTests(TestCase):
         with self.assertRaises(OrderTransitionError) as ctx:
             transition_delivery_status(deliv_order.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code=real_otp)
         self.assertEqual(getattr(ctx.exception, 'code', ''), 'delivery_otp_locked')
+
+    def test_waiter_server_sidebar_and_views_exclude_removed_admin_pages(self):
+        waiter = User.objects.create_user(
+            username='sec_waiter_a',
+            email='waiter_a@secbistro.com',
+            password='WaiterPassword123!',
+            role=User.Role.WAITER,
+            restaurant=self.rest_a,
+        )
+        client = Client()
+        client.force_login(waiter)
+
+        # Waiter retains Service Requests & Food Serving Queue
+        serving_resp = client.get(reverse('orders:waiter_serving'))
+        self.assertEqual(serving_resp.status_code, 200)
+        self.assertNotContains(serving_resp, "Active Orders")
+        self.assertNotContains(serving_resp, "Cancelled Orders")
+        self.assertNotContains(serving_resp, "Extra Food Orders")
+        self.assertNotContains(serving_resp, "Floor Plan &amp; Tables")
+        self.assertNotContains(serving_resp, "Seat Occupancy")
+
+        req_resp = client.get(reverse('tables:waiter_requests'))
+        self.assertEqual(req_resp.status_code, 200)
+
+        # Removed endpoints must deny Server/Waiter access
+        for route_name in (
+            'orders:list',
+            'orders:cancelled_orders',
+            'orders:extra_food_orders',
+            'tables:floor_plan',
+            'tables:seat_management',
+        ):
+            blocked = client.get(reverse(route_name))
+            self.assertIn(blocked.status_code, [302, 403], f"Expected {route_name} blocked for WAITER, got {blocked.status_code}")

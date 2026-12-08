@@ -4,7 +4,7 @@
 {% block title %}Food Serving Queue | {{ RESTAURANT_NAME }}{% endblock %}
 
 {% block breadcrumb %}
-<li class="breadcrumb-item"><a href="{% url 'orders:list' %}">Orders</a></li>
+{% if user.role != 'WAITER' %}<li class="breadcrumb-item"><a href="{% url 'orders:list' %}">Orders</a></li>{% endif %}
 <li class="breadcrumb-item active" aria-current="page">Food Serving Queue</li>
 {% endblock %}
 
@@ -93,34 +93,34 @@
     {% endif %}
 
     <!-- Serving Stage Filter Tabs -->
-    <ul class="nav nav-pills gap-2 mb-4 flex-nowrap overflow-auto pb-1" id="servingTabs" role="tablist">
+    <ul class="nav nav-pills gap-2 mb-4 flex-wrap align-items-center" id="servingTabs" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link active rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-ready" type="button" role="tab">
+            <button class="nav-link active rounded-pill text-nowrap px-3 py-2 small fw-semibold" data-bs-toggle="pill" data-bs-target="#tab-ready" type="button" role="tab">
                 1. New Ready ({{ counts.new_ready }})
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-accepted" type="button" role="tab">
+            <button class="nav-link rounded-pill text-nowrap px-3 py-2 small fw-semibold" data-bs-toggle="pill" data-bs-target="#tab-accepted" type="button" role="tab">
                 2. Pickup Accepted ({{ counts.accepted }})
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-collected" type="button" role="tab">
+            <button class="nav-link rounded-pill text-nowrap px-3 py-2 small fw-semibold" data-bs-toggle="pill" data-bs-target="#tab-collected" type="button" role="tab">
                 3. Collected ({{ counts.collected }})
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-out" type="button" role="tab">
+            <button class="nav-link rounded-pill text-nowrap px-3 py-2 small fw-semibold" data-bs-toggle="pill" data-bs-target="#tab-out" type="button" role="tab">
                 4. Out for Serving ({{ counts.out_for_serving }})
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-delayed" type="button" role="tab">
+            <button class="nav-link rounded-pill text-nowrap px-3 py-2 small fw-semibold" data-bs-toggle="pill" data-bs-target="#tab-delayed" type="button" role="tab">
                 5. Delayed ({{ counts.delayed }})
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link rounded-pill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-served" type="button" role="tab">
+            <button class="nav-link rounded-pill text-nowrap px-3 py-2 small fw-semibold" data-bs-toggle="pill" data-bs-target="#tab-served" type="button" role="tab">
                 6. Served Today ({{ counts.served_today }})
             </button>
         </li>
@@ -343,6 +343,14 @@
             } catch (e) {}
         }
         setInterval(pollQueue, 5000);
+
+        const stageParam = new URLSearchParams(window.location.search).get('stage');
+        if (stageParam) {
+            const tabBtn = document.querySelector(`#servingTabs [data-bs-target="#tab-${stageParam}"]`);
+            if (tabBtn && window.bootstrap) {
+                bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+            }
+        }
     })();
 </script>
 {% endblock %}

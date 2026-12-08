@@ -50,7 +50,7 @@ def _compute_monitor_metrics(base_qs):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.CHEF, User.Role.KITCHEN])
 def order_list(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -227,7 +227,7 @@ def order_detail(request, order_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def cancelled_orders(request):
     """
     Dedicated view for cancelled orders and items strictly scoped to active tenant.
@@ -302,7 +302,7 @@ def cancelled_orders(request):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def api_mark_cancellations_seen(request):
     """AJAX endpoint to mark all cancellation notifications as seen for active tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
@@ -318,7 +318,7 @@ def api_mark_cancellations_seen(request):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.CHEF, User.Role.KITCHEN])
 def order_dismiss_extra_notification(request, order_id):
     """Dismiss extra items notification banner directly from card without navigating."""
     if request.method == 'POST':
@@ -333,7 +333,7 @@ def order_dismiss_extra_notification(request, order_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def extra_food_orders(request):
     """Dedicated view for Extra Food Orders strictly filtered by tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
@@ -399,7 +399,7 @@ def extra_food_orders(request):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.CHEF, User.Role.KITCHEN])
 def api_mark_single_extra_food_seen(request, log_id):
     """Marks a single extra food notification as seen (or toggles), scoped to tenant."""
     if request.method == 'POST':
@@ -451,7 +451,7 @@ def api_mark_single_extra_food_seen(request, log_id):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.CHEF, User.Role.KITCHEN])
 def api_mark_extra_food_seen(request):
     """Marks all unseen extra food notifications as seen for active tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
@@ -474,7 +474,7 @@ def api_mark_extra_food_seen(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER, User.Role.CHEF, User.Role.KITCHEN])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.CHEF, User.Role.KITCHEN])
 def api_poll_extra_food(request):
     """Real-time polling endpoint returning unseen extra food count for active tenant."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)

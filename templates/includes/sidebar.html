@@ -547,65 +547,51 @@
                 </a>
             </li>
             <li>
-                <a href="{% url 'tables:floor_plan' %}" data-ma-tooltip="Floor Plan & Tables" class="{% if request.resolver_match.app_name == 'tables' and request.resolver_match.url_name == 'floor_plan' %}active{% endif %}">
-                    <i data-lucide="grid-3x3"></i>
-                    <span class="nav-label-text">Floor Plan &amp; Tables</span>
-                </a>
-            </li>
-            <li>
-                <a href="{% url 'tables:seat_management' %}" data-ma-tooltip="Seat Occupancy" class="{% if request.resolver_match.url_name == 'seat_management' or request.resolver_match.url_name == 'seat_audit_logs' %}active{% endif %}">
-                    <i data-lucide="armchair"></i>
-                    <span class="nav-label-text">Seat Occupancy</span>
-                </a>
-            </li>
-            <li>
-                <a href="{% url 'orders:waiter_serving' %}" data-ma-tooltip="Food Serving Queue" class="{% if request.resolver_match.url_name == 'waiter_serving' %}active{% endif %}">
+                <a href="{% url 'orders:waiter_serving' %}" data-ma-tooltip="Food Serving Queue" class="{% if request.resolver_match.url_name == 'waiter_serving' and not request.GET.stage %}active{% endif %}">
                     <i data-lucide="utensils-crossed" style="color: var(--ma-success-text);"></i>
                     <span class="nav-label-text">Food Serving Queue</span>
                 </a>
             </li>
             <li>
-                <a href="{% url 'orders:list' %}" data-ma-tooltip="Active Orders" class="{% if request.resolver_match.app_name == 'orders' and request.resolver_match.url_name != 'pos' and request.resolver_match.url_name != 'kitchen_display' and request.resolver_match.url_name != 'cancelled_orders' and request.resolver_match.url_name != 'extra_food_orders' and request.resolver_match.url_name != 'waiter_serving' %}active{% endif %}">
-                    <i data-lucide="clipboard-list"></i>
-                    <span class="nav-label-text">Active Orders</span>
+                <a href="{% url 'orders:waiter_serving' %}?stage=ready" data-ma-tooltip="1. New Ready" class="{% if request.resolver_match.url_name == 'waiter_serving' and request.GET.stage == 'ready' %}active{% endif %}">
+                    <i data-lucide="bell-dot"></i>
+                    <span class="nav-label-text">1. New Ready</span>
                 </a>
             </li>
             <li>
-                <a href="{% url 'orders:cancelled_orders' %}" data-ma-tooltip="Cancelled Orders" class="{% if request.resolver_match.url_name == 'cancelled_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-cancellation-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
-                    <div class="d-flex align-items-center gap-2">
-                        <i data-lucide="x-circle" style="color: var(--ma-error-text);"></i>
-                        <span class="nav-label-text">Cancelled Orders</span>
-                    </div>
-                    {% if unseen_cancellations_count > 0 and request.resolver_match.url_name != 'cancelled_orders' %}
-                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_cancellations_count }}</span>
-                    {% else %}
-                        <span class="badge bg-danger rounded-pill px-2 py-0.5 sidebar-cancellation-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
-                    {% endif %}
+                <a href="{% url 'orders:waiter_serving' %}?stage=accepted" data-ma-tooltip="2. Pickup Accepted" class="{% if request.resolver_match.url_name == 'waiter_serving' and request.GET.stage == 'accepted' %}active{% endif %}">
+                    <i data-lucide="hand"></i>
+                    <span class="nav-label-text">2. Pickup Accepted</span>
                 </a>
             </li>
             <li>
-                <a href="{% url 'orders:extra_food_orders' %}" data-ma-tooltip="Extra Food Orders" class="{% if request.resolver_match.url_name == 'extra_food_orders' %}active{% endif %} justify-content-between" onclick="document.querySelectorAll('.sidebar-extra-food-badge').forEach(b => { b.textContent = ''; b.classList.add('d-none'); b.style.setProperty('display', 'none', 'important'); });">
-                    <div class="d-flex align-items-center gap-2">
-                        <i data-lucide="flame" style="color: var(--ma-warning-text);"></i>
-                        <span class="nav-label-text">Extra Food Orders</span>
-                    </div>
-                    {% if unseen_extra_food_count > 0 and request.resolver_match.url_name != 'extra_food_orders' %}
-                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill" style="font-size: 0.7rem;">{{ unseen_extra_food_count }}</span>
-                    {% else %}
-                        <span class="badge bg-warning rounded-pill px-2 py-0.5 sidebar-extra-food-badge sidebar-badge-pill d-none" style="font-size: 0.7rem; display: none !important;"></span>
-                    {% endif %}
+                <a href="{% url 'orders:waiter_serving' %}?stage=collected" data-ma-tooltip="3. Collected" class="{% if request.resolver_match.url_name == 'waiter_serving' and request.GET.stage == 'collected' %}active{% endif %}">
+                    <i data-lucide="package-check"></i>
+                    <span class="nav-label-text">3. Collected</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:waiter_serving' %}?stage=out" data-ma-tooltip="4. Out for Serving" class="{% if request.resolver_match.url_name == 'waiter_serving' and request.GET.stage == 'out' %}active{% endif %}">
+                    <i data-lucide="footprints"></i>
+                    <span class="nav-label-text">4. Out for Serving</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:waiter_serving' %}?stage=delayed" data-ma-tooltip="5. Delayed" class="{% if request.resolver_match.url_name == 'waiter_serving' and request.GET.stage == 'delayed' %}active{% endif %}">
+                    <i data-lucide="clock-alert"></i>
+                    <span class="nav-label-text">5. Delayed</span>
+                </a>
+            </li>
+            <li>
+                <a href="{% url 'orders:waiter_serving' %}?stage=served" data-ma-tooltip="6. Served Today" class="{% if request.resolver_match.url_name == 'waiter_serving' and request.GET.stage == 'served' %}active{% endif %}">
+                    <i data-lucide="check-circle-2"></i>
+                    <span class="nav-label-text">6. Served Today</span>
                 </a>
             </li>
             <li>
                 <a href="{% url 'tables:reservation_list' %}" data-ma-tooltip="Today's Reservations" class="{% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}">
                     <i data-lucide="calendar-check"></i>
                     <span class="nav-label-text">Today's Reservations</span>
-                </a>
-            </li>
-            <li>
-                <a href="{% url 'menu:list' %}" data-ma-tooltip="Food Menu" class="{% if request.resolver_match.app_name == 'menu' %}active{% endif %}">
-                    <i data-lucide="utensils"></i>
-                    <span class="nav-label-text">Food Menu</span>
                 </a>
             </li>
             <li class="menu-header">Account &amp; Alerts</li>

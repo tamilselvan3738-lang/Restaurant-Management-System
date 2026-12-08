@@ -74,7 +74,7 @@ def _resolve_table_with_revocation(request, table_number, is_active=True):
 # ============================================================================
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def floor_plan(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
@@ -198,7 +198,7 @@ def floor_plan(request):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_update_status(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
     if request.method == 'POST':
@@ -346,7 +346,7 @@ def table_qr_bulk_generate(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_detail(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
     if table.is_active:
@@ -380,7 +380,7 @@ def table_detail(request, table_id):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_transfer_view(request, table_id):
     source_table = get_tenant_object_or_404(DiningTable, request, id=table_id)
     session_id = request.POST.get('session_id')
@@ -448,7 +448,7 @@ def table_combination_dissolve(request, combo_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_occupancy_history(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     transfer_logs = filter_by_tenant(
@@ -476,7 +476,7 @@ def table_occupancy_history(request):
 
 @login_required
 @require_POST
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def table_release(request, table_id):
     table = get_tenant_object_or_404(DiningTable, request, id=table_id)
     table.release_and_set_available(performed_by=request.user)
@@ -489,7 +489,7 @@ def table_release(request, table_id):
 # ============================================================================
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def seat_management(request):
     location_filter = request.GET.get('location')
     status_filter = request.GET.get('status')
@@ -570,7 +570,7 @@ def seat_management(request):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def seat_manual_allocate(request, seat_id):
     seat = get_tenant_object_or_404(RestaurantSeat, request, id=seat_id, is_active=True)
     if request.method == 'POST':
@@ -632,7 +632,7 @@ def seat_manual_allocate(request, seat_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def seat_manual_release(request, seat_id):
     seat = get_tenant_object_or_404(RestaurantSeat, request, id=seat_id, is_active=True)
     if request.method == 'POST':
@@ -674,7 +674,7 @@ def seat_manual_release(request, seat_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def seat_update_status(request, seat_id):
     seat = get_tenant_object_or_404(RestaurantSeat, request, id=seat_id, is_active=True)
     if request.method == 'POST':
@@ -761,7 +761,7 @@ def table_update_capacity(request, table_id):
 
 
 @login_required
-@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
 def api_seats_live(request):
     tables = DiningTable.objects.filter(is_active=True).prefetch_related(
         'seats',
