@@ -13,6 +13,7 @@ urlpatterns = [
     path('favicon.ico', RedirectView.as_view(url=settings.STATIC_URL + 'favicon.ico', permanent=True)),
     path('queue/', views_queue.public_queue_view, name='queue_root'),
     path('r/<str:token>/', table_views.general_restaurant_qr_landing, name='general_restaurant_qr'),
+    path('table/<str:qr_token>/', table_views.table_qr_token_entry, name='table_qr_token_entry'),
     path('login/', user_login, name='login'),
     path('logout/', user_logout, name='logout'),
     path('forgot-password/', views_forgot_password.forgot_password_username, name='forgot_password'),

@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+
+{% block title %}Table Occupancy History{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="ma-display fw-bold mb-0">Table Occupancy & Transfer History</h3>
+        <p class="text-muted small mb-0">Tenant-isolated audit trail of dining sessions, table transfers, and seat allocations</p>
+    </div>
+    <a href="{% url 'tables:floor_plan' %}" class="btn btn-outline-secondary btn-sm rounded-pill px-3"><i class="bi bi-arrow-left me-1"></i> Floor Plan</a>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header fw-bold">Table Transfers</div>
+    <div class="card-body table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead>
+                <tr><th>When</th><th>Group</th><th>From</th><th>To</th><th>Seats</th><th>Staff</th><th>Reason</th></tr>
+            </thead>
+            <tbody>
+                {% for log in transfer_logs %}
+                <tr>
+                    <td class="small">{{ log.transferred_at|date:"M d, Y H:i" }}</td>
+                    <td>{{ log.session.session_name }}</td>
+                    <td>{{ log.from_table.table_number }}</td>
+                    <td>{{ log.to_table.table_number }}</td>
+                    <td>{{ log.seat_count }}</td>
+                    <td>{{ log.transferred_by.username|default:"System" }}</td>
+                    <td class="small text-muted">{{ log.reason }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="text-center text-muted small py-3">No table transfers recorded.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header fw-bold">Closed Dining Sessions</div>
+    <div class="card-body table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead>
+                <tr><th>Closed At</th><th>Table</th><th>Group</th><th>Guests</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+                {% for sess in closed_sessions %}
+                <tr>
+                    <td class="small">{{ sess.closed_at|default:sess.created_at|date:"M d, Y H:i" }}</td>
+                    <td>{{ sess.table.table_number }}</td>
+                    <td>{{ sess.session_name }} ({{ sess.customer_name }})</td>
+                    <td>{{ sess.guest_count }}</td>
+                    <td><span class="badge bg-{{ sess.badge_class }}">{{ sess.get_status_display }}</span></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted small py-3">No closed sessions recorded yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

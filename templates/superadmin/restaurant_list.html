@@ -125,7 +125,13 @@
                     </td>
                     <td>
                         <div class="small text-body">
-                            <strong>{{ item.table_count }}</strong> Tables &bull;
+                            <strong>{{ item.table_count }}</strong> Tables
+                            (<span class="text-success">{{ item.available_tables }} Avail</span> /
+                            <span class="text-warning">{{ item.partially_occupied_tables }} Part</span> /
+                            <span class="text-danger">{{ item.full_tables }} Full</span>)
+                        </div>
+                        <div class="small text-secondary">
+                            Seats: <strong>{{ item.occupied_seats }} / {{ item.total_seats }}</strong> &bull;
                             <strong>{{ item.emp_count }}</strong> Staff &bull;
                             <strong>{{ item.order_count }}</strong> Orders
                         </div>

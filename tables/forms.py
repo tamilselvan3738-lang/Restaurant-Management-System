@@ -5,16 +5,20 @@ from .models import DiningTable, Reservation
 class DiningTableForm(forms.ModelForm):
     class Meta:
         model = DiningTable
-        fields = ['table_number', 'capacity', 'location', 'status', 'is_active']
+        fields = ['table_number', 'table_name', 'dining_area', 'capacity', 'location', 'status', 'is_active']
         labels = {
             'location': 'Type of Table',
             'table_number': 'Table Number',
+            'table_name': 'Table Name (Optional)',
+            'dining_area': 'Dining Area / Zone',
             'capacity': 'Seating Capacity',
             'status': 'Initial Status',
             'is_active': 'Active in Floor Plan',
         }
         widgets = {
-            'table_number': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. T-01'}),
+            'table_number': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. T-01 or 1'}),
+            'table_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. Window Booth'}),
+            'dining_area': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. Main Dining, Patio, Rooftop'}),
             'capacity': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
             'location': forms.Select(attrs={'class': 'form-select'}),
             'status': forms.Select(attrs={'class': 'form-select'}),
@@ -27,8 +31,13 @@ class DiningTableForm(forms.ModelForm):
 
     def clean_table_number(self):
         table_num = self.cleaned_data.get('table_number', '').strip()
+        norm = table_num.upper()
         if self.restaurant:
-            existing = DiningTable.objects.filter(restaurant=self.restaurant, table_number__iexact=table_num)
+            existing = DiningTable.objects.filter(
+                restaurant=self.restaurant
+            ).filter(
+                models.Q(table_number__iexact=table_num) | models.Q(normalized_table_number=norm)
+            )
             if self.instance and self.instance.pk:
                 existing = existing.exclude(pk=self.instance.pk)
             if existing.exists():

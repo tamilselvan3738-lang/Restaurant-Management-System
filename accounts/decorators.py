@@ -108,7 +108,7 @@ class RoleRequiredMixin(UserPassesTestMixin):
 
     def test_func(self):
         user = self.request.user
-        if not user.is_authenticated:
+        if not user.is_authenticated or not user.is_active or getattr(user, 'is_suspended', False):
             return False
         return user.is_superuser or user.role in self.allowed_roles
 

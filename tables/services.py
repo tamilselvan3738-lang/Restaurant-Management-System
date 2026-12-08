@@ -10,6 +10,8 @@ from accounts.models import User
 from .models import (
     DiningTable,
     RestaurantSeat,
+    SessionSeatAllocation,
+    SeatAuditLog,
     CustomerSession,
     TableSection,
     WaiterTableAssignment,
@@ -21,6 +23,8 @@ from .models import (
     TableQRRevokedToken,
     TableAuthorization,
     TableQRSecurityLog,
+    TableTransferLog,
+    TableCombination,
 )
 
 logger = logging.getLogger(__name__)
@@ -87,6 +91,7 @@ def get_dining_table_or_404(request, table_number, is_active=None):
             if session is not None:
                 session[f'active_table_{cleaned_number}_id'] = table_by_token.id
             return table_by_token
+        raise Http404("Invalid or expired table QR token.")
 
     # 2. Check session_token in URL kwargs, query params, or POST body
     session_token = None
@@ -178,35 +183,24 @@ def get_dining_table_or_404(request, table_number, is_active=None):
 
     candidates = base_qs.filter(table_number__iexact=cleaned_number)
 
-    # If tenant is known, filter to this restaurant
+    # If tenant is known, filter strictly to this restaurant (never cross-tenant!)
     if restaurant:
         tenant_match = candidates.filter(restaurant=restaurant).first()
         if tenant_match:
             if session is not None:
                 session[f'active_table_{cleaned_number}_id'] = tenant_match.id
             return tenant_match
+        raise Http404(f"Table '{cleaned_number}' not found in your restaurant.")
 
-    # 6. Deterministic multi-tenant fallback (never raise MultipleObjectsReturned)
+    # 6. Single-tenant fallback ONLY when unambiguously 1 table exists
     candidate_count = candidates.count()
     if candidate_count == 1:
         table = candidates.first()
         if session is not None:
             session[f'active_table_{cleaned_number}_id'] = table.id
         return table
-    elif candidate_count > 1:
-        active_sess_table = candidates.filter(
-            sessions__status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
-        ).first()
-        table = active_sess_table or candidates.order_by(
-            models.F('restaurant').desc(nulls_last=True),
-            '-is_active',
-            'id'
-        ).first()
-        if session is not None:
-            session[f'active_table_{cleaned_number}_id'] = table.id
-        return table
 
-    raise Http404(f"Table '{cleaned_number}' not found.")
+    raise Http404(f"Table '{cleaned_number}' not found or ambiguous without QR token.")
 
 
 
@@ -1395,6 +1389,10 @@ def verify_table_authorization(request, table, config):
     Checks whether request has valid temporary authorization for location-protected Table QR.
     Returns (is_authorized: bool, reason: str, auth_obj: TableAuthorization | None).
     """
+    if table.restaurant and not table.restaurant.is_operational:
+        return False, 'restaurant_inactive', None
+    if not getattr(table, 'is_qr_active', True):
+        return False, 'qr_inactive', None
     if not config or not config.location_verification_enabled:
         return True, '', None
     if config.latitude is None or config.longitude is None:
@@ -1459,3 +1457,210 @@ def create_table_authorization(
     if hasattr(request, 'session'):
         request.session[f'rms_table_auth_{table.id}'] = auth_obj.auth_token
     return auth_obj
+
+
+# ============================================================================
+# MODULE 4: TABLE TRANSFER, TABLE COMBINATION & REAL-TIME OCCUPANCY BROADCAST
+# ============================================================================
+
+def broadcast_table_occupancy_event(restaurant_id, table=None, event_type='table_updated', extra=None):
+    """Broadcasts tenant-scoped table & seat occupancy changes to authorized staff."""
+    if not restaurant_id:
+        return
+    try:
+        from tables.consumers import broadcast_table_occupancy_update
+        payload = {'restaurant_id': restaurant_id}
+        if table is not None:
+            payload.update({
+                'table_id': table.id,
+                'table_number': table.table_number,
+                'status': table.effective_status,
+                'status_display': table.effective_status_display,
+                'capacity': table.capacity,
+                'occupied_seats': table.occupied_seats_count,
+                'available_seats': table.available_seats_count,
+            })
+        if extra:
+            payload.update(extra)
+        broadcast_table_occupancy_update(restaurant_id, event_type=event_type, data=payload)
+    except Exception as exc:
+        logger.warning(f"Failed to broadcast table occupancy event: {exc}")
+
+
+def transfer_session_to_table(session_id, target_table_id, performed_by, reason=''):
+    """
+    Atomically transfers an active CustomerSession (with its active seat allocations,
+    orders, invoices, and service requests) from its current table to another table
+    within the SAME restaurant.
+    """
+    if not performed_by or not getattr(performed_by, 'is_authenticated', False):
+        raise PermissionError("Authentication required to transfer tables.")
+    if not performed_by.is_superuser and getattr(performed_by, 'role', None) not in {
+        User.Role.ADMIN, User.Role.MANAGER, User.Role.WAITER, User.Role.CASHIER
+    }:
+        raise PermissionError("You do not have permission to transfer tables.")
+
+    with transaction.atomic():
+        session = CustomerSession.objects.select_for_update().select_related('table', 'restaurant').get(id=session_id)
+        if session.status not in [CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]:
+            raise ValueError("Only active or bill-requested sessions can be transferred.")
+
+        from_table_id = session.table_id
+        if int(from_table_id) == int(target_table_id):
+            raise ValueError("Source and target tables must be different.")
+
+        # Lock both tables in deterministic ID order to prevent deadlocks
+        first_id, second_id = sorted([int(from_table_id), int(target_table_id)])
+        locked = {
+            t.id: t
+            for t in DiningTable.objects.select_for_update().filter(id__in=[first_id, second_id])
+        }
+        from_table = locked.get(int(from_table_id))
+        to_table = locked.get(int(target_table_id))
+        if not from_table or not to_table:
+            raise ValueError("Target table not found.")
+
+        if not from_table.restaurant_id or from_table.restaurant_id != to_table.restaurant_id:
+            raise PermissionError("Cross-tenant table transfer is strictly prohibited.")
+        if not performed_by.is_superuser and performed_by.restaurant_id != from_table.restaurant_id:
+            raise PermissionError("You cannot transfer tables belonging to another restaurant.")
+        if not to_table.is_active:
+            raise ValueError(f"Target table {to_table.table_number} is inactive.")
+
+        active_allocs = list(
+            SessionSeatAllocation.objects.select_for_update()
+            .select_related('seat')
+            .filter(session=session, status=SessionSeatAllocation.AllocationStatus.ACTIVE)
+        )
+        needed_seats = len(active_allocs)
+
+        if needed_seats > 0:
+            available_target_seats = list(
+                RestaurantSeat.objects.select_for_update()
+                .filter(table=to_table, is_active=True, status=RestaurantSeat.Status.AVAILABLE)
+                .order_by('seat_number')[:needed_seats]
+            )
+            if len(available_target_seats) < needed_seats:
+                raise ValueError(
+                    f"Target table {to_table.table_number} only has {len(available_target_seats)} "
+                    f"available seat(s), but {needed_seats} seat(s) are required."
+                )
+
+            # Release old seats
+            for alloc in active_allocs:
+                old_seat = alloc.seat
+                alloc.status = SessionSeatAllocation.AllocationStatus.RELEASED
+                alloc.released_at = timezone.now()
+                alloc.release_reason = f"Transferred to {to_table.table_number}"
+                alloc.save(update_fields=['status', 'released_at', 'release_reason'])
+                old_seat.status = RestaurantSeat.Status.AVAILABLE
+                old_seat.save(update_fields=['status', 'updated_at'])
+                SeatAuditLog.objects.create(
+                    seat=old_seat,
+                    action='TRANSFERRED_OUT',
+                    performed_by=performed_by,
+                    session=session,
+                    previous_status=RestaurantSeat.Status.OCCUPIED,
+                    new_status=RestaurantSeat.Status.AVAILABLE,
+                    reason=reason or f"Transferred to {to_table.table_number}",
+                )
+
+            # Allocate target seats
+            for new_seat in available_target_seats:
+                new_seat.status = RestaurantSeat.Status.OCCUPIED
+                new_seat.save(update_fields=['status', 'updated_at'])
+                SessionSeatAllocation.objects.create(session=session, seat=new_seat)
+                SeatAuditLog.objects.create(
+                    seat=new_seat,
+                    action='TRANSFERRED_IN',
+                    performed_by=performed_by,
+                    session=session,
+                    previous_status=RestaurantSeat.Status.AVAILABLE,
+                    new_status=RestaurantSeat.Status.OCCUPIED,
+                    reason=reason or f"Transferred from {from_table.table_number}",
+                )
+        else:
+            # Pre-order session: verify capacity against active guests
+            remaining_guests = max(0, to_table.capacity - to_table.total_active_guests())
+            if session.guest_count > remaining_guests:
+                raise ValueError(
+                    f"Target table {to_table.table_number} only has {remaining_guests} remaining capacity."
+                )
+
+        # Move session & linked records
+        session.table = to_table
+        session.save(update_fields=['table'])
+        session.orders.update(table=to_table)
+        session.invoices.update(table=to_table)
+        session.service_requests.update(table=to_table)
+
+        from_table.sync_status()
+        to_table.sync_status()
+
+        transfer_log = TableTransferLog.objects.create(
+            restaurant=from_table.restaurant,
+            session=session,
+            from_table=from_table,
+            to_table=to_table,
+            transferred_by=performed_by,
+            seat_count=needed_seats or session.guest_count,
+            reason=reason or f"Transferred by {performed_by.username}",
+        )
+
+    broadcast_table_occupancy_event(from_table.restaurant_id, table=from_table, event_type='table_transferred')
+    broadcast_table_occupancy_event(to_table.restaurant_id, table=to_table, event_type='table_transferred')
+    return transfer_log
+
+
+def create_table_combination(restaurant, name, table_ids, performed_by, notes=''):
+    """Combines two or more active tables within the same restaurant into a logical unit."""
+    if not restaurant:
+        raise ValueError("Restaurant context is required.")
+    clean_ids = list({int(tid) for tid in table_ids if str(tid).isdigit()})
+    if len(clean_ids) < 2:
+        raise ValueError("Select at least 2 tables to create a combination.")
+
+    with transaction.atomic():
+        tables = list(
+            DiningTable.objects.select_for_update()
+            .filter(id__in=clean_ids, restaurant=restaurant, is_active=True)
+        )
+        if len(tables) != len(clean_ids):
+            raise ValueError("One or more selected tables are invalid, inactive, or belong to another restaurant.")
+
+        overlapping = TableCombination.objects.filter(
+            restaurant=restaurant,
+            is_active=True,
+            tables__in=tables,
+        ).exists()
+        if overlapping:
+            raise ValueError("One or more selected tables are already part of an active combination.")
+
+        combo = TableCombination.objects.create(
+            restaurant=restaurant,
+            name=(name or '').strip() or f"Combined ({', '.join(t.table_number for t in tables)})",
+            is_active=True,
+            created_by=performed_by,
+            notes=(notes or '').strip(),
+        )
+        combo.tables.set(tables)
+    broadcast_table_occupancy_event(restaurant.id, event_type='combination_created')
+    return combo
+
+
+def dissolve_table_combination(combination_id, restaurant, performed_by):
+    """Safely splits a TableCombination once no active dining sessions remain on its tables."""
+    with transaction.atomic():
+        combo = TableCombination.objects.select_for_update().get(
+            id=combination_id,
+            restaurant=restaurant,
+            is_active=True,
+        )
+        if combo.active_sessions().exists():
+            raise ValueError("Cannot split combined tables while active dining sessions exist.")
+        combo.is_active = False
+        combo.dissolved_by = performed_by
+        combo.dissolved_at = timezone.now()
+        combo.save(update_fields=['is_active', 'dissolved_by', 'dissolved_at'])
+    broadcast_table_occupancy_event(restaurant.id, event_type='combination_dissolved')
+    return combo

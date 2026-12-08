@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+
+{% block title %}Table {{ table.table_number }} Details{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+    <div>
+        <h3 class="ma-display fw-bold mb-0">{{ table.display_name }}{% if table.table_name %} — {{ table.table_name }}{% endif %}</h3>
+        <p class="text-muted small mb-0">{{ table.dining_area|default:"Main Dining" }} &bull; {{ table.get_location_display }} &bull; Capacity: {{ table.capacity }} Seats</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{% url 'tables:floor_plan' %}" class="btn btn-outline-secondary btn-sm rounded-pill px-3"><i class="bi bi-arrow-left me-1"></i> Floor Plan</a>
+        <a href="{% url 'tables:table_qr_card' table.id %}" class="btn btn-outline-primary btn-sm rounded-pill px-3"><i class="bi bi-qr-code me-1"></i> QR Stand</a>
+        <a href="{% url 'tables:table_qr_download' table.id %}" class="btn btn-outline-success btn-sm rounded-pill px-3"><i class="bi bi-download me-1"></i> Download QR</a>
+        <a href="{% url 'tables:table_edit' table.id %}" class="btn btn-primary btn-sm rounded-pill px-3"><i class="bi bi-pencil me-1"></i> Edit</a>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card p-3 shadow-sm">
+            <span class="text-muted small">Status</span>
+            <h5 class="fw-bold mb-0">{{ table.effective_status_display }}</h5>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card p-3 shadow-sm">
+            <span class="text-muted small">Occupied / Available Seats</span>
+            <h5 class="fw-bold mb-0">{{ table.occupied_seats_count }} / {{ table.available_seats_count }} free</h5>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card p-3 shadow-sm">
+            <span class="text-muted small">QR Status</span>
+            <h5 class="fw-bold mb-0">{% if table.is_qr_active %}Active{% else %}Disabled{% endif %}</h5>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card p-3 shadow-sm d-flex flex-column gap-1">
+            <form method="post" action="{% url 'tables:table_toggle_qr' table.id %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-warning w-100">{% if table.is_qr_active %}Deactivate QR{% else %}Activate QR{% endif %}</button>
+            </form>
+            <form method="post" action="{% url 'tables:table_revoke_qr' table.id %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger w-100">Revoke QR Token</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Seat Map -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header fw-bold">Physical Seats ({{ seats|length }})</div>
+    <div class="card-body d-flex flex-wrap gap-2">
+        {% for seat in seats %}
+        <span class="badge px-3 py-2 {% if seat.status == 'AVAILABLE' %}bg-success{% elif seat.status == 'OCCUPIED' %}bg-danger{% else %}bg-secondary{% endif %}">
+            Seat {{ seat.seat_number }}: {{ seat.get_status_display }}
+        </span>
+        {% empty %}
+        <span class="text-muted small">No seats configured.</span>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Active Sessions & Table Transfer -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header fw-bold">Active Dining Groups & Table Transfer</div>
+    <div class="card-body">
+        {% for sess in active_sessions %}
+        <div class="border rounded-3 p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div>
+                    <strong>{{ sess.session_name }}</strong> ({{ sess.guest_count }} guests) &bull; Join Code: <code>{{ sess.join_code }}</code>
+                    <span class="badge bg-{{ sess.badge_class }} ms-2">{{ sess.get_status_display }}</span>
+                </div>
+                <form method="post" action="{% url 'tables:session_close' sess.id %}" class="m-0">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Close Session & Release Seats</button>
+                </form>
+            </div>
+            {% if target_tables %}
+            <form method="post" action="{% url 'tables:table_transfer' table.id %}" class="row g-2 align-items-center mt-2">
+                {% csrf_token %}
+                <input type="hidden" name="session_id" value="{{ sess.id }}">
+                <div class="col-md-4">
+                    <select name="target_table_id" class="form-select form-select-sm" required>
+                        <option value="">Transfer to Table...</option>
+                        {% for t in target_tables %}
+                        <option value="{{ t.id }}">Table {{ t.table_number }} ({{ t.available_seats_count }} free / {{ t.capacity }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <input type="text" name="reason" class="form-control form-control-sm" placeholder="Transfer reason (optional)">
+                </div>
+                <div class="col-md-3">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">Transfer Group</button>
+                </div>
+            </form>
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="text-muted small mb-0">No active dining groups at this table.</p>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Transfer History -->
+<div class="card shadow-sm">
+    <div class="card-header fw-bold">Recent Transfer & Seat Audit History</div>
+    <div class="card-body table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Group</th>
+                    <th>From</th>
+                    <th>To</th>
+                    <th>Seats</th>
+                    <th>By</th>
+                    <th>Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in transfer_logs %}
+                <tr>
+                    <td class="small">{{ log.transferred_at|date:"M d, H:i" }}</td>
+                    <td>{{ log.session.session_name }}</td>
+                    <td>{{ log.from_table.table_number }}</td>
+                    <td>{{ log.to_table.table_number }}</td>
+                    <td>{{ log.seat_count }}</td>
+                    <td>{{ log.transferred_by.username|default:"System" }}</td>
+                    <td class="small text-muted">{{ log.reason }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="text-center text-muted small py-3">No table transfers recorded.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

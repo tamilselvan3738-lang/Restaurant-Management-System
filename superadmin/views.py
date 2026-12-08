@@ -253,6 +253,8 @@ def admin_toggle_status(request, user_id):
             restaurant.status = Restaurant.RestaurantStatus.SUSPENDED
             restaurant.save(update_fields=['status'])
             affected_staff_ids = list(User.objects.filter(restaurant=restaurant).values_list('id', flat=True))
+            from tables.models import TableAuthorization
+            TableAuthorization.objects.filter(restaurant=restaurant, is_active=True).update(is_active=False)
 
         all_suspended_ids = list(set([admin_user.id] + affected_staff_ids))
         invalidate_user_sessions(all_suspended_ids)
@@ -317,6 +319,9 @@ def admin_toggle_status(request, user_id):
                 affected_count = len(affected_ids)
 
                 active_employees.update(is_active=False)
+
+                from tables.models import TableAuthorization
+                TableAuthorization.objects.filter(restaurant=restaurant, is_active=True).update(is_active=False)
 
             # Record audit log
             AccountStatusAuditLog.objects.create(
@@ -565,12 +570,26 @@ def restaurant_list(request):
     paginator = Paginator(restaurants, 20)
     page_obj = paginator.get_page(request.GET.get('page'))
 
-    # Enrich each restaurant with related metrics
+    # Enrich each restaurant with strictly tenant-isolated metrics
+    from tables.models import RestaurantSeat
     rest_data = []
     for r in page_obj:
         admin = User.objects.filter(restaurant=r, role=User.Role.ADMIN).first()
         emp_count = User.objects.filter(restaurant=r).exclude(role=User.Role.ADMIN).count()
-        table_count = DiningTable.objects.filter(restaurant=r).count()
+        r_tables = DiningTable.objects.filter(restaurant=r)
+        active_tables_qs = r_tables.filter(is_active=True)
+        table_count = r_tables.count()
+        available_tables = active_tables_qs.filter(status=DiningTable.Status.AVAILABLE).count()
+        partially_occupied_tables = active_tables_qs.filter(status=DiningTable.Status.PARTIALLY_OCCUPIED).count()
+        full_tables = active_tables_qs.filter(status=DiningTable.Status.OCCUPIED).count()
+        inactive_tables = r_tables.filter(is_active=False).count()
+        total_seats = active_tables_qs.aggregate(total=Sum('capacity'))['total'] or 0
+        occupied_seats = RestaurantSeat.objects.filter(
+            table__restaurant=r,
+            table__is_active=True,
+            is_active=True,
+            status=RestaurantSeat.Status.OCCUPIED,
+        ).count()
         order_count = Order.objects.filter(restaurant=r).count()
         revenue = Payment.objects.filter(invoice__restaurant=r, status='COMPLETED').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
 
@@ -579,6 +598,12 @@ def restaurant_list(request):
             'admin': admin,
             'emp_count': emp_count,
             'table_count': table_count,
+            'available_tables': available_tables,
+            'partially_occupied_tables': partially_occupied_tables,
+            'full_tables': full_tables,
+            'inactive_tables': inactive_tables,
+            'total_seats': total_seats,
+            'occupied_seats': occupied_seats,
             'order_count': order_count,
             'revenue': revenue,
         })
@@ -671,18 +696,55 @@ def restaurant_toggle_status(request, restaurant_id):
 
     if action == 'suspend':
         reason = request.POST.get('reason', 'Suspended by Super Admin')
-        restaurant.status = Restaurant.RestaurantStatus.SUSPENDED
-        restaurant.suspension_reason = reason
-        restaurant.save(update_fields=['status', 'suspension_reason'])
+        with transaction.atomic():
+            restaurant.status = Restaurant.RestaurantStatus.SUSPENDED
+            restaurant.suspension_reason = reason
+            restaurant.save(update_fields=['status', 'suspension_reason'])
+            from tables.models import TableAuthorization
+            TableAuthorization.objects.filter(restaurant=restaurant, is_active=True).update(is_active=False)
+            affected_ids = list(User.objects.filter(restaurant=restaurant, is_superuser=False).values_list('id', flat=True))
+            invalidate_user_sessions(affected_ids)
+            SecurityAuditLog.log_event(
+                request,
+                action='RESTAURANT_SUSPENDED',
+                target_type='Restaurant',
+                target_id=restaurant.id,
+                restaurant=restaurant,
+                details=f"Suspended restaurant '{restaurant.name}'. Reason: {reason}",
+            )
         messages.warning(request, f"Restaurant '{restaurant.name}' ({restaurant.code}) has been SUSPENDED.")
     elif action == 'reactivate' or action == 'activate':
-        restaurant.status = Restaurant.RestaurantStatus.ACTIVE
-        restaurant.suspension_reason = ''
-        restaurant.save(update_fields=['status', 'suspension_reason'])
+        # Note: Reactivating a restaurant does NOT automatically re-enable employees who were independently deactivated.
+        with transaction.atomic():
+            restaurant.status = Restaurant.RestaurantStatus.ACTIVE
+            restaurant.suspension_reason = ''
+            restaurant.save(update_fields=['status', 'suspension_reason'])
+            SecurityAuditLog.log_event(
+                request,
+                action='RESTAURANT_ACTIVATED',
+                target_type='Restaurant',
+                target_id=restaurant.id,
+                restaurant=restaurant,
+                details=f"Reactivated restaurant '{restaurant.name}' without auto-enabling independently deactivated employees.",
+            )
         messages.success(request, f"Restaurant '{restaurant.name}' ({restaurant.code}) is now ACTIVE.")
     elif action == 'deactivate':
-        restaurant.status = Restaurant.RestaurantStatus.INACTIVE
-        restaurant.save(update_fields=['status'])
+        reason = request.POST.get('reason', 'Deactivated by Super Admin')
+        with transaction.atomic():
+            restaurant.status = Restaurant.RestaurantStatus.INACTIVE
+            restaurant.save(update_fields=['status'])
+            from tables.models import TableAuthorization
+            TableAuthorization.objects.filter(restaurant=restaurant, is_active=True).update(is_active=False)
+            affected_ids = list(User.objects.filter(restaurant=restaurant, is_superuser=False).values_list('id', flat=True))
+            invalidate_user_sessions(affected_ids)
+            SecurityAuditLog.log_event(
+                request,
+                action='RESTAURANT_DEACTIVATED',
+                target_type='Restaurant',
+                target_id=restaurant.id,
+                restaurant=restaurant,
+                details=f"Deactivated restaurant '{restaurant.name}'. Reason: {reason}",
+            )
         messages.info(request, f"Restaurant '{restaurant.name}' ({restaurant.code}) is now INACTIVE.")
 
     return redirect('superadmin:restaurant_list')

@@ -159,7 +159,7 @@ def index(request):
         'tables_summary': tables_summary,
     }
 
-    if user.is_superuser:
+    if user.is_superuser and not is_impersonating:
         # Multi-Tenant & Super Admin metrics: Total & status of created admins
         all_admins = User.objects.filter(
             role__in=[User.Role.ADMIN, User.Role.MANAGER],

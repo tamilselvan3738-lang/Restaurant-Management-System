@@ -261,3 +261,49 @@ class QueueConsumer(AsyncWebsocketConsumer):
             'event_type': event.get('event_type', 'queue_updated'),
             'data': event.get('data', {})
         }))
+
+
+def broadcast_table_occupancy_update(restaurant_id, event_type='table_updated', data=None):
+    """Broadcasts tenant-scoped table occupancy updates to authorized staff."""
+    if not restaurant_id:
+        return
+    try:
+        channel_layer = get_channel_layer()
+        if channel_layer:
+            group_name = f"table_occupancy_{restaurant_id}"
+            async_to_sync(channel_layer.group_send)(
+                group_name,
+                {
+                    'type': 'occupancy_message',
+                    'event_type': event_type,
+                    'data': data or {},
+                }
+            )
+    except Exception as exc:
+        logger.warning(f"Error broadcasting table occupancy update for restaurant {restaurant_id}: {exc}")
+
+
+class TableOccupancyConsumer(AsyncWebsocketConsumer):
+    """
+    Tenant-scoped WebSocket consumer for live Floor Plan & Table Occupancy updates.
+    Enforces staff authentication and strict restaurant_id isolation.
+    """
+    async def connect(self):
+        self.restaurant_id = self.scope['url_route']['kwargs'].get('restaurant_id')
+        user = self.scope.get('user')
+        if not self.restaurant_id or not await _is_authorized_staff_for_restaurant(user, self.restaurant_id):
+            await self.close(code=4403)
+            return
+        self.group_name = f"table_occupancy_{self.restaurant_id}"
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept()
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'group_name'):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def occupancy_message(self, event):
+        await self.send(text_data=json.dumps({
+            'event_type': event.get('event_type', 'table_updated'),
+            'data': event.get('data', {})
+        }))

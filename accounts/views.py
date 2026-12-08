@@ -115,15 +115,15 @@ def user_login(request):
                 messages.error(request, "This account is inactive or suspended. Please contact your restaurant administrator.")
                 return redirect('accounts:login')
 
-            if not user.is_superuser and getattr(user, 'restaurant', None) and user.restaurant.status == 'SUSPENDED':
+            if not user.is_superuser and getattr(user, 'restaurant', None) and not user.restaurant.is_operational:
                 log_login_event(
                     request,
                     LoginAuditLog.Status.SUSPENDED,
                     user=user,
                     username_attempted=raw_ident or user.username,
-                    reason="Restaurant tenant suspended.",
+                    reason=f"Restaurant tenant {user.restaurant.status.lower()}.",
                 )
-                messages.error(request, f"Access blocked: '{user.restaurant.name}' has been suspended. Please contact platform administration.")
+                messages.error(request, f"Access blocked: '{user.restaurant.name}' is currently {user.restaurant.get_status_display().lower()}. Please contact platform administration.")
                 return redirect('accounts:login')
 
             next_url = request.GET.get('next') or request.POST.get('next') or ''

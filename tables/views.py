@@ -20,6 +20,7 @@ from .models import (
     DiningTable, Reservation, CustomerSession, SessionCart, SessionCartItem,
     RestaurantSeat, SessionSeatAllocation, SeatAuditLog, GroupMember,
     TableQRRevokedToken, TableAuthorization, TableQRSecurityLog,
+    TableTransferLog, TableCombination,
     get_lan_ip, build_table_qr_url
 )
 from .consumers import broadcast_group_cart_update
@@ -38,6 +39,10 @@ from .services import (
     log_qr_security_event,
     verify_table_authorization,
     create_table_authorization,
+    transfer_session_to_table,
+    create_table_combination,
+    dissolve_table_combination,
+    broadcast_table_occupancy_event,
 )
 
 
@@ -73,55 +78,119 @@ def floor_plan(request):
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     is_impersonating = getattr(request, 'is_impersonating', False) or is_impersonating_restaurant(request)
 
-    location_filter = request.GET.get('location')
-    tables = DiningTable.objects.filter(is_active=True).prefetch_related(
+    location_filter = request.GET.get('location', '').strip()
+    status_filter = request.GET.get('status', 'all').strip().lower()
+    area_filter = request.GET.get('area', '').strip()
+    search_query = request.GET.get('q', '').strip()
+
+    all_tables_qs = DiningTable.objects.all().prefetch_related(
+        'seats',
         'sessions__orders__items',
-        'sessions__invoices__payments'
-    )
+        'sessions__invoices__payments',
+        'combinations',
+    ).order_by('table_number')
+
     if restaurant:
-        tables = tables.filter(restaurant=restaurant)
+        all_tables_qs = all_tables_qs.filter(restaurant=restaurant)
     elif not request.user.is_superuser or is_impersonating:
-        tables = tables.none()
+        all_tables_qs = all_tables_qs.none()
+
+    all_tables = list(all_tables_qs)
+    for t in all_tables:
+        if t.is_active:
+            t.sync_status()
+        active_sess = [s for s in t.sessions.all() if s.status == CustomerSession.Status.ACTIVE]
+        t.active_group_count = len(active_sess)
+        t.active_order_count = sum(
+            1
+            for s in active_sess
+            for o in s.orders.all()
+            if o.status not in [Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]
+        )
+
+    active_tables_list = [t for t in all_tables if t.is_active]
+    total_tables = len(all_tables)
+    available_tables = sum(1 for t in active_tables_list if t.status == DiningTable.Status.AVAILABLE)
+    occupied_tables = sum(1 for t in active_tables_list if t.status == DiningTable.Status.OCCUPIED)
+    partially_occupied = sum(1 for t in active_tables_list if t.status == DiningTable.Status.PARTIALLY_OCCUPIED)
+    inactive_tables = sum(1 for t in all_tables if not t.is_active)
+    bill_requested_tables = sum(1 for t in active_tables_list if t.status == DiningTable.Status.BILL_REQUESTED)
+    reserved_tables = sum(1 for t in active_tables_list if t.status == DiningTable.Status.RESERVED)
+    cleaning_tables = sum(1 for t in active_tables_list if t.status == DiningTable.Status.CLEANING)
+
+    total_seats = sum(t.capacity for t in active_tables_list)
+    occupied_seats = sum(t.occupied_seats_count for t in active_tables_list)
+    available_seats = max(0, total_seats - occupied_seats)
+
+    filtered_tables = all_tables
+    if status_filter == 'available':
+        filtered_tables = [t for t in filtered_tables if t.is_active and t.status == DiningTable.Status.AVAILABLE]
+    elif status_filter == 'partially_occupied':
+        filtered_tables = [t for t in filtered_tables if t.is_active and t.status == DiningTable.Status.PARTIALLY_OCCUPIED]
+    elif status_filter == 'full':
+        filtered_tables = [t for t in filtered_tables if t.is_active and t.status == DiningTable.Status.OCCUPIED]
+    elif status_filter == 'inactive':
+        filtered_tables = [t for t in filtered_tables if not t.is_active]
 
     if location_filter:
-        tables = tables.filter(location=location_filter)
+        filtered_tables = [t for t in filtered_tables if t.location == location_filter]
+    if area_filter:
+        filtered_tables = [t for t in filtered_tables if (t.dining_area or '').lower() == area_filter.lower()]
+    if search_query:
+        q_low = search_query.lower()
+        filtered_tables = [
+            t for t in filtered_tables
+            if q_low in (t.table_number or '').lower()
+            or q_low in (t.table_name or '').lower()
+            or q_low in (t.dining_area or '').lower()
+        ]
 
-    for t in tables:
-        t.sync_status()
+    dining_areas = sorted({(t.dining_area or 'Main Dining').strip() for t in all_tables if (t.dining_area or '').strip()})
 
-    total_tables = tables.count()
-    available_tables = tables.filter(status=DiningTable.Status.AVAILABLE).count()
-    occupied_tables = tables.filter(status=DiningTable.Status.OCCUPIED).count()
-    partially_occupied = tables.filter(status=DiningTable.Status.PARTIALLY_OCCUPIED).count()
-    bill_requested_tables = tables.filter(status=DiningTable.Status.BILL_REQUESTED).count()
-    reserved_tables = tables.filter(status=DiningTable.Status.RESERVED).count()
-    cleaning_tables = tables.filter(status=DiningTable.Status.CLEANING).count()
-
-    # Total active sessions across this restaurant
     if restaurant:
         active_sessions_count = CustomerSession.objects.filter(
             restaurant=restaurant,
-            status=CustomerSession.Status.ACTIVE
+            status=CustomerSession.Status.ACTIVE,
         ).count()
+        active_orders_count = Order.objects.filter(
+            restaurant=restaurant,
+            order_type=Order.OrderType.DINE_IN,
+        ).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]).count()
+        active_combinations = TableCombination.objects.filter(restaurant=restaurant, is_active=True).prefetch_related('tables')
     elif request.user.is_superuser and not is_impersonating:
-        active_sessions_count = CustomerSession.objects.filter(
-            status=CustomerSession.Status.ACTIVE
-        ).count()
+        active_sessions_count = CustomerSession.objects.filter(status=CustomerSession.Status.ACTIVE).count()
+        active_orders_count = Order.objects.filter(
+            order_type=Order.OrderType.DINE_IN
+        ).exclude(status__in=[Order.Status.COMPLETED, Order.Status.CANCELLED, Order.Status.REJECTED]).count()
+        active_combinations = TableCombination.objects.filter(is_active=True).prefetch_related('tables')
     else:
         active_sessions_count = 0
+        active_orders_count = 0
+        active_combinations = TableCombination.objects.none()
 
     context = {
-        'tables': tables,
+        'tables': filtered_tables,
         'locations': DiningTable.Location.choices,
         'selected_location': location_filter,
+        'status_filter': status_filter,
+        'area_filter': area_filter,
+        'search_query': search_query,
+        'dining_areas': dining_areas,
         'total_tables': total_tables,
         'available_tables': available_tables,
         'occupied_tables': occupied_tables,
         'partially_occupied': partially_occupied,
+        'inactive_tables': inactive_tables,
         'bill_requested_tables': bill_requested_tables,
         'reserved_tables': reserved_tables,
         'cleaning_tables': cleaning_tables,
+        'total_seats': total_seats,
+        'occupied_seats': occupied_seats,
+        'available_seats': available_seats,
         'active_sessions_count': active_sessions_count,
+        'active_orders_count': active_orders_count,
+        'active_combinations': active_combinations,
+        'restaurant': restaurant,
     }
     return render(request, 'tables/floor_plan.html', context)
 
@@ -213,6 +282,195 @@ def table_regenerate_qr(request, table_id):
     table.regenerate_qr_token(performed_by=request.user, reason="Manual QR rotation by staff")
     messages.success(request, f"New QR code and security token generated for Table {table.table_number}. Previous QR code revoked.")
     return redirect(request.META.get('HTTP_REFERER', 'tables:floor_plan'))
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
+def table_toggle_qr(request, table_id):
+    table = get_tenant_object_or_404(DiningTable, request, id=table_id)
+    table.is_qr_active = not table.is_qr_active
+    table.save(update_fields=['is_qr_active'])
+    state_label = "activated" if table.is_qr_active else "deactivated"
+    messages.success(request, f"QR code for Table {table.table_number} has been {state_label}.")
+    broadcast_table_occupancy_event(table.restaurant_id, table=table, event_type='qr_status_changed')
+    return redirect(request.META.get('HTTP_REFERER', 'tables:floor_plan'))
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
+def table_revoke_qr(request, table_id):
+    table = get_tenant_object_or_404(DiningTable, request, id=table_id)
+    reason = request.POST.get('reason', 'QR Revoked by staff').strip()
+    table.revoke_qr_token(performed_by=request.user, reason=reason, deactivate=True)
+    messages.warning(request, f"QR token for Table {table.table_number} revoked and QR scanning disabled until reactivated/regenerated.")
+    broadcast_table_occupancy_event(table.restaurant_id, table=table, event_type='qr_revoked')
+    return redirect(request.META.get('HTTP_REFERER', 'tables:floor_plan'))
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER])
+def table_qr_download(request, table_id):
+    import io
+    import qrcode
+    table = get_tenant_object_or_404(DiningTable, request, id=table_id)
+    config = RestaurantConfig.get_config(table.restaurant)
+    host = (config.qr_domain or '').strip() or request.get_host()
+    url = build_table_qr_url(table, host=host)
+    qr = qrcode.QRCode(version=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=12, border=3)
+    qr.add_data(url)
+    qr.make(fit=True)
+    img = qr.make_image(fill_color="#1a1a1a", back_color="#ffffff")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    resp = HttpResponse(buf.getvalue(), content_type="image/png")
+    resp['Content-Disposition'] = f'attachment; filename="table_{table.table_number}_qr.png"'
+    return resp
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def table_qr_bulk_generate(request):
+    tables_qs = filter_by_tenant(DiningTable.objects.filter(is_active=True), request)
+    count = 0
+    for t in tables_qs:
+        t.is_qr_active = True
+        t.save(update_fields=['is_qr_active'])
+        t.generate_and_save_qr(host=request.get_host())
+        count += 1
+    messages.success(request, f"Generated QR codes for {count} active table(s).")
+    return redirect('tables:table_qr_print_all')
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+def table_detail(request, table_id):
+    table = get_tenant_object_or_404(DiningTable, request, id=table_id)
+    if table.is_active:
+        table.sync_status()
+    seats = table.seats.filter(is_active=True).order_by('seat_number')
+    active_sessions = table.sessions.filter(
+        status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
+    ).prefetch_related('members', 'orders', 'seat_allocations__seat')
+    recent_sessions = table.sessions.exclude(
+        status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
+    ).order_by('-closed_at', '-created_at')[:15]
+    transfer_logs = TableTransferLog.objects.filter(
+        Q(from_table=table) | Q(to_table=table)
+    ).select_related('session', 'from_table', 'to_table', 'transferred_by')[:20]
+    seat_logs = SeatAuditLog.objects.filter(seat__table=table).select_related('seat', 'performed_by', 'session')[:25]
+    target_tables = DiningTable.objects.filter(
+        restaurant=table.restaurant,
+        is_active=True,
+    ).exclude(id=table.id).order_by('table_number')
+
+    return render(request, 'tables/table_detail.html', {
+        'table': table,
+        'seats': seats,
+        'active_sessions': active_sessions,
+        'recent_sessions': recent_sessions,
+        'transfer_logs': transfer_logs,
+        'seat_logs': seat_logs,
+        'target_tables': target_tables,
+    })
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+def table_transfer_view(request, table_id):
+    source_table = get_tenant_object_or_404(DiningTable, request, id=table_id)
+    session_id = request.POST.get('session_id')
+    target_table_id = request.POST.get('target_table_id')
+    reason = request.POST.get('reason', '').strip()
+
+    try:
+        sess = get_tenant_object_or_404(CustomerSession, request, id=session_id, table=source_table)
+        target_table = get_tenant_object_or_404(DiningTable, request, id=target_table_id)
+        transfer_session_to_table(sess.id, target_table.id, request.user, reason=reason)
+        messages.success(
+            request,
+            f"Transferred {sess.session_name} from Table {source_table.table_number} to Table {target_table.table_number}."
+        )
+    except (ValueError, PermissionError) as exc:
+        messages.error(request, str(exc))
+    return redirect('tables:table_detail', table_id=source_table.id)
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def table_combinations_view(request):
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    if request.method == 'POST':
+        name = request.POST.get('name', '').strip()
+        table_ids = request.POST.getlist('table_ids')
+        notes = request.POST.get('notes', '').strip()
+        try:
+            combo = create_table_combination(restaurant, name, table_ids, request.user, notes=notes)
+            messages.success(request, f"Created table combination '{combo.name}' ({combo.combined_capacity} total seats).")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect('tables:table_combinations')
+
+    active_combos = filter_by_tenant(
+        TableCombination.objects.filter(is_active=True).prefetch_related('tables'),
+        request,
+    )
+    past_combos = filter_by_tenant(
+        TableCombination.objects.filter(is_active=False).prefetch_related('tables'),
+        request,
+    )[:20]
+    available_tables = filter_by_tenant(
+        DiningTable.objects.filter(is_active=True).order_by('table_number'),
+        request,
+    )
+    return render(request, 'tables/table_combinations.html', {
+        'active_combos': active_combos,
+        'past_combos': past_combos,
+        'available_tables': available_tables,
+    })
+
+
+@login_required
+@require_POST
+@role_required([User.Role.ADMIN, User.Role.MANAGER])
+def table_combination_dissolve(request, combo_id):
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    try:
+        combo = dissolve_table_combination(combo_id, restaurant, request.user)
+        messages.success(request, f"Split table combination '{combo.name}'.")
+    except (ValueError, TableCombination.DoesNotExist) as exc:
+        messages.error(request, str(exc))
+    return redirect('tables:table_combinations')
+
+
+@login_required
+@role_required([User.Role.ADMIN, User.Role.MANAGER, User.Role.CASHIER, User.Role.WAITER])
+def table_occupancy_history(request):
+    restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
+    transfer_logs = filter_by_tenant(
+        TableTransferLog.objects.select_related('session', 'from_table', 'to_table', 'transferred_by'),
+        request,
+    )[:100]
+    closed_sessions = filter_by_tenant(
+        CustomerSession.objects.filter(
+            status__in=[CustomerSession.Status.COMPLETED, CustomerSession.Status.CANCELLED]
+        ).select_related('table').order_by('-closed_at', '-created_at'),
+        request,
+    )[:100]
+    seat_logs_qs = SeatAuditLog.objects.select_related('seat__table', 'performed_by', 'session').order_by('-timestamp')
+    if restaurant:
+        seat_logs_qs = seat_logs_qs.filter(seat__table__restaurant=restaurant)
+    elif not request.user.is_superuser:
+        seat_logs_qs = seat_logs_qs.none()
+
+    return render(request, 'tables/occupancy_history.html', {
+        'transfer_logs': transfer_logs,
+        'closed_sessions': closed_sessions,
+        'seat_logs': seat_logs_qs[:100],
+    })
 
 
 @login_required
@@ -824,6 +1082,49 @@ def _clear_customer_table_session(request, response, table_id):
     return response
 
 
+def table_qr_token_entry(request, qr_token):
+    """
+    Direct token-first QR entry route: /table/<secure-random-token>/
+    Resolves restaurant & table strictly from the cryptographic QR token, never table_number alone.
+    """
+    revoked = TableQRRevokedToken.objects.filter(token=qr_token).select_related('table__restaurant').first()
+    if revoked:
+        log_qr_security_event(
+            restaurant=revoked.restaurant or (revoked.table.restaurant if revoked.table else None),
+            table=revoked.table,
+            event_type=TableQRSecurityLog.EventType.REVOKED_TOKEN,
+            request=request,
+            details=f"Blocked scan of revoked QR token {qr_token[:10]}...",
+        )
+        return render(
+            request,
+            'tables/qr_revoked.html',
+            {
+                'revoked': revoked,
+                'table_number': revoked.table.table_number if revoked.table else '',
+                'restaurant': revoked.restaurant or (revoked.table.restaurant if revoked.table else None),
+            },
+            status=410,
+        )
+
+    table = DiningTable.objects.select_related('restaurant').filter(qr_token=qr_token, is_active=True).first()
+    if not table:
+        raise Http404("Invalid or inactive table QR code.")
+    if not table.is_qr_active:
+        return render(request, 'tables/qr_revoked.html', {
+            'table_number': table.table_number,
+            'restaurant': table.restaurant,
+            'revoked': None,
+        }, status=410)
+    if table.restaurant and not table.restaurant.is_operational:
+        return render(request, 'accounts/tenant_suspended.html', {
+            'restaurant': table.restaurant,
+            'reason': table.restaurant.suspension_reason or "This restaurant is currently unavailable."
+        }, status=403)
+
+    return redirect(f"/tables/{table.table_number}/order/?token={table.qr_token}")
+
+
 def customer_table_order(request, table_number):
     """
     Public customer-facing digital menu loaded when dining guests scan the table QR code.
@@ -837,10 +1138,17 @@ def customer_table_order(request, table_number):
     if revoked_resp is not None:
         return revoked_resp
 
-    if table.restaurant and table.restaurant.status == Restaurant.RestaurantStatus.SUSPENDED:
+    if not table.is_qr_active:
+        return render(request, 'tables/qr_revoked.html', {
+            'table_number': table.table_number,
+            'restaurant': table.restaurant,
+            'revoked': None,
+        }, status=410)
+
+    if table.restaurant and not table.restaurant.is_operational:
         return render(request, 'accounts/tenant_suspended.html', {
             'restaurant': table.restaurant,
-            'reason': table.restaurant.suspension_reason or "Account suspended by Super Administrator."
+            'reason': table.restaurant.suspension_reason or f"Restaurant is currently {table.restaurant.get_status_display().lower()}."
         }, status=403)
 
     config = RestaurantConfig.get_config(table.restaurant)
@@ -1028,22 +1336,25 @@ def customer_table_order(request, table_number):
                 messages.error(request, err_msg)
                 return redirect('tables:customer_order', table_number=table.table_number)
 
-            if party_size > table.capacity:
-                err_msg = f"Total party size ({party_size}) exceeds table capacity ({table.capacity})."
-                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
-                messages.error(request, err_msg)
-                return redirect('tables:customer_order', table_number=table.table_number)
-
             created_groups = []
             with transaction.atomic():
+                locked_table = DiningTable.objects.select_for_update().get(id=table.id)
+                remaining_seats = max(0, locked_table.capacity - locked_table.total_active_guests())
+                if party_size > remaining_seats:
+                    err_msg = f"Requested party size ({party_size}) exceeds available seats ({remaining_seats})."
+                    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                        return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+                    messages.error(request, err_msg)
+                    return redirect('tables:customer_order', table_number=table.table_number)
+
                 for idx, g_info in enumerate(groups_list):
                     g_name = g_info.get('name', '').strip() or f"Group {chr(65 + idx)}"
                     g_count = max(1, int(g_info.get('guest_count', 1)))
                     l_name = g_info.get('leader_name', '').strip() or f"{g_name} Leader"
 
                     sess = CustomerSession.objects.create(
-                        table=table,
+                        table=locked_table,
+                        restaurant=locked_table.restaurant,
                         session_name=g_name,
                         customer_name=l_name,
                         guest_count=g_count,
@@ -1143,8 +1454,12 @@ def customer_table_order(request, table_number):
                 messages.error(request, err_msg)
                 return redirect('tables:customer_order', table_number=table.table_number)
 
-            # Check if group is completed / cancelled
-            if target_session.status in [CustomerSession.Status.COMPLETED, CustomerSession.Status.CANCELLED]:
+            # Check if group is completed / cancelled / bill requested
+            if target_session.status in [
+                CustomerSession.Status.BILL_REQUESTED,
+                CustomerSession.Status.COMPLETED,
+                CustomerSession.Status.CANCELLED,
+            ]:
                 err_msg = "This group is no longer accepting members."
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                     return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
@@ -1647,8 +1962,10 @@ def customer_table_order(request, table_number):
                 )
                 invoice.recalculate(save=True)
 
-            from orders.services import register_new_order_submission
-            register_new_order_submission(order, batch=batch, actor_name=current_member.name if current_member else 'Guest')
+                from orders.services import register_new_order_submission
+                register_new_order_submission(order, batch=batch, actor_name=current_member.name if current_member else 'Guest')
+
+            broadcast_table_occupancy_event(locked_table.restaurant_id, table=locked_table, event_type='seat_allocated')
 
             broadcast_group_cart_update(
                 current_session.session_token,
@@ -2413,8 +2730,10 @@ def api_group_submit_order(request, table_number):
         )
         invoice.recalculate(save=True)
 
-    from orders.services import register_new_order_submission
-    register_new_order_submission(order, batch=batch, actor_name=current_member.name)
+        from orders.services import register_new_order_submission
+        register_new_order_submission(order, batch=batch, actor_name=current_member.name)
+
+    broadcast_table_occupancy_event(locked_table.restaurant_id, table=locked_table, event_type='seat_allocated')
 
     broadcast_group_cart_update(
         current_session.session_token,

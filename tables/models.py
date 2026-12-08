@@ -100,22 +100,39 @@ class DiningTable(models.Model):
         CLEANING = 'CLEANING', 'Needs Cleaning'
 
     table_number = models.CharField(max_length=15, help_text="e.g. T-01, T-02, VIP-1")
+    table_name = models.CharField(max_length=80, blank=True, default='', help_text="Optional display name (e.g. Window Booth)")
+    normalized_table_number = models.CharField(max_length=20, blank=True, default='', db_index=True)
+    dining_area = models.CharField(max_length=60, blank=True, default='Main Dining', help_text="Dining zone or section")
     restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.SET_NULL, null=True, blank=True, related_name='dining_tables')
     capacity = models.PositiveIntegerField(default=4, help_text="Seating capacity")
     location = models.CharField(max_length=20, choices=Location.choices, default=Location.ROUND, verbose_name="Type of Table")
     status = models.CharField(max_length=25, choices=Status.choices, default=Status.AVAILABLE)
     is_active = models.BooleanField(default=True)
+    is_qr_active = models.BooleanField(default=True, help_text="Whether this table's QR code is active")
     qr_token = models.CharField(max_length=64, unique=True, blank=True, null=True, help_text="Anti-tampering secure token for QR access")
     nfc_tag_uid = models.CharField(max_length=64, blank=True, default='', help_text="Optional NFC tag UID for table tap verification")
     qr_code = models.ImageField(upload_to='table_qrs/', blank=True, null=True, help_text="QR Code for Table Digital Ordering")
 
     class Meta:
         ordering = ['table_number']
+        indexes = [
+            models.Index(fields=['restaurant', 'is_active', 'status'], name='idx_table_rest_active_status'),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=['restaurant', 'table_number'],
                 name='unique_table_per_restaurant',
                 condition=models.Q(restaurant__isnull=False),
+            ),
+            models.UniqueConstraint(
+                fields=['restaurant', 'normalized_table_number'],
+                name='unique_normalized_table_per_restaurant',
+                condition=models.Q(restaurant__isnull=False) & ~models.Q(normalized_table_number=''),
+            ),
+            models.UniqueConstraint(
+                fields=['restaurant', 'nfc_tag_uid'],
+                name='unique_nfc_uid_per_restaurant',
+                condition=models.Q(restaurant__isnull=False) & ~models.Q(nfc_tag_uid=''),
             ),
         ]
 
@@ -149,6 +166,25 @@ class DiningTable(models.Model):
         if self.qr_token:
             return f"/tables/{self.table_number}/order/?token={self.qr_token}"
         return f"/tables/{self.table_number}/order/"
+
+    def get_token_qr_path(self):
+        if self.qr_token:
+            return f"/table/{self.qr_token}/"
+        return self.get_order_path()
+
+    @property
+    def effective_status(self):
+        if not self.is_active:
+            return 'INACTIVE'
+        return self.status
+
+    @property
+    def effective_status_display(self):
+        if not self.is_active:
+            return 'Inactive'
+        if self.status == self.Status.OCCUPIED:
+            return 'Full'
+        return self.get_status_display()
 
     @property
     def occupied_seats_count(self):
@@ -280,6 +316,7 @@ class DiningTable(models.Model):
         return self.status
 
     def regenerate_qr_token(self, performed_by=None, reason='QR Regenerated'):
+        import secrets
         old_token = self.qr_token
         if old_token:
             TableQRRevokedToken.objects.create(
@@ -289,9 +326,28 @@ class DiningTable(models.Model):
                 revoked_by=performed_by,
                 reason=reason,
             )
-        self.qr_token = uuid.uuid4().hex[:20]
-        self.save(update_fields=['qr_token'])
+        self.qr_token = secrets.token_urlsafe(18)
+        self.is_qr_active = True
+        self.save(update_fields=['qr_token', 'is_qr_active'])
         self.generate_and_save_qr()
+
+    def revoke_qr_token(self, performed_by=None, reason='QR Revoked', deactivate=True):
+        import secrets
+        old_token = self.qr_token
+        if old_token:
+            TableQRRevokedToken.objects.create(
+                table=self,
+                restaurant=self.restaurant,
+                token=old_token,
+                revoked_by=performed_by,
+                reason=reason,
+            )
+        self.qr_token = secrets.token_urlsafe(18)
+        if deactivate:
+            self.is_qr_active = False
+        self.save(update_fields=['qr_token', 'is_qr_active'])
+        if self.is_qr_active:
+            self.generate_and_save_qr()
 
     def get_qr_base64(self, host=None):
         import qrcode
@@ -341,9 +397,12 @@ class DiningTable(models.Model):
             pass
 
     def save(self, *args, **kwargs):
+        import secrets
         is_new = self.pk is None
+        self.table_number = str(self.table_number or '').strip()
+        self.normalized_table_number = self.table_number.upper()
         if not self.qr_token:
-            self.qr_token = uuid.uuid4().hex[:20]
+            self.qr_token = secrets.token_urlsafe(18)
         super().save(*args, **kwargs)
         try:
             self.sync_seats()
@@ -585,6 +644,13 @@ class SessionSeatAllocation(models.Model):
 
     class Meta:
         ordering = ['-allocated_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['seat'],
+                condition=models.Q(status='ACTIVE'),
+                name='unique_active_allocation_per_seat',
+            ),
+        ]
 
     def __str__(self):
         return f"Table {self.seat.table.table_number} Seat {self.seat.seat_number} -> {self.session.session_name} ({self.get_status_display()})"
@@ -1652,3 +1718,66 @@ class TableQRSecurityLog(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class TableTransferLog(models.Model):
+    """Immutable audit log of authorized customer session transfers between tables in the same restaurant."""
+    restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.CASCADE, related_name='table_transfer_logs')
+    session = models.ForeignKey(CustomerSession, on_delete=models.CASCADE, related_name='transfer_logs')
+    from_table = models.ForeignKey(DiningTable, on_delete=models.PROTECT, related_name='outgoing_transfers')
+    to_table = models.ForeignKey(DiningTable, on_delete=models.PROTECT, related_name='incoming_transfers')
+    transferred_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='table_transfers')
+    seat_count = models.PositiveIntegerField(default=1)
+    reason = models.CharField(max_length=255, blank=True, default='')
+    transferred_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-transferred_at']
+
+    def __str__(self):
+        return f"Transfer {self.session.session_name}: {self.from_table.table_number} -> {self.to_table.table_number} ({self.seat_count} seats)"
+
+
+class TableCombination(models.Model):
+    """Logical combination of two or more physical DiningTables within the same restaurant."""
+    restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.CASCADE, related_name='table_combinations')
+    name = models.CharField(max_length=80)
+    tables = models.ManyToManyField(DiningTable, related_name='combinations')
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='created_table_combinations')
+    created_at = models.DateTimeField(auto_now_add=True)
+    dissolved_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='dissolved_table_combinations')
+    dissolved_at = models.DateTimeField(null=True, blank=True)
+    notes = models.CharField(max_length=255, blank=True, default='')
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.name} ({self.restaurant.name if self.restaurant_id else 'Global'})"
+
+    @property
+    def combined_capacity(self):
+        return sum(t.capacity for t in self.tables.all())
+
+    @property
+    def combined_occupied_seats(self):
+        return RestaurantSeat.objects.filter(
+            table__in=self.tables.all(),
+            is_active=True,
+            status=RestaurantSeat.Status.OCCUPIED,
+        ).count()
+
+    @property
+    def combined_available_seats(self):
+        return RestaurantSeat.objects.filter(
+            table__in=self.tables.all(),
+            is_active=True,
+            status=RestaurantSeat.Status.AVAILABLE,
+        ).count()
+
+    def active_sessions(self):
+        return CustomerSession.objects.filter(
+            table__in=self.tables.all(),
+            status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED],
+        ).distinct()

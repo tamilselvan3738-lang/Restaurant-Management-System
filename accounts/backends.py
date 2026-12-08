@@ -63,7 +63,7 @@ class MultiCredentialBackend(ModelBackend):
                         if getattr(cand, 'is_suspended', False):
                             continue
                         if not cand.is_superuser and getattr(cand, 'restaurant', None):
-                            if cand.restaurant.status == 'SUSPENDED':
+                            if not cand.restaurant.is_operational:
                                 continue
                         if cand.check_password(raw_secret) and self.user_can_authenticate(cand):
                             candidates.append(cand)
@@ -82,9 +82,9 @@ class MultiCredentialBackend(ModelBackend):
             # Check if user is suspended
             if getattr(user, 'is_suspended', False):
                 return None
-            # Check if restaurant tenant is suspended (non-superadmins)
+            # Check if restaurant tenant is operational (non-superadmins)
             if not user.is_superuser and getattr(user, 'restaurant', None):
-                if user.restaurant.status == 'SUSPENDED':
+                if not user.restaurant.is_operational:
                     return None
             return user
 

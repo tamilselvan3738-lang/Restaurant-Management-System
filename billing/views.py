@@ -156,14 +156,12 @@ def process_payment(request, invoice_id):
                 invoice.recalculate(save=True)
 
                 if invoice.status == Invoice.Status.PAID:
-                    # If tied to a session, close session
-                    if invoice.session:
-                        invoice.session.close_session()
-                    elif invoice.order and invoice.order.status == Order.Status.SERVED:
+                    # Payment does NOT automatically release seats; staff/guests close session on departure.
+                    if not invoice.session and invoice.order and invoice.order.status == Order.Status.SERVED:
                         invoice.order.status = Order.Status.COMPLETED
                         invoice.order.save(update_fields=['status'])
 
-                    messages.success(request, f"Full payment of ₹{payment.amount} received! Change to return: ₹{payment.change_returned}.")
+                    messages.success(request, f"Full payment of ₹{payment.amount} received! Change to return: ₹{payment.change_returned}. Close the dining session when guests depart.")
                     return redirect(f"{reverse('billing:invoice_detail', args=[invoice.id])}?paid_success=1")
                 else:
                     messages.warning(request, f"Partial payment of ₹{payment.amount} recorded. Remaining balance: ₹{invoice.balance_due}.")

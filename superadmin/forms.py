@@ -253,7 +253,7 @@ class AdminCreationForm(UserCreationForm):
             rest_plan = self.cleaned_data.get('restaurant_plan') or Restaurant.SubscriptionPlan.STARTER
 
             if rest_name:
-                restaurant, _ = Restaurant.objects.get_or_create(
+                restaurant, created_rest = Restaurant.objects.get_or_create(
                     name=rest_name,
                     defaults={
                         'address': rest_address,
@@ -264,30 +264,31 @@ class AdminCreationForm(UserCreationForm):
                         'logo_icon': rest_logo_icon,
                     }
                 )
-                if rest_logo:
-                    restaurant.logo = rest_logo
-                    try:
-                        import base64
-                        import mimetypes
-                        rest_logo.seek(0)
-                        content = rest_logo.read()
-                        rest_logo.seek(0)
-                        mime = getattr(rest_logo, 'content_type', None) or mimetypes.guess_type(rest_logo.name)[0] or 'image/png'
-                        b64 = base64.b64encode(content).decode('utf-8')
-                        restaurant.logo_base64 = f"data:{mime};base64,{b64}"
-                    except Exception:
-                        pass
-                if rest_logo_icon:
-                    restaurant.logo_icon = rest_logo_icon
-                if rest_address:
-                    restaurant.address = rest_address
-                if rest_phone:
-                    restaurant.phone = rest_phone
-                if rest_email:
-                    restaurant.email = rest_email
-                restaurant.status = rest_status
-                restaurant.plan = rest_plan
-                restaurant.save()
+                if created_rest:
+                    if rest_logo:
+                        restaurant.logo = rest_logo
+                        try:
+                            import base64
+                            import mimetypes
+                            rest_logo.seek(0)
+                            content = rest_logo.read()
+                            rest_logo.seek(0)
+                            mime = getattr(rest_logo, 'content_type', None) or mimetypes.guess_type(rest_logo.name)[0] or 'image/png'
+                            b64 = base64.b64encode(content).decode('utf-8')
+                            restaurant.logo_base64 = f"data:{mime};base64,{b64}"
+                        except Exception:
+                            pass
+                    if rest_logo_icon:
+                        restaurant.logo_icon = rest_logo_icon
+                    if rest_address:
+                        restaurant.address = rest_address
+                    if rest_phone:
+                        restaurant.phone = rest_phone
+                    if rest_email:
+                        restaurant.email = rest_email
+                    restaurant.status = rest_status
+                    restaurant.plan = rest_plan
+                    restaurant.save()
                 user.restaurant = restaurant
                 RestaurantConfig.get_config(restaurant=restaurant)
 
