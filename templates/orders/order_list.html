@@ -421,21 +421,21 @@
                         </div>
                     </div>
 
-                    <!-- Row B: Action Buttons (Full-Width, Stacked, No Text Wrapping) -->
-                    <div class="d-flex gap-2">
-                        <a href="{% url 'orders:detail' order.id %}" class="btn btn-outline-primary fw-semibold flex-grow-1 py-2 d-inline-flex align-items-center justify-content-center text-nowrap" style="font-size: 0.85rem;">
+                    <!-- Row B: Action Buttons (Full-Width, Stacked One After Another) -->
+                    <div class="d-flex flex-column gap-2">
+                        <a href="{% url 'orders:detail' order.id %}" class="btn btn-outline-primary fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center" style="font-size: 0.85rem;">
                             <i class="bi bi-receipt me-1"></i> View Ticket
                         </a>
                         {% if order.status == 'READY' %}
-                            <form method="post" action="{% url 'orders:update_status' order.id %}" class="flex-grow-1">
+                            <form method="post" action="{% url 'orders:update_status' order.id %}" class="w-100 m-0">
                                 {% csrf_token %}
                                 <input type="hidden" name="status" value="SERVED">
-                                <button type="submit" class="btn btn-success fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center text-nowrap shadow-xs" style="font-size: 0.85rem;">
+                                <button type="submit" class="btn btn-success fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center shadow-xs" style="font-size: 0.85rem;">
                                     <i class="bi bi-check2-circle me-1"></i> Mark Served
                                 </button>
                             </form>
                         {% elif order.status != 'COMPLETED' and order.status != 'CANCELLED' %}
-                            <a href="{% url 'billing:generate' order.id %}" class="btn btn-success fw-semibold flex-grow-1 py-2 d-inline-flex align-items-center justify-content-center text-nowrap shadow-xs" style="font-size: 0.85rem;">
+                            <a href="{% url 'billing:generate' order.id %}" class="btn btn-success fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center shadow-xs" style="font-size: 0.85rem;">
                                 <i class="bi bi-cash-stack me-1"></i> Bill
                             </a>
                         {% endif %}

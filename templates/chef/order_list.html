@@ -397,41 +397,41 @@
                         </div>
                     </div>
 
-                    <!-- Row B: Action Buttons (View Ticket + Exclusive Kitchen Action) -->
-                    <div class="d-flex gap-2">
-                        <a href="{% url 'chef:order_detail' order.id %}" class="btn btn-outline-primary fw-semibold flex-grow-1 py-2 d-inline-flex align-items-center justify-content-center text-nowrap" style="font-size: 0.85rem;">
+                    <!-- Row B: Action Buttons (Stacked One After Another) -->
+                    <div class="d-flex flex-column gap-2">
+                        <a href="{% url 'chef:order_detail' order.id %}" class="btn btn-outline-primary fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center" style="font-size: 0.85rem;">
                             <i class="bi bi-receipt me-1"></i> View Ticket
                         </a>
                         {% if not order.accepted_by and order.status in 'PENDING,PLACED' and profile.can_accept_orders %}
-                            <form method="post" action="{% url 'chef:order_accept' order.id %}" class="flex-grow-1">
+                            <form method="post" action="{% url 'chef:order_accept' order.id %}" class="w-100 m-0">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-warning fw-bold w-100 py-2 d-inline-flex align-items-center justify-content-center text-nowrap shadow-xs" style="font-size: 0.85rem;">
+                                <button type="submit" class="btn btn-warning fw-bold w-100 py-2 d-inline-flex align-items-center justify-content-center shadow-xs" style="font-size: 0.85rem;">
                                     <i class="bi bi-check-lg me-1"></i> Accept Order
                                 </button>
                             </form>
                         {% elif order.accepted_by and order.accepted_by != user %}
-                            <button type="button" class="btn btn-outline-secondary fw-semibold flex-grow-1 py-2 text-truncate disabled" title="This order has already been accepted by {{ order.accepted_by_name }}" style="font-size: 0.82rem;">
+                            <button type="button" class="btn btn-outline-secondary fw-semibold w-100 py-2 text-truncate disabled" title="This order has already been accepted by {{ order.accepted_by_name }}" style="font-size: 0.82rem;">
                                 <i class="bi bi-lock-fill me-1"></i> Accepted by {{ order.accepted_by_name }}
                             </button>
                         {% elif order.accepted_by == user or not order.accepted_by %}
                             {% if order.status in 'PENDING,ACCEPTED,PLACED' and profile.can_update_status %}
-                                <form method="post" action="{% url 'chef:order_status' order.id %}" class="flex-grow-1">
+                                <form method="post" action="{% url 'chef:order_status' order.id %}" class="w-100 m-0">
                                     {% csrf_token %}
                                     <input type="hidden" name="status" value="PREPARING">
-                                    <button type="submit" class="btn btn-primary fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center text-nowrap shadow-xs" style="font-size: 0.85rem;">
+                                    <button type="submit" class="btn btn-primary fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center shadow-xs" style="font-size: 0.85rem;">
                                         <i class="bi bi-fire me-1"></i> Start Cooking
                                     </button>
                                 </form>
                             {% elif order.status == 'PREPARING' and profile.can_mark_ready %}
-                                <form method="post" action="{% url 'chef:order_status' order.id %}" class="flex-grow-1">
+                                <form method="post" action="{% url 'chef:order_status' order.id %}" class="w-100 m-0">
                                     {% csrf_token %}
                                     <input type="hidden" name="status" value="READY">
-                                    <button type="submit" class="btn btn-success fw-bold w-100 py-2 d-inline-flex align-items-center justify-content-center text-nowrap shadow-xs" style="font-size: 0.85rem;">
+                                    <button type="submit" class="btn btn-success fw-bold w-100 py-2 d-inline-flex align-items-center justify-content-center shadow-xs" style="font-size: 0.85rem;">
                                         <i class="bi bi-check2-circle me-1"></i> COOK COMPLETE – MARK AS READY
                                     </button>
                                 </form>
                             {% elif order.status == 'READY' %}
-                                <span class="btn btn-outline-success fw-semibold flex-grow-1 py-2 d-inline-flex align-items-center justify-content-center text-nowrap disabled" style="font-size: 0.85rem;">
+                                <span class="btn btn-outline-success fw-semibold w-100 py-2 d-inline-flex align-items-center justify-content-center disabled" style="font-size: 0.85rem;">
                                     <i class="bi bi-bell-fill me-1"></i> Ready on Pass (Within 5m)
                                 </span>
                             {% endif %}
