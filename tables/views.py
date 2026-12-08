@@ -2557,8 +2557,8 @@ def api_group_submit_order(request, table_number):
     except Exception:
         data = request.POST
 
-    idempotency_key = data.get('idempotency_key', '').strip() or None
-    special_instructions = data.get('special_instructions', '').strip()
+    idempotency_key = (data.get('idempotency_key') or '').strip() or None
+    special_instructions = (data.get('special_instructions') or '').strip()
 
     if idempotency_key:
         existing = Order.objects.filter(session=current_session, idempotency_key=idempotency_key).first()
@@ -2598,7 +2598,7 @@ def api_group_submit_order(request, table_number):
                 }, status=403)
 
         active_cart_items = list(
-            cart.items.select_for_update()
+            cart.items.select_for_update(of=('self',))
             .filter(status=SessionCartItem.Status.ACTIVE)
             .select_related('menu_item', 'added_by', 'combo')
         )
@@ -2795,15 +2795,16 @@ def api_group_submit_order(request, table_number):
             notes=history_note
         )
 
-        invoice, _ = Invoice.objects.get_or_create(
-            session=current_session,
-            defaults={
-                'table': locked_table,
-                'invoice_type': Invoice.InvoiceType.SESSION_BILL,
-                'customer_name': current_session.customer_name,
-                'customer_phone': current_session.customer_phone,
-            }
-        )
+        invoice = Invoice.objects.filter(session=current_session).order_by('id').first()
+        if not invoice:
+            invoice = Invoice.objects.create(
+                session=current_session,
+                table=locked_table,
+                restaurant=locked_table.restaurant,
+                invoice_type=Invoice.InvoiceType.SESSION_BILL,
+                customer_name=current_session.customer_name,
+                customer_phone=current_session.customer_phone,
+            )
         invoice.recalculate(save=True)
 
         from orders.services import register_new_order_submission

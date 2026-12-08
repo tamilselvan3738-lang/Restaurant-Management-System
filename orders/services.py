@@ -266,19 +266,20 @@ def create_order_notification(
         if existing:
             return existing, False
     try:
-        notif = OrderNotification.objects.create(
-            restaurant=restaurant,
-            order=order,
-            batch=batch,
-            session=order.session,
-            recipient_user=recipient_user,
-            target_role=target_role,
-            event_type=event_type,
-            title=title[:160],
-            message=message,
-            payload=payload or {},
-            dedup_key=dedup_key,
-        )
+        with transaction.atomic():
+            notif = OrderNotification.objects.create(
+                restaurant=restaurant,
+                order=order,
+                batch=batch,
+                session=order.session,
+                recipient_user=recipient_user,
+                target_role=target_role,
+                event_type=event_type,
+                title=title[:160],
+                message=message,
+                payload=payload or {},
+                dedup_key=dedup_key,
+            )
         return notif, True
     except IntegrityError:
         if dedup_key:
@@ -1156,7 +1157,7 @@ def transition_item_status(item_id, to_status, actor, reason='', idempotency_key
     """Transitions a single OrderItem cleanly and recalculates parent Batch & Order statuses."""
     now = timezone.now()
     with transaction.atomic():
-        item = OrderItem.objects.select_for_update().select_related('order', 'menu_item', 'batch').filter(id=item_id).first()
+        item = OrderItem.objects.select_for_update(of=('self',)).select_related('order', 'menu_item', 'batch').filter(id=item_id).first()
         if not item:
             raise OrderTransitionError("Order item not found.", code='not_found', http_status=404)
 
@@ -1257,7 +1258,7 @@ def transition_serving_task(task_id, action, actor, confirm_group_name='', notes
       - reassign (Admin/Manager only with reason): swaps assigned_waiter cleanly with audit history.
     """
     with transaction.atomic():
-        task = ServingTask.objects.select_for_update().select_related('order', 'batch', 'table', 'session').filter(id=task_id).first()
+        task = ServingTask.objects.select_for_update(of=('self',)).select_related('order', 'batch', 'table', 'session').filter(id=task_id).first()
         if not task:
             raise OrderTransitionError("Serving task not found.", code='not_found', http_status=404)
 
@@ -1601,7 +1602,7 @@ def mark_order_item_unavailable(item_id, actor, reason, impersonated_restaurant=
     - Notifies Customer and alerts Admin
     """
     with transaction.atomic():
-        item = OrderItem.objects.select_for_update().select_related('order', 'menu_item', 'batch').filter(id=item_id).first()
+        item = OrderItem.objects.select_for_update(of=('self',)).select_related('order', 'menu_item', 'batch').filter(id=item_id).first()
         if not item:
             raise OrderTransitionError("Order item not found.", code='not_found', http_status=404)
         order = Order.objects.select_for_update().get(id=item.order_id)

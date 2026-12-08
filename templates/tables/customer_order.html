@@ -113,10 +113,13 @@
         }
         .cat-scroll-track {
             display: flex;
+            align-items: center;
             gap: 8px;
             overflow-x: auto;
             white-space: nowrap;
-            padding: 8px 16px 12px 16px;
+            max-width: 1320px;
+            margin: 0 auto;
+            padding: 8px 12px 14px 12px;
             scrollbar-width: none;
             -webkit-overflow-scrolling: touch;
         }
@@ -124,15 +127,18 @@
             display: none;
         }
         .cat-tag {
-            border-radius: 20px;
-            padding: 7px 15px;
+            border-radius: 9999px;
+            height: 38px;
+            padding: 0 16px;
             font-size: 0.84rem;
             font-weight: 600;
+            line-height: 1;
             border: 1px solid #e2e8f0;
             background: #ffffff;
             color: #334155;
             display: inline-flex;
             align-items: center;
+            justify-content: center;
             gap: 6px;
             cursor: pointer;
             transition: all 0.2s;
@@ -560,7 +566,8 @@
         {% endif %}
         {% for cat in categories %}
         <button type="button" class="cat-tag" data-cat="{{ cat.slug }}" onclick="filterCategory('{{ cat.slug }}', this)">
-            <i class="bi {{ cat.icon }}"></i> {{ cat.name }}
+            {% if cat.icon %}<i class="bi {{ cat.icon }}"></i>{% endif %}
+            <span>{{ cat.name }}</span>
         </button>
         {% endfor %}
     </div>
@@ -794,20 +801,20 @@
 
     <!-- MODAL: SHARED ORDER REVIEW & CONFIRM -->
     <div class="modal fade" id="orderReviewModal" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content rounded-4 border-0 shadow-lg">
-                <div class="modal-header border-0 pb-0">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+                <div class="modal-header border-0 px-4 pt-4 pb-2 align-items-start">
                     <div>
-                        <h5 class="modal-title fw-bold mb-0">
+                        <h5 class="modal-title fw-bold mb-1">
                             <i class="bi bi-cart-check text-primary me-1"></i> Review Shared Group Order
                         </h5>
                         <div class="small text-muted">
                             {{ table.display_name|default:table.table_number }} &bull; {{ current_session.session_name }} (<span id="modalHeaderMemberCount">{{ member_count }}</span> members)
                         </div>
                     </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close mt-1" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body px-4 pt-2 pb-4">
                     <!-- Items List populated from shared database cart -->
                     <div id="modalCartList" class="mb-3">
                         <!-- Populated by JavaScript -->
@@ -849,7 +856,7 @@
                             </div>
                         </div>
                         {% endif %}
-                        <button type="button" class="btn btn-primary w-100 py-2.5 rounded-3 fw-bold d-flex align-items-center justify-content-center gap-2" id="submitOrderBtn" onclick="submitGroupOrder()">
+                        <button type="button" class="btn btn-primary w-100 py-2 rounded-3 fw-bold d-flex align-items-center justify-content-center gap-2 mb-1" id="submitOrderBtn" onclick="submitGroupOrder()">
                             <i class="bi bi-send-fill"></i>
                             <span>{% if has_prior_orders %}SEND EXTRA FOOD TO KITCHEN{% else %}SEND GROUP ORDER TO KITCHEN{% endif %}</span>
                         </button>
@@ -1349,16 +1356,16 @@
                         const isMyItem = item.is_my_item;
                         const canEdit = item.can_edit;
                         listHtml += `
-                            <div class="py-2.5 border-bottom" id="modal-cart-item-${item.id}">
-                                <div class="d-flex align-items-start justify-content-between gap-2 mb-1">
+                            <div class="py-3 border-bottom" id="modal-cart-item-${item.id}">
+                                <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
                                     <div class="pe-2">
-                                        <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
                                             <div class="fw-bold text-dark fs-6">${escapeHtml(item.name)}</div>
                                             ${item.is_combo ? '<span class="badge bg-warning text-dark rounded-pill fw-bold" style="font-size: 0.68rem; padding: 2px 7px;">Combo</span>' : ''}
                                         </div>
-                                        <div class="d-flex align-items-center gap-1.5 mt-0.5">
+                                        <div class="d-flex align-items-center gap-2 mt-1 flex-wrap">
                                             <span class="badge ${isMyItem ? 'bg-primary-subtle text-primary border border-primary-subtle' : 'bg-light text-secondary border'} rounded-pill" style="font-size: 0.7rem;">
-                                                <i class="bi bi-person-fill me-0.5"></i> Added by ${escapeHtml(item.added_by_name)}
+                                                <i class="bi bi-person-fill me-1"></i> Added by ${escapeHtml(item.added_by_name)}
                                             </span>
                                             ${item.special_notes ? `<span class="text-muted small" style="font-size: 0.72rem;">(${escapeHtml(item.special_notes)})</span>` : ''}
                                         </div>
@@ -1423,7 +1430,7 @@
                             <input type="text" id="groupSpecialInstructions" class="form-control rounded-3" placeholder="e.g. Less spicy, serve drinks first..." style="font-size: 0.88rem;">
                         </div>
                         ${extraNotice}
-                        <button type="button" class="btn btn-primary w-100 py-2.5 rounded-3 fw-bold d-flex align-items-center justify-content-center gap-2" id="submitOrderBtn" onclick="submitGroupOrder()">
+                        <button type="button" class="btn btn-primary w-100 py-2 rounded-3 fw-bold d-flex align-items-center justify-content-center gap-2 mb-1" id="submitOrderBtn" onclick="submitGroupOrder()">
                             <i class="bi bi-send-fill"></i>
                             <span>${btnLabel}</span>
                         </button>
