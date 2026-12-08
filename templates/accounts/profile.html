@@ -3,6 +3,7 @@
 {% block title %}My Profile - {{ RESTAURANT_NAME }}{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
 .rest-logo-icon-btn {
     transition: all 0.15s ease-in-out;
@@ -16,7 +17,262 @@
     background-color: rgba(var(--bs-primary-rgb), 0.15) !important;
     box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb), 0.25);
 }
+/* Google Maps Style Location Picker */
+.gmap-shell {
+    position: relative;
+    height: 360px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--bs-border-color, #49404F);
+    background: #e5e3df;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+.gmap-canvas {
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background: #e5e3df;
+}
+/* Override dark-mode theme inheritance inside Google Maps floating white cards */
+.gmap-search-wrap {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 60px;
+    max-width: 380px;
+    z-index: 450;
+}
+.gmap-search-pill {
+    display: flex;
+    align-items: center;
+    background: #ffffff !important;
+    color: #202124 !important;
+    border-radius: 24px;
+    padding: 4px 10px 4px 14px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.30);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    gap: 6px;
+}
+.gmap-search-pill input {
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: #202124 !important;
+    font-size: 0.85rem;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 4px 0;
+}
+.gmap-search-pill input::placeholder {
+    color: #5f6368 !important;
+    opacity: 1;
+}
+.gmap-search-btn {
+    border: none;
+    background: transparent;
+    color: #5f6368 !important;
+    padding: 4px 6px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.gmap-search-btn:hover {
+    background: #f1f3f4 !important;
+    color: #1a73e8 !important;
+}
+.gmap-suggestions {
+    margin-top: 6px;
+    background: #ffffff !important;
+    color: #202124 !important;
+    border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+    max-height: 210px;
+    overflow-y: auto;
+    display: none;
+}
+.gmap-suggestion-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 14px;
+    cursor: pointer;
+    border-bottom: 1px solid #f1f3f4;
+    font-size: 0.8rem;
+    color: #202124 !important;
+    background: #ffffff !important;
+    text-align: left;
+    width: 100%;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+}
+.gmap-suggestion-item:hover {
+    background: #f1f3f4 !important;
+}
+.gmap-open-external {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 450;
+    background: #ffffff !important;
+    color: #1a73e8 !important;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.gmap-open-external:hover {
+    background: #f8f9fa !important;
+    color: #1558d6 !important;
+}
+.gmap-controls-br {
+    position: absolute;
+    right: 12px;
+    bottom: 22px;
+    z-index: 450;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+}
+.gmap-ctrl-card {
+    background: #ffffff !important;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.30);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid rgba(0, 0, 0, 0.08);
+}
+.gmap-ctrl-btn {
+    width: 34px;
+    height: 34px;
+    border: none;
+    background: #ffffff !important;
+    color: #3c4043 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 1rem;
+    font-weight: 600;
+    padding: 0;
+}
+.gmap-ctrl-btn:hover {
+    background: #f1f3f4 !important;
+    color: #202124 !important;
+}
+.gmap-ctrl-divider {
+    height: 1px;
+    background: #e8eaed;
+    width: 100%;
+}
+.gmap-bottom-left {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 450;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    max-width: calc(100% - 70px);
+    pointer-events: none;
+}
+.gmap-layer-toggle {
+    pointer-events: auto;
+    width: 58px;
+    height: 58px;
+    border-radius: 10px;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    overflow: hidden;
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    background: #2b4c3b;
+}
+.gmap-layer-toggle-bg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: radial-gradient(circle at 30% 30%, #4d7c5b 0%, #2a4838 55%, #1c3127 100%);
+}
+.gmap-layer-toggle.is-satellite .gmap-layer-toggle-bg {
+    background: linear-gradient(135deg, #f3efe6 0%, #dce6dc 45%, #cde0f5 100%);
+}
+.gmap-layer-label {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(32, 33, 36, 0.78);
+    color: #ffffff !important;
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-align: center;
+    padding: 2px 0;
+    letter-spacing: 0.02em;
+}
+.gmap-place-card {
+    pointer-events: auto;
+    background: #ffffff !important;
+    color: #202124 !important;
+    border-radius: 10px;
+    padding: 8px 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    max-width: 280px;
+    min-width: 180px;
+    font-size: 0.76rem;
+    line-height: 1.35;
+}
+.gmap-place-title {
+    font-weight: 700;
+    color: #202124 !important;
+    font-size: 0.82rem;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.gmap-place-addr {
+    color: #5f6368 !important;
+    margin-top: 2px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.gmap-place-coords {
+    color: #1a73e8 !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.7rem;
+    margin-top: 3px;
+}
 @media (max-width: 576px) {
+    .gmap-shell {
+        height: 310px;
+    }
+    .gmap-search-wrap {
+        right: 12px;
+        max-width: none;
+    }
+    .gmap-open-external {
+        top: 62px;
+        right: 12px;
+    }
+    .gmap-place-card {
+        display: none;
+    }
     .profile-action-footer {
         flex-direction: column !important;
         align-items: stretch !important;
@@ -389,6 +645,142 @@
                         {% endif %}
                         {% endif %}
 
+                        {% if user.role == 'ADMIN' or user.is_superuser or user.is_super_or_admin or user.is_admin %}
+                        {% if profile_restaurant or CURRENT_RESTAURANT or user.restaurant %}
+                        <!-- Restaurant Location & Google Maps Pin Section (Admin Only) -->
+                        <div class="mb-4 pt-3 border-top" id="restaurantLocationSection">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between mb-2 gap-2">
+                                <label class="form-label fw-bold small text-body mb-0 d-flex align-items-center gap-2">
+                                    <i class="bi bi-geo-alt-fill text-danger fs-6"></i>
+                                    <span>Restaurant Location (Google Map)</span>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.68rem;">Admin Access</span>
+                                </label>
+                                <span class="text-muted small" style="font-size: 0.75rem;">
+                                    Search, click, or drag the red pin to set or update your restaurant's exact map location
+                                </span>
+                            </div>
+
+                            <div class="p-3 rounded-3 border bg-body-tertiary">
+                                <!-- Interactive Google Maps-Style Container -->
+                                <div class="gmap-shell mb-3" id="gmapWrapper">
+                                    <div id="restGoogleMap" class="gmap-canvas"></div>
+
+                                    <!-- Google Maps Floating Search Box -->
+                                    <div class="gmap-search-wrap">
+                                        <div class="gmap-search-pill">
+                                            <i class="bi bi-search" style="color: #5f6368; font-size: 0.85rem;"></i>
+                                            <input type="text" id="gmapSearchInput" placeholder="Search Google Maps (street, area, city)..." autocomplete="off">
+                                            <button type="button" id="gmapClearSearchBtn" class="gmap-search-btn d-none" title="Clear search">
+                                                <i class="bi bi-x-lg" style="font-size: 0.78rem;"></i>
+                                            </button>
+                                            <button type="button" id="gmapSearchBtn" class="gmap-search-btn" title="Search location">
+                                                <i class="bi bi-arrow-right-circle-fill" style="font-size: 1rem; color: #1a73e8;"></i>
+                                            </button>
+                                        </div>
+                                        <div id="gmapSuggestions" class="gmap-suggestions"></div>
+                                    </div>
+
+                                    <!-- Open in Google Maps Link -->
+                                    <a id="gmapOpenExternalLink"
+                                       href="https://www.google.com/maps"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       class="gmap-open-external">
+                                        <i class="bi bi-box-arrow-up-right"></i>
+                                        <span>Open in Google Maps</span>
+                                    </a>
+
+                                    <!-- Bottom-Left: Layer Toggle + Place Card -->
+                                    <div class="gmap-bottom-left">
+                                        <button type="button" id="gmapLayerToggleBtn" class="gmap-layer-toggle" title="Switch between Map and Satellite view">
+                                            <span class="gmap-layer-toggle-bg"></span>
+                                            <span class="gmap-layer-label" id="gmapLayerToggleLabel">Satellite</span>
+                                        </button>
+                                        <div class="gmap-place-card" id="gmapPlaceCard">
+                                            <div class="gmap-place-title">
+                                                <i class="bi bi-geo-alt-fill" style="color: #EA4335;"></i>
+                                                <span class="text-truncate">{{ profile_restaurant.name|default:RESTAURANT_NAME }}</span>
+                                            </div>
+                                            <div class="gmap-place-addr" id="gmapPlaceAddrText">
+                                                {{ form.restaurant_address.value|default:"Click on the map or drag pin to set location" }}
+                                            </div>
+                                            <div class="gmap-place-coords" id="gmapPlaceCoordsText">
+                                                {% if form.restaurant_latitude.value and form.restaurant_longitude.value %}
+                                                    {{ form.restaurant_latitude.value }}, {{ form.restaurant_longitude.value }}
+                                                {% else %}
+                                                    No pin coordinates set yet
+                                                {% endif %}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Bottom-Right: GPS Locate + Zoom +/- -->
+                                    <div class="gmap-controls-br">
+                                        <div class="gmap-ctrl-card">
+                                            <button type="button" id="gmapGpsBtn" class="gmap-ctrl-btn" title="Show Your Current Location">
+                                                <i class="bi bi-crosshair"></i>
+                                            </button>
+                                        </div>
+                                        <div class="gmap-ctrl-card">
+                                            <button type="button" id="gmapZoomInBtn" class="gmap-ctrl-btn" title="Zoom in">+</button>
+                                            <div class="gmap-ctrl-divider"></div>
+                                            <button type="button" id="gmapZoomOutBtn" class="gmap-ctrl-btn" title="Zoom out">&minus;</button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div id="gmapStatusBanner" class="small mb-2 text-muted d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                    <span><i class="bi bi-info-circle me-1 text-primary"></i> Click anywhere on the map or drag the red pin to update coordinates automatically.</span>
+                                </div>
+
+                                <!-- Editable Restaurant Address & Coordinates -->
+                                <div class="mb-2.5">
+                                    <div class="d-flex justify-content-between align-items-center mb-1 gap-2 flex-wrap">
+                                        <label class="form-label fw-semibold small mb-0" for="{{ form.restaurant_address.id_for_label }}">
+                                            Restaurant Location / Street Address
+                                        </label>
+                                        <button type="button" id="gmapFindAddrBtn" class="btn btn-xs btn-outline-primary rounded-pill px-2.5 py-0.5" style="font-size: 0.74rem;">
+                                            <i class="bi bi-pin-map me-1"></i> Locate Address on Map
+                                        </button>
+                                    </div>
+                                    {{ form.restaurant_address }}
+                                    {% if form.restaurant_address.errors %}
+                                        <div class="text-danger small mt-1">{{ form.restaurant_address.errors|striptags }}</div>
+                                    {% endif %}
+                                </div>
+
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label fw-semibold small mb-1" for="{{ form.restaurant_latitude.id_for_label }}">Latitude</label>
+                                        {{ form.restaurant_latitude }}
+                                        {% if form.restaurant_latitude.errors %}
+                                            <div class="text-danger small mt-1">{{ form.restaurant_latitude.errors|striptags }}</div>
+                                        {% endif %}
+                                    </div>
+                                    <div class="col-12 col-sm-4">
+                                        <label class="form-label fw-semibold small mb-1" for="{{ form.restaurant_longitude.id_for_label }}">Longitude</label>
+                                        {{ form.restaurant_longitude }}
+                                        {% if form.restaurant_longitude.errors %}
+                                            <div class="text-danger small mt-1">{{ form.restaurant_longitude.errors|striptags }}</div>
+                                        {% endif %}
+                                    </div>
+                                    <div class="col-12 col-sm-4 d-flex gap-2">
+                                        <button type="button" id="gmapDetectGpsBtn" class="btn btn-sm btn-outline-primary flex-grow-1 text-nowrap">
+                                            <i class="bi bi-geo me-1"></i> Use My GPS
+                                        </button>
+                                        <button type="button" id="gmapClearPinBtn" class="btn btn-sm btn-outline-secondary text-nowrap" title="Clear coordinates">
+                                            <i class="bi bi-eraser"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                {% if form.non_field_errors %}
+                                    <div class="text-danger small mt-2">{{ form.non_field_errors|striptags }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endif %}
+                        {% endif %}
+
                         <!-- Submit Button -->
                         <div class="pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-3 profile-action-footer">
                             <div class="text-muted small d-flex align-items-center gap-2 flex-grow-1" style="min-width: 250px;">
@@ -507,6 +899,23 @@
                             <span>{{ user.restaurant.name|default:RESTAURANT_NAME|default:"Main Branch" }}</span>
                         </span>
                     </div>
+                    {% if profile_restaurant or user.restaurant %}
+                    <div class="d-flex justify-content-between align-items-start gap-2 py-2 border-bottom">
+                        <span class="text-muted flex-shrink-0">Location</span>
+                        <span class="fw-semibold text-end">
+                            {% if profile_restaurant.address or profile_rest_config.address %}
+                                <span class="d-block">{{ profile_restaurant.address|default:profile_rest_config.address }}</span>
+                            {% else %}
+                                <span class="text-muted fw-normal">Not set</span>
+                            {% endif %}
+                            {% if profile_rest_config.latitude and profile_rest_config.longitude %}
+                                <a href="https://www.google.com/maps/search/?api=1&query={{ profile_rest_config.latitude }},{{ profile_rest_config.longitude }}" target="_blank" rel="noopener noreferrer" class="small text-primary text-decoration-none">
+                                    <i class="bi bi-geo-alt-fill text-danger me-0.5"></i>View on Google Maps
+                                </a>
+                            {% endif %}
+                        </span>
+                    </div>
+                    {% endif %}
                     <div class="d-flex justify-content-between py-2 border-bottom">
                         <span class="text-muted">Role</span>
                         <span class="badge bg-light text-dark border">{{ user.get_role_display }}</span>
@@ -702,7 +1111,402 @@
             const currentIcon = iconInput.value || 'bi-fire';
             selectRestBrandIcon(currentIcon);
         }
+
+        initRestaurantGoogleMapPicker();
         {% endif %}
     });
+</script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+    function initRestaurantGoogleMapPicker() {
+        const mapEl = document.getElementById('restGoogleMap');
+        if (!mapEl) return;
+
+        const latInput = document.getElementById('id_rest_location_lat');
+        const lngInput = document.getElementById('id_rest_location_lng');
+        const addrInput = document.getElementById('id_rest_location_address');
+        const searchInput = document.getElementById('gmapSearchInput');
+        const searchBtn = document.getElementById('gmapSearchBtn');
+        const clearSearchBtn = document.getElementById('gmapClearSearchBtn');
+        const suggestionsEl = document.getElementById('gmapSuggestions');
+        const externalLink = document.getElementById('gmapOpenExternalLink');
+        const placeAddrText = document.getElementById('gmapPlaceAddrText');
+        const placeCoordsText = document.getElementById('gmapPlaceCoordsText');
+        const statusBanner = document.getElementById('gmapStatusBanner');
+        const layerBtn = document.getElementById('gmapLayerToggleBtn');
+        const layerLabel = document.getElementById('gmapLayerToggleLabel');
+        const gpsBtn = document.getElementById('gmapGpsBtn');
+        const detectGpsBtn = document.getElementById('gmapDetectGpsBtn');
+        const zoomInBtn = document.getElementById('gmapZoomInBtn');
+        const zoomOutBtn = document.getElementById('gmapZoomOutBtn');
+        const findAddrBtn = document.getElementById('gmapFindAddrBtn');
+        const clearPinBtn = document.getElementById('gmapClearPinBtn');
+
+        function setStatus(html) {
+            if (statusBanner) statusBanner.innerHTML = '<span>' + html + '</span>';
+        }
+
+        function updateExternalLink(lat, lng, addr) {
+            if (!externalLink) return;
+            if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng)) {
+                externalLink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(lat.toFixed(6) + ',' + lng.toFixed(6));
+            } else if (addr && addr.trim()) {
+                externalLink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(addr.trim());
+            } else {
+                externalLink.href = 'https://www.google.com/maps';
+            }
+        }
+
+        function syncPlaceCard(lat, lng, addr) {
+            if (placeAddrText) {
+                placeAddrText.textContent = (addr && addr.trim()) ? addr.trim() : 'Click on the map or drag pin to set location';
+            }
+            if (placeCoordsText) {
+                if (lat !== null && lng !== null && !isNaN(lat) && !isNaN(lng)) {
+                    placeCoordsText.textContent = lat.toFixed(6) + ', ' + lng.toFixed(6);
+                } else {
+                    placeCoordsText.textContent = 'No pin coordinates set yet';
+                }
+            }
+            updateExternalLink(lat, lng, addr);
+        }
+
+        const parsedLat = latInput && latInput.value ? parseFloat(latInput.value) : NaN;
+        const parsedLng = lngInput && lngInput.value ? parseFloat(lngInput.value) : NaN;
+        const hasInitialCoords = !isNaN(parsedLat) && !isNaN(parsedLng);
+        const startLat = hasInitialCoords ? parsedLat : 13.0827;
+        const startLng = hasInitialCoords ? parsedLng : 80.2707;
+        const startZoom = hasInitialCoords ? 16 : 12;
+
+        syncPlaceCard(hasInitialCoords ? parsedLat : null, hasInitialCoords ? parsedLng : null, addrInput ? addrInput.value : '');
+
+        if (typeof L === 'undefined') {
+            mapEl.innerHTML = '<div class="d-flex flex-column align-items-center justify-content-center h-100 text-center p-4" style="color:#3c4043;background:#e5e3df;"><i class="bi bi-map fs-1 text-danger mb-2"></i><div class="fw-semibold">Interactive map tiles unavailable offline</div><div class="small text-muted mt-1">You can still enter your restaurant address, GPS coordinates, or click Use My GPS below.</div></div>';
+            return;
+        }
+
+        const map = L.map('restGoogleMap', {
+            center: [startLat, startLng],
+            zoom: startZoom,
+            zoomControl: false,
+            attributionControl: true
+        });
+
+        const roadmapLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            maxZoom: 20,
+            subdomains: 'abcd',
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+        });
+        const osmFallbackLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap'
+        });
+        const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: 'Tiles &copy; Esri'
+        });
+        const satelliteLabels = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', {
+            maxZoom: 20,
+            subdomains: 'abcd'
+        });
+
+        let usingFallbackTiles = false;
+        roadmapLayer.on('tileerror', function() {
+            if (!usingFallbackTiles && !isSatellite) {
+                usingFallbackTiles = true;
+                map.removeLayer(roadmapLayer);
+                osmFallbackLayer.addTo(map);
+            }
+        });
+
+        roadmapLayer.addTo(map);
+        let isSatellite = false;
+
+        if (layerBtn) {
+            layerBtn.addEventListener('click', function() {
+                isSatellite = !isSatellite;
+                if (isSatellite) {
+                    map.removeLayer(roadmapLayer);
+                    map.removeLayer(osmFallbackLayer);
+                    satelliteLayer.addTo(map);
+                    satelliteLabels.addTo(map);
+                    layerBtn.classList.add('is-satellite');
+                    if (layerLabel) layerLabel.textContent = 'Map';
+                } else {
+                    map.removeLayer(satelliteLayer);
+                    map.removeLayer(satelliteLabels);
+                    (usingFallbackTiles ? osmFallbackLayer : roadmapLayer).addTo(map);
+                    layerBtn.classList.remove('is-satellite');
+                    if (layerLabel) layerLabel.textContent = 'Satellite';
+                }
+            });
+        }
+
+        // Classic Google Maps red teardrop SVG marker
+        const googlePinIcon = L.divIcon({
+            className: 'gmap-red-pin',
+            html: '<svg width="34" height="44" viewBox="0 0 34 44" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 4px rgba(0,0,0,0.4));"><path d="M17 0C7.6 0 0 7.6 0 17c0 12.2 17 27 17 27s17-14.8 17-27C34 7.6 26.4 0 17 0z" fill="#EA4335" stroke="#B31412" stroke-width="1.5"/><circle cx="17" cy="17" r="6.2" fill="#8C100E"/></svg>',
+            iconSize: [34, 44],
+            iconAnchor: [17, 43],
+            popupAnchor: [0, -38]
+        });
+
+        let pinMarker = null;
+
+        function placeOrMovePin(lat, lng, options) {
+            const opts = options || {};
+            const fixedLat = parseFloat(lat.toFixed(6));
+            const fixedLng = parseFloat(lng.toFixed(6));
+
+            if (!pinMarker) {
+                pinMarker = L.marker([fixedLat, fixedLng], {
+                    icon: googlePinIcon,
+                    draggable: true
+                }).addTo(map);
+
+                pinMarker.on('dragend', function(ev) {
+                    const pos = ev.target.getLatLng();
+                    placeOrMovePin(pos.lat, pos.lng, { reverseGeocode: true, pan: true });
+                });
+            } else {
+                pinMarker.setLatLng([fixedLat, fixedLng]);
+            }
+
+            if (latInput) latInput.value = fixedLat.toFixed(6);
+            if (lngInput) lngInput.value = fixedLng.toFixed(6);
+
+            if (opts.pan) {
+                map.setView([fixedLat, fixedLng], Math.max(map.getZoom(), opts.zoom || 16), { animate: true });
+            }
+
+            syncPlaceCard(fixedLat, fixedLng, addrInput ? addrInput.value : '');
+
+            if (opts.reverseGeocode) {
+                reverseGeocodeCoords(fixedLat, fixedLng);
+            }
+        }
+
+        if (hasInitialCoords) {
+            placeOrMovePin(parsedLat, parsedLng, { pan: false, reverseGeocode: false });
+        } else if (addrInput && addrInput.value.trim()) {
+            // Auto-center if address exists without saved coordinates yet
+            geocodeAddress(addrInput.value.trim(), false);
+        }
+
+        map.on('click', function(e) {
+            placeOrMovePin(e.latlng.lat, e.latlng.lng, { reverseGeocode: true, pan: false });
+        });
+
+        if (zoomInBtn) zoomInBtn.addEventListener('click', function() { map.zoomIn(); });
+        if (zoomOutBtn) zoomOutBtn.addEventListener('click', function() { map.zoomOut(); });
+
+        function reverseGeocodeCoords(lat, lng) {
+            setStatus('<i class="bi bi-hourglass-split text-info me-1"></i> Fetching street address for pinned location...');
+            fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng), {
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data && data.display_name) {
+                    if (addrInput) addrInput.value = data.display_name;
+                    syncPlaceCard(lat, lng, data.display_name);
+                    setStatus('<i class="bi bi-check-circle-fill text-success me-1"></i> Location pinned & address updated. Click <strong>Save Changes</strong> to apply.');
+                } else {
+                    setStatus('<i class="bi bi-check-circle-fill text-success me-1"></i> Coordinates updated (' + lat.toFixed(6) + ', ' + lng.toFixed(6) + '). Click <strong>Save Changes</strong> to apply.');
+                }
+            })
+            .catch(function() {
+                setStatus('<i class="bi bi-check-circle-fill text-success me-1"></i> Coordinates pinned (' + lat.toFixed(6) + ', ' + lng.toFixed(6) + '). Click <strong>Save Changes</strong> to apply.');
+            });
+        }
+
+        function geocodeAddress(query, overwriteAddressInput) {
+            if (!query) return;
+            setStatus('<i class="bi bi-search text-info me-1"></i> Searching Google Maps for "' + query.replace(/</g, '&lt;') + '"...');
+            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=' + encodeURIComponent(query), {
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(results) {
+                if (results && results.length > 0) {
+                    const top = results[0];
+                    const lat = parseFloat(top.lat);
+                    const lng = parseFloat(top.lon);
+                    if (overwriteAddressInput && addrInput) {
+                        addrInput.value = top.display_name;
+                    }
+                    placeOrMovePin(lat, lng, { pan: true, zoom: 17, reverseGeocode: false });
+                    if (searchInput && overwriteAddressInput) {
+                        searchInput.value = top.display_name;
+                        if (clearSearchBtn) clearSearchBtn.classList.remove('d-none');
+                    }
+                    setStatus('<i class="bi bi-check-circle-fill text-success me-1"></i> Location found and pinned. Click <strong>Save Changes</strong> to save.');
+                } else {
+                    setStatus('<i class="bi bi-exclamation-triangle text-warning me-1"></i> No matching location found. Try adding city or postal code, or click directly on the map.');
+                }
+            })
+            .catch(function() {
+                setStatus('<i class="bi bi-exclamation-circle text-danger me-1"></i> Map search could not connect right now. You can click on the map or enter coordinates manually.');
+            });
+        }
+
+        // Live Search Suggestions inside Google Maps Search Pill
+        let searchTimer = null;
+        function hideSuggestions() {
+            if (suggestionsEl) {
+                suggestionsEl.style.display = 'none';
+                suggestionsEl.innerHTML = '';
+            }
+        }
+
+        function fetchSuggestions(q) {
+            if (!q || q.length < 3) {
+                hideSuggestions();
+                return;
+            }
+            fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&q=' + encodeURIComponent(q), {
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(results) {
+                if (!suggestionsEl) return;
+                if (!results || results.length === 0) {
+                    hideSuggestions();
+                    return;
+                }
+                suggestionsEl.innerHTML = '';
+                results.forEach(function(item) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'gmap-suggestion-item';
+                    btn.innerHTML = '<i class="bi bi-geo-alt-fill mt-0.5 flex-shrink-0" style="color:#EA4335;"></i><span>' + item.display_name.replace(/</g, '&lt;') + '</span>';
+                    btn.addEventListener('click', function() {
+                        const lat = parseFloat(item.lat);
+                        const lng = parseFloat(item.lon);
+                        if (searchInput) searchInput.value = item.display_name;
+                        if (addrInput) addrInput.value = item.display_name;
+                        if (clearSearchBtn) clearSearchBtn.classList.remove('d-none');
+                        hideSuggestions();
+                        placeOrMovePin(lat, lng, { pan: true, zoom: 17, reverseGeocode: false });
+                        setStatus('<i class="bi bi-check-circle-fill text-success me-1"></i> Selected location pinned. Click <strong>Save Changes</strong> to save.');
+                    });
+                    suggestionsEl.appendChild(btn);
+                });
+                suggestionsEl.style.display = 'block';
+            })
+            .catch(function() { hideSuggestions(); });
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', function() {
+                const val = searchInput.value.trim();
+                if (clearSearchBtn) {
+                    clearSearchBtn.classList.toggle('d-none', val.length === 0);
+                }
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(function() { fetchSuggestions(val); }, 380);
+            });
+            searchInput.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    hideSuggestions();
+                    geocodeAddress(searchInput.value.trim(), true);
+                }
+            });
+        }
+
+        if (searchBtn) {
+            searchBtn.addEventListener('click', function() {
+                hideSuggestions();
+                if (searchInput && searchInput.value.trim()) {
+                    geocodeAddress(searchInput.value.trim(), true);
+                }
+            });
+        }
+
+        if (clearSearchBtn) {
+            clearSearchBtn.addEventListener('click', function() {
+                if (searchInput) searchInput.value = '';
+                clearSearchBtn.classList.add('d-none');
+                hideSuggestions();
+            });
+        }
+
+        document.addEventListener('click', function(e) {
+            if (suggestionsEl && !suggestionsEl.contains(e.target) && e.target !== searchInput) {
+                hideSuggestions();
+            }
+        });
+
+        function detectGpsLocation() {
+            if (!navigator.geolocation) {
+                setStatus('<i class="bi bi-exclamation-circle text-danger me-1"></i> Browser geolocation is not supported on this device.');
+                return;
+            }
+            setStatus('<i class="bi bi-crosshair text-primary me-1"></i> Detecting your current GPS location...');
+            navigator.geolocation.getCurrentPosition(
+                function(pos) {
+                    placeOrMovePin(pos.coords.latitude, pos.coords.longitude, {
+                        pan: true,
+                        zoom: 17,
+                        reverseGeocode: true
+                    });
+                },
+                function(err) {
+                    setStatus('<i class="bi bi-exclamation-circle text-danger me-1"></i> Could not access GPS (' + err.message + '). Search or click directly on the map.');
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        }
+
+        if (gpsBtn) gpsBtn.addEventListener('click', detectGpsLocation);
+        if (detectGpsBtn) detectGpsBtn.addEventListener('click', detectGpsLocation);
+
+        if (findAddrBtn) {
+            findAddrBtn.addEventListener('click', function() {
+                const q = addrInput ? addrInput.value.trim() : '';
+                if (q) {
+                    geocodeAddress(q, false);
+                } else {
+                    setStatus('<i class="bi bi-info-circle text-warning me-1"></i> Enter an address first, then click Locate Address on Map.');
+                }
+            });
+        }
+
+        if (addrInput) {
+            addrInput.addEventListener('input', function() {
+                const curLat = latInput && latInput.value ? parseFloat(latInput.value) : NaN;
+                const curLng = lngInput && lngInput.value ? parseFloat(lngInput.value) : NaN;
+                syncPlaceCard(!isNaN(curLat) ? curLat : null, !isNaN(curLng) ? curLng : null, addrInput.value);
+            });
+        }
+
+        function handleCoordTyping() {
+            const cLat = latInput && latInput.value ? parseFloat(latInput.value) : NaN;
+            const cLng = lngInput && lngInput.value ? parseFloat(lngInput.value) : NaN;
+            if (!isNaN(cLat) && !isNaN(cLng) && cLat >= -90 && cLat <= 90 && cLng >= -180 && cLng <= 180) {
+                placeOrMovePin(cLat, cLng, { pan: true, reverseGeocode: false });
+            }
+        }
+        if (latInput) latInput.addEventListener('change', handleCoordTyping);
+        if (lngInput) lngInput.addEventListener('change', handleCoordTyping);
+
+        if (clearPinBtn) {
+            clearPinBtn.addEventListener('click', function() {
+                if (pinMarker) {
+                    map.removeLayer(pinMarker);
+                    pinMarker = null;
+                }
+                if (latInput) latInput.value = '';
+                if (lngInput) lngInput.value = '';
+                syncPlaceCard(null, null, addrInput ? addrInput.value : '');
+                setStatus('<i class="bi bi-info-circle text-secondary me-1"></i> Pin coordinates cleared. Click <strong>Save Changes</strong> to persist.');
+            });
+        }
+
+        // Fix Leaflet rendering inside dynamic layouts
+        setTimeout(function() { map.invalidateSize(); }, 250);
+    }
 </script>
 {% endblock %}

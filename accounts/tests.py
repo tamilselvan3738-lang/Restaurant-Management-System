@@ -782,4 +782,74 @@ class AdminWiseUniqueUsernameTests(TestCase):
         self.assertEqual(emp2.normalized_username, 'kumar_senior')
 
 
+class ProfileRestaurantLocationTests(TestCase):
+    """Ensure restaurant admins can view and update Google Maps location on /accounts/profile/."""
+
+    def setUp(self):
+        self.client = Client()
+        self.restaurant = Restaurant.objects.create(
+            name='Growwpark Test Bistro',
+            code='GPT01',
+            address='Old Street 1',
+        )
+        self.admin = User.objects.create_user(
+            username='profile_loc_admin',
+            email='profileloc@test.com',
+            password='Password123!',
+            role=User.Role.ADMIN,
+            restaurant=self.restaurant,
+        )
+        self.waiter = User.objects.create_user(
+            username='profile_loc_waiter',
+            email='waiterloc@test.com',
+            password='Password123!',
+            role=User.Role.WAITER,
+            restaurant=self.restaurant,
+        )
+
+    def test_admin_profile_renders_google_map_location_editor_and_saves_changes(self):
+        from superadmin.models import RestaurantConfig
+
+        self.client.force_login(self.admin)
+        url = reverse('accounts:profile')
+
+        get_resp = self.client.get(url)
+        self.assertEqual(get_resp.status_code, 200)
+        html = get_resp.content.decode('utf-8')
+        self.assertIn('id="restGoogleMap"', html)
+        self.assertIn('id="gmapSearchInput"', html)
+        self.assertIn('id="id_rest_location_address"', html)
+        self.assertIn('id="id_rest_location_lat"', html)
+        self.assertIn('id="id_rest_location_lng"', html)
+
+        post_resp = self.client.post(url, {
+            'update_profile': '1',
+            'first_name': 'Tamil',
+            'last_name': 'S',
+            'email': 'profileloc@test.com',
+            'phone_number': '+919876500001',
+            'address': 'Personal St 10',
+            'restaurant_address': 'MG Road, Bengaluru, Karnataka 560001',
+            'restaurant_latitude': '12.971599',
+            'restaurant_longitude': '77.594566',
+        }, follow=True)
+        self.assertEqual(post_resp.status_code, 200)
+
+        self.restaurant.refresh_from_db()
+        cfg = RestaurantConfig.get_config(self.restaurant)
+        self.assertEqual(self.restaurant.address, 'MG Road, Bengaluru, Karnataka 560001')
+        self.assertEqual(cfg.address, 'MG Road, Bengaluru, Karnataka 560001')
+        self.assertEqual(str(cfg.latitude), '12.971599')
+        self.assertEqual(str(cfg.longitude), '77.594566')
+
+    def test_waiter_profile_does_not_show_restaurant_location_editor(self):
+        self.client.force_login(self.waiter)
+        resp = self.client.get(reverse('accounts:profile'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertNotIn('id="restaurantLocationSection"', html)
+        self.assertNotIn('id="id_rest_location_lat"', html)
+
+
+
 
