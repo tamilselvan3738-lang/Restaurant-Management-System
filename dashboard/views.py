@@ -1086,6 +1086,20 @@ def restaurant_settings_view(request):
             if rest_changed:
                 restaurant.save()
 
+            from superadmin.models import SecurityAuditLog
+            SecurityAuditLog.log_event(
+                request,
+                action='LOCATION_CONFIG_UPDATED',
+                target_type='RestaurantConfig',
+                target_id=cfg.id,
+                restaurant=restaurant,
+                details=(
+                    f"Updated restaurant/location settings: geofence_enabled={cfg.location_verification_enabled}, "
+                    f"radius={cfg.geofence_radius_meters}m, max_acc={cfg.max_gps_accuracy_meters}m, "
+                    f"expiry={cfg.qr_auth_expiry_minutes}m."
+                ),
+            )
+
             messages.success(request, f"Settings saved for {restaurant.name}.")
             return redirect('dashboard:restaurant_settings')
         else:

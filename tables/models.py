@@ -1675,6 +1675,8 @@ class TableAuthorization(models.Model):
 
     table = models.ForeignKey(DiningTable, on_delete=models.CASCADE, related_name='qr_authorizations')
     restaurant = models.ForeignKey('accounts.Restaurant', on_delete=models.CASCADE, null=True, blank=True, related_name='table_authorizations')
+    qr_token = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    customer_session = models.ForeignKey(CustomerSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='location_authorizations')
     auth_token = models.CharField(max_length=64, unique=True, db_index=True)
     session_key = models.CharField(max_length=64, blank=True, default='')
     verified_method = models.CharField(max_length=20, choices=Method.choices, default=Method.GPS)
@@ -1701,6 +1703,10 @@ class TableQRSecurityLog(models.Model):
         SCAN = 'SCAN', 'QR Scan'
         GPS_PASS = 'GPS_PASS', 'GPS Verified'
         GPS_FAIL = 'GPS_FAIL', 'GPS Rejected (Distance / Accuracy)'
+        GPS_UNCERTAIN = 'GPS_UNCERTAIN', 'Location Uncertain (Boundary / Accuracy)'
+        PERMISSION_DENIED = 'PERMISSION_DENIED', 'Location Permission Denied / Off'
+        EXPIRED_AUTH = 'EXPIRED_AUTH', 'Expired Authorization Blocked'
+        INVALID_QR = 'INVALID_QR', 'Invalid QR Token Blocked'
         REVOKED_TOKEN = 'REVOKED_TOKEN', 'Revoked QR Token Blocked'
         RATE_LIMIT = 'RATE_LIMIT', 'Verification Rate Limit Triggered'
         STAFF_VERIFY = 'STAFF_VERIFY', 'Staff Assisted Override'

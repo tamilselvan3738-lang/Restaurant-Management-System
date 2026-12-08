@@ -58,8 +58,12 @@ class RestaurantConfig(models.Model):
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     geofence_radius_meters = models.PositiveIntegerField(default=80)
     max_gps_accuracy_meters = models.PositiveIntegerField(default=100)
+    uncertainty_margin_meters = models.PositiveIntegerField(default=25, help_text="Boundary uncertainty buffer in meters")
+    location_verification_timeout_seconds = models.PositiveIntegerField(default=12, help_text="Browser GPS timeout in seconds")
+    location_freshness_seconds = models.PositiveIntegerField(default=120, help_text="Maximum age of GPS reading in seconds")
     qr_auth_expiry_minutes = models.PositiveIntegerField(default=120)
     max_verification_attempts = models.PositiveIntegerField(default=5)
+    require_fresh_location_on_order = models.BooleanField(default=False, help_text="Require fresh GPS check before order submission")
     allow_staff_assisted_verification = models.BooleanField(default=True)
     allow_nfc_verification = models.BooleanField(default=False)
 

@@ -43,6 +43,7 @@ from .services import (
     create_table_combination,
     dissolve_table_combination,
     broadcast_table_occupancy_event,
+    LocationVerificationService,
 )
 
 
@@ -1339,6 +1340,13 @@ def customer_table_order(request, table_number):
             created_groups = []
             with transaction.atomic():
                 locked_table = DiningTable.objects.select_for_update().get(id=table.id)
+                if party_size > locked_table.capacity:
+                    err_msg = f"Total party size ({party_size}) exceeds table capacity ({locked_table.capacity})."
+                    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                        return JsonResponse({'status': 'error', 'message': err_msg}, status=400)
+                    messages.error(request, err_msg)
+                    return redirect('tables:customer_order', table_number=table.table_number)
+
                 remaining_seats = max(0, locked_table.capacity - locked_table.total_active_guests())
                 if party_size > remaining_seats:
                     err_msg = f"Requested party size ({party_size}) exceeds available seats ({remaining_seats})."
@@ -1713,6 +1721,11 @@ def customer_table_order(request, table_number):
             with transaction.atomic():
                 locked_table = DiningTable.objects.select_for_update().get(id=table.id)
                 locked_table.sync_seats()
+
+                loc_ok, _, _ = verify_table_authorization(request, locked_table, config, customer_session=current_session)
+                if not loc_ok:
+                    messages.error(request, "Please verify your location inside the restaurant before placing your order.")
+                    return redirect('tables:customer_order', table_number=table.table_number)
 
                 # Allocate seats if not already allocated for this session
                 if not current_session.seat_allocations.filter(status='ACTIVE').exists():
@@ -2123,6 +2136,15 @@ def api_group_cart_get(request, table_number):
     if not current_session or not current_member:
         return JsonResponse({'status': 'error', 'message': 'No active group session found.'}, status=403)
 
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config, customer_session=current_session)
+    if not loc_ok:
+        return JsonResponse({
+            'status': 'error',
+            'location_required': True,
+            'message': 'Location verification required to access Dine-In cart.',
+        }, status=403)
+
     cart, _ = SessionCart.objects.get_or_create(session=current_session)
     active_items = cart.items.filter(status=SessionCartItem.Status.ACTIVE).select_related('menu_item', 'added_by', 'combo').order_by('added_at')
 
@@ -2333,6 +2355,15 @@ def api_group_cart_reduce(request, table_number):
     if not current_session or not current_member:
         return JsonResponse({'status': 'error', 'message': 'No active group session found.'}, status=403)
 
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config, customer_session=current_session)
+    if not loc_ok:
+        return JsonResponse({
+            'status': 'error',
+            'location_required': True,
+            'message': 'Location verification required to modify Dine-In cart.',
+        }, status=403)
+
     try:
         data = json.loads(request.body) if request.body else request.POST
     except Exception:
@@ -2395,6 +2426,15 @@ def api_group_cart_update(request, table_number, item_id):
     if not current_session or not current_member:
         return JsonResponse({'status': 'error', 'message': 'No active group session found.'}, status=403)
 
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config, customer_session=current_session)
+    if not loc_ok:
+        return JsonResponse({
+            'status': 'error',
+            'location_required': True,
+            'message': 'Location verification required to update Dine-In cart.',
+        }, status=403)
+
     cart = get_object_or_404(SessionCart, session=current_session)
     cart_item = get_object_or_404(SessionCartItem, id=item_id, cart=cart, status=SessionCartItem.Status.ACTIVE)
 
@@ -2444,6 +2484,15 @@ def api_group_cart_remove(request, table_number, item_id):
 
     if not current_session or not current_member:
         return JsonResponse({'status': 'error', 'message': 'No active group session found.'}, status=403)
+
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config, customer_session=current_session)
+    if not loc_ok:
+        return JsonResponse({
+            'status': 'error',
+            'location_required': True,
+            'message': 'Location verification required to remove items from Dine-In cart.',
+        }, status=403)
 
     cart = get_object_or_404(SessionCart, session=current_session)
     cart_item = get_object_or_404(SessionCartItem, id=item_id, cart=cart, status=SessionCartItem.Status.ACTIVE)
@@ -2513,13 +2562,23 @@ def api_group_submit_order(request, table_number):
         config = RestaurantConfig.get_config(locked_table.restaurant)
         if not config.dine_in_enabled or not config.is_currently_open():
             return JsonResponse({'status': 'error', 'message': 'Dine-in ordering is currently unavailable or restaurant is closed.'}, status=403)
-        loc_ok, _, _ = verify_table_authorization(request, locked_table, config)
+        loc_ok, loc_reason, auth_obj = verify_table_authorization(request, locked_table, config, customer_session=current_session)
         if not loc_ok:
             return JsonResponse({
                 'status': 'error',
                 'out_of_location': True,
+                'location_required': True,
                 'message': 'You are out of the restaurant location, so you cannot scan and order items.',
             }, status=403)
+        if getattr(config, 'require_fresh_location_on_order', False) and auth_obj and auth_obj.verified_method == TableAuthorization.Method.GPS:
+            fresh_sec = int(getattr(config, 'location_freshness_seconds', 120) or 120)
+            if (timezone.now() - auth_obj.created_at).total_seconds() > fresh_sec:
+                return JsonResponse({
+                    'status': 'error',
+                    'location_required': True,
+                    'fresh_verification_required': True,
+                    'message': 'Please re-verify your current location inside the restaurant before sending your order.',
+                }, status=403)
 
         active_cart_items = list(
             cart.items.select_for_update()
@@ -2775,6 +2834,15 @@ def api_group_cart_sync(request, table_number):
             'message': 'Welcome back! Your bill will arrive at your table within 5 mins. After collecting your bill, go and pay your amount to cashiers.',
             'redirect_url': f"/tables/{table.table_number}/thank-you/?bill_requested=1"
         }, status=200)
+
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config, customer_session=current_session)
+    if not loc_ok:
+        return JsonResponse({
+            'status': 'location_required',
+            'location_required': True,
+            'message': 'Location verification required.',
+        }, status=403)
 
     cart, _ = SessionCart.objects.get_or_create(session=current_session)
     active_items = cart.items.filter(status=SessionCartItem.Status.ACTIVE).select_related('menu_item', 'combo', 'added_by').order_by('added_at')
@@ -3275,6 +3343,12 @@ def customer_shop(request, table_number):
     if current_session.status in [CustomerSession.Status.BILL_REQUESTED, CustomerSession.Status.COMPLETED, CustomerSession.Status.CANCELLED]:
         resp = redirect(f"/tables/{table.table_number}/thank-you/?bill_requested=1")
         return _clear_customer_table_session(request, resp, table.id)
+
+    config = RestaurantConfig.get_config(table.restaurant)
+    loc_ok, _, _ = verify_table_authorization(request, table, config, customer_session=current_session)
+    if not loc_ok:
+        token_param = f"?token={table.qr_token}" if getattr(table, 'qr_token', None) else ""
+        return redirect(f"/tables/{table.table_number}/order/{token_param}")
 
     # 1. Fetch orders strictly belonging to this customer session
     session_orders = current_session.orders.select_related('accepted_by', 'table').prefetch_related('items__menu_item', 'items__added_by_member').order_by('created_at')
@@ -4289,62 +4363,62 @@ def table_verify_location(request, table_number):
         )
         msg = "Table NFC tag verified."
 
+    elif method == 'gps_error':
+        err_kind = (data.get('error_type') or 'permission_denied').strip().lower()
+        log_qr_security_event(
+            restaurant=table.restaurant,
+            table=table,
+            event_type=TableQRSecurityLog.EventType.PERMISSION_DENIED,
+            request=request,
+            details=f"Customer browser location error: {err_kind}",
+        )
+        return JsonResponse({'status': 'logged', 'outcome': err_kind.upper()}, status=200)
+
     else:
-        if config.latitude is None or config.longitude is None:
-            return JsonResponse({'status': 'error', 'message': 'Restaurant GPS coordinates are not configured.'}, status=400)
-        try:
-            guest_lat = float(data.get('latitude'))
-            guest_lng = float(data.get('longitude'))
-        except (TypeError, ValueError):
-            return JsonResponse({'status': 'error', 'message': 'Valid GPS coordinates are required.'}, status=400)
-
-        accuracy = None
-        if data.get('accuracy') is not None and str(data.get('accuracy')).strip() != '':
-            try:
-                accuracy = float(data.get('accuracy'))
-            except (TypeError, ValueError):
-                accuracy = None
-
-        max_acc = float(config.max_gps_accuracy_meters or 100)
-        if accuracy is not None and accuracy > max_acc:
-            _record_session_fail()
+        eval_res = LocationVerificationService.evaluate_gps(
+            table=table,
+            config=config,
+            latitude=data.get('latitude'),
+            longitude=data.get('longitude'),
+            accuracy=data.get('accuracy'),
+            reading_timestamp_ms=data.get('timestamp'),
+        )
+        outcome = eval_res['outcome']
+        if outcome != LocationVerificationService.VERIFIED:
+            if outcome != LocationVerificationService.INVALID:
+                _record_session_fail()
+            ev_type = (
+                TableQRSecurityLog.EventType.GPS_UNCERTAIN
+                if outcome == LocationVerificationService.UNCERTAIN
+                else (
+                    TableQRSecurityLog.EventType.EXPIRED_AUTH
+                    if outcome == LocationVerificationService.EXPIRED
+                    else TableQRSecurityLog.EventType.GPS_FAIL
+                )
+            )
             log_qr_security_event(
                 restaurant=table.restaurant,
                 table=table,
-                event_type=TableQRSecurityLog.EventType.GPS_FAIL,
+                event_type=ev_type,
                 request=request,
-                accuracy_meters=accuracy,
-                details=f"GPS accuracy {accuracy:.1f}m exceeds limit {max_acc:.0f}m.",
+                distance_meters=eval_res.get('distance'),
+                accuracy_meters=eval_res.get('accuracy'),
+                details=f"Location check outcome={outcome}",
             )
-            return JsonResponse({
+            payload = {
                 'status': 'error',
-                'message': f"GPS accuracy (±{accuracy:.0f}m) is too imprecise (max ±{max_acc:.0f}m). Move near a window or ask staff for PIN verification.",
-            }, status=400)
+                'outcome': outcome,
+                'message': eval_res['message'],
+            }
+            if eval_res.get('out_of_location'):
+                payload['out_of_location'] = True
+            return JsonResponse(payload, status=eval_res['http_status'])
 
-        distance = haversine_distance_meters(guest_lat, guest_lng, config.latitude, config.longitude)
-        max_radius = float(config.geofence_radius_meters or 80)
-        if distance > max_radius:
-            _record_session_fail()
-            log_qr_security_event(
-                restaurant=table.restaurant,
-                table=table,
-                event_type=TableQRSecurityLog.EventType.GPS_FAIL,
-                request=request,
-                distance_meters=distance,
-                accuracy_meters=accuracy,
-                details=f"Outside geofence: {distance:.1f}m > {max_radius:.0f}m",
-            )
-            return JsonResponse({
-                'status': 'error',
-                'out_of_location': True,
-                'distance_meters': round(distance, 1),
-                'allowed_radius_meters': int(max_radius),
-                'message': (
-                    f"You are outside of the restaurant location ({distance:.0f}m away, "
-                    f"allowed radius: {max_radius:.0f}m), so you cannot order food items."
-                ),
-            }, status=403)
-
+        guest_lat = eval_res['latitude']
+        guest_lng = eval_res['longitude']
+        accuracy = eval_res['accuracy']
+        distance = eval_res['distance']
+        active_sess, _ = _get_active_session_and_member(request, table)
         auth_obj = create_table_authorization(
             request=request,
             table=table,
@@ -4354,6 +4428,7 @@ def table_verify_location(request, table_number):
             longitude=Decimal(f"{guest_lng:.6f}"),
             accuracy_meters=accuracy,
             distance_meters=distance,
+            customer_session=active_sess,
         )
         log_qr_security_event(
             restaurant=table.restaurant,
@@ -4364,7 +4439,7 @@ def table_verify_location(request, table_number):
             accuracy_meters=accuracy,
             details=f"GPS verified ({distance:.1f}m from restaurant)",
         )
-        msg = "Location verified! Unlocking digital menu."
+        msg = eval_res['message']
 
     next_url = f"/tables/{table.table_number}/order/"
     if table.qr_token:
@@ -4382,7 +4457,20 @@ def table_qr_security_logs(request):
     """Admin dashboard for monitoring Smart Table QR verification logs, revoked tokens, and General Restaurant QR."""
     restaurant = getattr(request, 'restaurant', None) or get_current_restaurant(request)
     logs_qs = TableQRSecurityLog.objects.select_related('table', 'restaurant').order_by('-created_at')
-    logs_qs = filter_by_tenant(logs_qs, request)[:120]
+    logs_qs = filter_by_tenant(logs_qs, request)
+
+    event_filter = request.GET.get('event_type', '').strip()
+    date_from = request.GET.get('date_from', '').strip()
+    date_to = request.GET.get('date_to', '').strip()
+    if event_filter:
+        logs_qs = logs_qs.filter(event_type=event_filter)
+    if date_from:
+        logs_qs = logs_qs.filter(created_at__date__gte=date_from)
+    if date_to:
+        logs_qs = logs_qs.filter(created_at__date__lte=date_to)
+
+    paginator = Paginator(logs_qs, 25)
+    logs_page = paginator.get_page(request.GET.get('page'))
 
     auths_qs = TableAuthorization.objects.select_related('table', 'verified_by').filter(is_active=True).order_by('-created_at')
     auths_qs = filter_by_tenant(auths_qs, request)[:50]
@@ -4401,7 +4489,11 @@ def table_qr_security_logs(request):
     return render(request, 'tables/qr_security_logs.html', {
         'restaurant': restaurant,
         'config': config,
-        'logs': logs_qs,
+        'logs': logs_page,
+        'event_choices': TableQRSecurityLog.EventType.choices,
+        'event_filter': event_filter,
+        'date_from': date_from,
+        'date_to': date_to,
         'authorizations': auths_qs,
         'revoked_tokens': revoked_qs,
         'general_qr_url': restaurant.get_general_qr_url(host=host) if restaurant else None,

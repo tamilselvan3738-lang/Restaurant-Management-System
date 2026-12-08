@@ -23,7 +23,7 @@
             background: #211B2B;
             border: 1px solid #49404F;
             border-radius: 1.25rem;
-            max-width: 460px;
+            max-width: 470px;
             width: 100%;
             padding: 2rem;
             box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
@@ -41,12 +41,24 @@
             font-weight: 600;
         }
         .btn-copper:hover { background: #c98d72; color: #191520; }
-        .out-of-location-banner {
+        .screen-box {
+            border-radius: 0.9rem;
+            padding: 1rem 1.1rem;
+        }
+        .screen-danger {
             background: rgba(216, 121, 121, 0.14);
             border: 1px solid rgba(216, 121, 121, 0.55);
             color: #F6D2D2;
-            border-radius: 0.9rem;
-            padding: 1rem 1.1rem;
+        }
+        .screen-warning {
+            background: rgba(217, 164, 91, 0.16);
+            border: 1px solid rgba(217, 164, 91, 0.6);
+            color: #FCE8C3;
+        }
+        .screen-success {
+            background: rgba(36, 83, 78, 0.35);
+            border: 1px solid rgba(165, 181, 162, 0.55);
+            color: #E3F2EA;
         }
     </style>
 </head>
@@ -59,38 +71,51 @@
             <span class="badge rounded-pill px-3 py-1 mb-2" style="background: #292331; border: 1px solid #49404F; color: #C5B9C9;">
                 {{ table.display_name }} &bull; {{ restaurant.name|default:RESTAURANT_NAME }}
             </span>
-            <h4 class="fw-bold mb-1">Confirm You Are at the Restaurant</h4>
-            <p class="ma-muted small mb-0">
-                To protect table ordering from remote spam, confirm your location inside {{ restaurant.name|default:RESTAURANT_NAME }} (within {{ config.geofence_radius_meters }}m).
+            <h4 id="screenHeading" class="fw-bold mb-1">Confirm You Are at the Restaurant</h4>
+            <p id="screenSubtitle" class="ma-muted small mb-0">
+                To verify Dine-In ordering at {{ restaurant.name|default:RESTAURANT_NAME }}, tap below to confirm your location.
             </p>
         </div>
 
-        <div id="outOfLocationBanner" class="out-of-location-banner d-none mb-3">
-            <div class="d-flex align-items-start gap-2.5">
-                <i class="bi bi-geo-alt-fill text-danger fs-5 flex-shrink-0 mt-0.5"></i>
-                <div>
-                    <div class="fw-bold text-white mb-1">You Are Outside of the Restaurant Location</div>
-                    <div class="small" id="outOfLocationText">
-                        You are outside of the restaurant location, so you cannot order food items.
-                    </div>
-                    {% if restaurant.address %}
-                    <div class="small mt-1.5 opacity-75">
-                        <i class="bi bi-shop me-1"></i> {{ restaurant.address }}
-                    </div>
-                    {% endif %}
-                </div>
+        <!-- SCREEN 1: LOCATION REQUIRED (DEVICE LOCATION OFF / UNAVAILABLE) -->
+        <div id="screenLocationRequired" class="screen-box screen-warning d-none mb-3">
+            <div class="fw-bold text-white mb-1"><i class="bi bi-geo-alt me-1 text-warning"></i> Enable Your Location</div>
+            <div class="small mb-2">
+                Dear Customer, please turn ON your device location and allow location permission to continue with Dine-In ordering.
+            </div>
+            <div class="small opacity-75">On mobile: Enable GPS / Location in Quick Settings, then tap <strong>Enable Location &amp; Retry</strong>.</div>
+        </div>
+
+        <!-- SCREEN 2: PERMISSION DENIED -->
+        <div id="screenPermissionDenied" class="screen-box screen-warning d-none mb-3">
+            <div class="fw-bold text-white mb-1"><i class="bi bi-shield-exclamation me-1 text-warning"></i> Location Permission Required</div>
+            <div class="small mb-2">
+                Dear Customer, location permission is required to verify that you are inside this restaurant. Please allow location access in your browser or device settings and try again.
+            </div>
+            <div class="small opacity-75">Tap the lock/site-settings icon in your browser address bar &rarr; Allow Location.</div>
+        </div>
+
+        <!-- SCREEN 3: OUTSIDE RESTAURANT -->
+        <div id="screenOutside" class="screen-box screen-danger d-none mb-3">
+            <div class="fw-bold text-white mb-1"><i class="bi bi-slash-circle-fill me-1 text-danger"></i> You Are Outside the Restaurant</div>
+            <div class="small">
+                Dear Customer, you are currently outside the registered location of this restaurant. You must be inside the restaurant to access the Dine-In menu and place a Dine-In order. Please come inside the restaurant and try again.
             </div>
         </div>
 
-        <div id="locationOffBanner" class="d-none mb-3 p-3 rounded-3" style="background: rgba(217, 164, 91, 0.16); border: 1px solid rgba(217, 164, 91, 0.65); color: #FCE8C3;">
-            <div class="d-flex align-items-start gap-2.5">
-                <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0 mt-0.5"></i>
-                <div>
-                    <div class="fw-bold text-white mb-1">First Turn On Your Location</div>
-                    <div class="small" id="locationOffText">
-                        Location access is required to scan this table QR and order food. Please turn on your device GPS / Location and allow browser location permission, then tap retry.
-                    </div>
-                </div>
+        <!-- SCREEN 4: LOCATION UNCERTAIN -->
+        <div id="screenUncertain" class="screen-box screen-warning d-none mb-3">
+            <div class="fw-bold text-white mb-1"><i class="bi bi-broadcast me-1 text-warning"></i> Unable to Verify Your Location</div>
+            <div class="small">
+                We couldn't accurately verify your location. Please move to an area with a better GPS signal and try again.
+            </div>
+        </div>
+
+        <!-- SCREEN 5: LOCATION VERIFIED -->
+        <div id="screenVerified" class="screen-box screen-success d-none mb-3">
+            <div class="fw-bold text-white mb-1"><i class="bi bi-check-circle-fill me-1 text-success"></i> Location Verified Successfully</div>
+            <div class="small">
+                Welcome! Your location has been verified. You can now explore our menu and place your order.
             </div>
         </div>
 
@@ -98,7 +123,7 @@
 
         <button type="button" id="gpsVerifyBtn" class="btn btn-copper w-100 rounded-pill py-2 mb-3 d-flex align-items-center justify-content-center gap-2">
             <i class="bi bi-crosshair"></i>
-            <span>Verify My Table Location</span>
+            <span id="gpsBtnLabel">Verify My Table Location</span>
         </button>
 
         {% if config.allow_staff_assisted_verification %}
@@ -132,50 +157,43 @@
     <script>
         const verifyUrl = "{% url 'tables:table_verify_location' table.table_number %}{% if qr_token %}?token={{ qr_token|urlencode }}{% endif %}";
         const csrfToken = "{{ csrf_token }}";
+        const gpsTimeoutMs = {{ config.location_verification_timeout_seconds|default:12 }} * 1000;
+
+        const screens = {
+            required: document.getElementById('screenLocationRequired'),
+            denied: document.getElementById('screenPermissionDenied'),
+            outside: document.getElementById('screenOutside'),
+            uncertain: document.getElementById('screenUncertain'),
+            verified: document.getElementById('screenVerified'),
+        };
         const feedbackEl = document.getElementById('verifyFeedback');
-        const outBanner = document.getElementById('outOfLocationBanner');
-        const outText = document.getElementById('outOfLocationText');
-        const locOffBanner = document.getElementById('locationOffBanner');
-        const locOffText = document.getElementById('locationOffText');
+        const gpsBtn = document.getElementById('gpsVerifyBtn');
+        const gpsBtnLabel = document.getElementById('gpsBtnLabel');
         const statusIconWrap = document.getElementById('verifyStatusIconWrap');
         const statusIcon = document.getElementById('verifyStatusIcon');
-        const gpsBtn = document.getElementById('gpsVerifyBtn');
 
-        function showLocationOffNotice(message) {
-            if (outBanner) outBanner.classList.add('d-none');
+        function hideAllScreens() {
+            Object.values(screens).forEach(el => el && el.classList.add('d-none'));
             if (feedbackEl) feedbackEl.classList.add('d-none');
-            if (locOffBanner && locOffText) {
-                locOffText.textContent = message;
-                locOffBanner.classList.remove('d-none');
-            }
-            if (statusIconWrap) {
-                statusIconWrap.style.background = 'rgba(217, 164, 91, 0.2)';
-                statusIconWrap.style.borderColor = 'rgba(217, 164, 91, 0.65)';
-            }
-            if (statusIcon) {
-                statusIcon.className = 'bi bi-geo-alt fs-2 text-warning';
+        }
+
+        function showScreen(key, btnText, iconClass, iconBg, iconBorder) {
+            hideAllScreens();
+            if (screens[key]) screens[key].classList.remove('d-none');
+            if (gpsBtnLabel && btnText) gpsBtnLabel.textContent = btnText;
+            if (statusIcon && iconClass) statusIcon.className = iconClass;
+            if (statusIconWrap && iconBg) {
+                statusIconWrap.style.background = iconBg;
+                statusIconWrap.style.borderColor = iconBorder;
             }
         }
 
-        function showFeedback(message, isError, isOutOfLocation) {
-            if (locOffBanner) locOffBanner.classList.add('d-none');
-            if (isOutOfLocation && outBanner && outText) {
-                outText.textContent = message;
-                outBanner.classList.remove('d-none');
-                feedbackEl.classList.add('d-none');
-                if (statusIconWrap) {
-                    statusIconWrap.style.background = 'rgba(216, 121, 121, 0.18)';
-                    statusIconWrap.style.borderColor = 'rgba(216, 121, 121, 0.65)';
-                }
-                if (statusIcon) {
-                    statusIcon.className = 'bi bi-slash-circle-fill fs-2 text-danger';
-                }
-                return;
-            }
-            if (outBanner) outBanner.classList.add('d-none');
-            feedbackEl.className = 'alert small mb-3 ' + (isError ? 'alert-danger' : 'alert-success');
-            feedbackEl.textContent = message;
-            feedbackEl.classList.remove('d-none');
+        function logGpsClientError(errorType) {
+            fetch(verifyUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ method: 'gps_error', error_type: errorType }),
+            }).catch(() => {});
         }
 
         async function submitVerification(payload) {
@@ -190,20 +208,28 @@
             });
             const data = await resp.json();
             if (resp.ok && data.status === 'success') {
-                showFeedback(data.message || 'Verified! Redirecting...', false, false);
+                showScreen('verified', 'Opening Menu...', 'bi bi-check-circle-fill fs-2 text-success', 'rgba(36, 83, 78, 0.35)', 'rgba(165, 181, 162, 0.65)');
                 window.location.href = data.redirect_url;
+            } else if (data.outcome === 'OUTSIDE' || data.out_of_location) {
+                showScreen('outside', 'Check Location Again', 'bi bi-slash-circle-fill fs-2 text-danger', 'rgba(216, 121, 121, 0.18)', 'rgba(216, 121, 121, 0.65)');
+            } else if (data.outcome === 'UNCERTAIN' || data.outcome === 'EXPIRED') {
+                showScreen('uncertain', 'Retry Verification', 'bi bi-broadcast fs-2 text-warning', 'rgba(217, 164, 91, 0.2)', 'rgba(217, 164, 91, 0.65)');
             } else {
-                showFeedback(data.message || 'Verification failed.', true, Boolean(data.out_of_location));
+                hideAllScreens();
+                feedbackEl.className = 'alert alert-danger small mb-3';
+                feedbackEl.textContent = data.message || 'Verification failed.';
+                feedbackEl.classList.remove('d-none');
             }
         }
 
         function runTableGpsCheck() {
             if (!navigator.geolocation) {
-                showLocationOffNotice('First turn on location on a supported browser/device to scan and order food items.');
+                logGpsClientError('position_unavailable');
+                showScreen('required', 'Enable Location & Retry', 'bi bi-geo-alt fs-2 text-warning', 'rgba(217, 164, 91, 0.2)', 'rgba(217, 164, 91, 0.65)');
                 return;
             }
             gpsBtn.disabled = true;
-            gpsBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Checking Your Location...';
+            gpsBtn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> <span>Checking Your Location...</span>';
             navigator.geolocation.getCurrentPosition(
                 function (pos) {
                     submitVerification({
@@ -211,42 +237,31 @@
                         latitude: pos.coords.latitude,
                         longitude: pos.coords.longitude,
                         accuracy: pos.coords.accuracy,
+                        timestamp: pos.timestamp || Date.now(),
                     }).finally(() => {
                         gpsBtn.disabled = false;
-                        gpsBtn.innerHTML = '<i class="bi bi-crosshair"></i><span>Retry Location Check</span>';
+                        gpsBtn.innerHTML = '<i class="bi bi-crosshair"></i> <span id="gpsBtnLabel">' + (gpsBtnLabel ? gpsBtnLabel.textContent : 'Retry Location Check') + '</span>';
                     });
                 },
                 function (err) {
                     gpsBtn.disabled = false;
-                    gpsBtn.innerHTML = '<i class="bi bi-geo-alt-fill"></i><span>Turn On Location & Retry</span>';
+                    gpsBtn.innerHTML = '<i class="bi bi-geo-alt-fill"></i> <span id="gpsBtnLabel">Enable Location &amp; Retry</span>';
                     if (err && err.code === 1) {
-                        showLocationOffNotice('First turn on your location! Location permission was denied. Please enable GPS / Location access in your browser or device settings to order food items.');
+                        logGpsClientError('permission_denied');
+                        showScreen('denied', 'Try Again', 'bi bi-shield-exclamation fs-2 text-warning', 'rgba(217, 164, 91, 0.2)', 'rgba(217, 164, 91, 0.65)');
+                    } else if (err && err.code === 3) {
+                        logGpsClientError('timeout');
+                        showScreen('uncertain', 'Retry Verification', 'bi bi-hourglass-split fs-2 text-warning', 'rgba(217, 164, 91, 0.2)', 'rgba(217, 164, 91, 0.65)');
                     } else {
-                        showLocationOffNotice('First turn on your device location! Unable to detect your GPS location (' + (err ? err.message : 'Location OFF') + '). Please turn on Location Services and tap retry.');
+                        logGpsClientError('position_unavailable');
+                        showScreen('required', 'Enable Location & Retry', 'bi bi-geo-alt fs-2 text-warning', 'rgba(217, 164, 91, 0.2)', 'rgba(217, 164, 91, 0.65)');
                     }
                 },
-                { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+                { enableHighAccuracy: true, timeout: gpsTimeoutMs, maximumAge: 0 }
             );
         }
 
         gpsBtn.addEventListener('click', runTableGpsCheck);
-
-        document.addEventListener('DOMContentLoaded', async function () {
-            if (!navigator.geolocation) {
-                showLocationOffNotice('First turn on location on a supported browser/device to scan and order food items.');
-                return;
-            }
-            if (navigator.permissions && navigator.permissions.query) {
-                try {
-                    const perm = await navigator.permissions.query({ name: 'geolocation' });
-                    if (perm.state === 'denied') {
-                        showLocationOffNotice('First turn on your location! Location permission is currently blocked. Please allow location access in your browser settings and tap retry.');
-                        return;
-                    }
-                } catch (e) {}
-            }
-            runTableGpsCheck();
-        });
 
         const staffForm = document.getElementById('staffPinForm');
         if (staffForm) {
@@ -262,18 +277,21 @@
         if (nfcBtn) {
             nfcBtn.addEventListener('click', async function () {
                 if (!('NDEFReader' in window)) {
-                    showFeedback('Web NFC is not supported on this browser.', true);
+                    feedbackEl.className = 'alert alert-danger small mb-3';
+                    feedbackEl.textContent = 'Web NFC is not supported on this browser.';
+                    feedbackEl.classList.remove('d-none');
                     return;
                 }
                 try {
                     const ndef = new NDEFReader();
                     await ndef.scan();
-                    showFeedback('Hold device near table NFC sticker...', false);
                     ndef.onreading = (event) => {
                         submitVerification({ method: 'nfc', nfc_uid: event.serialNumber || '' });
                     };
                 } catch (e) {
-                    showFeedback('NFC scan failed: ' + e.message, true);
+                    feedbackEl.className = 'alert alert-danger small mb-3';
+                    feedbackEl.textContent = 'NFC scan failed: ' + e.message;
+                    feedbackEl.classList.remove('d-none');
                 }
             });
         }

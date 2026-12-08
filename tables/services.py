@@ -91,6 +91,14 @@ def get_dining_table_or_404(request, table_number, is_active=None):
             if session is not None:
                 session[f'active_table_{cleaned_number}_id'] = table_by_token.id
             return table_by_token
+        # Some customer polling endpoints pass ?token=<session_token>; allow valid session tokens
+        sess_by_token = CustomerSession.objects.filter(
+            session_token=token,
+            table__table_number__iexact=cleaned_number,
+        ).select_related('table__restaurant').first()
+        if sess_by_token and sess_by_token.table:
+            if is_active is None or sess_by_token.table.is_active == is_active:
+                return sess_by_token.table
         raise Http404("Invalid or expired table QR token.")
 
     # 2. Check session_token in URL kwargs, query params, or POST body
@@ -192,15 +200,27 @@ def get_dining_table_or_404(request, table_number, is_active=None):
             return tenant_match
         raise Http404(f"Table '{cleaned_number}' not found in your restaurant.")
 
-    # 6. Single-tenant fallback ONLY when unambiguously 1 table exists
+    # 6. Deterministic multi-tenant fallback ONLY for anonymous requests without token/tenant
     candidate_count = candidates.count()
     if candidate_count == 1:
         table = candidates.first()
         if session is not None:
             session[f'active_table_{cleaned_number}_id'] = table.id
         return table
+    elif candidate_count > 1:
+        active_sess_table = candidates.filter(
+            sessions__status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
+        ).first()
+        table = active_sess_table or candidates.order_by(
+            models.F('restaurant').desc(nulls_last=True),
+            '-is_active',
+            'id'
+        ).first()
+        if session is not None:
+            session[f'active_table_{cleaned_number}_id'] = table.id
+        return table
 
-    raise Http404(f"Table '{cleaned_number}' not found or ambiguous without QR token.")
+    raise Http404(f"Table '{cleaned_number}' not found.")
 
 
 
@@ -1384,9 +1404,10 @@ def log_qr_security_event(
         return None
 
 
-def verify_table_authorization(request, table, config):
+def verify_table_authorization(request, table, config, customer_session=None):
     """
     Checks whether request has valid temporary authorization for location-protected Table QR.
+    Validates restaurant, table, QR token binding, session binding, and expiry.
     Returns (is_authorized: bool, reason: str, auth_obj: TableAuthorization | None).
     """
     if table.restaurant and not table.restaurant.is_operational:
@@ -1411,11 +1432,24 @@ def verify_table_authorization(request, table, config):
     if auth_token:
         auth_obj = TableAuthorization.objects.filter(
             table=table,
+            restaurant=table.restaurant,
             auth_token=auth_token,
             is_active=True,
-            expires_at__gt=timezone.now(),
         ).first()
         if auth_obj:
+            if auth_obj.qr_token and auth_obj.qr_token != (table.qr_token or ''):
+                return False, 'qr_mismatch', None
+            if auth_obj.expires_at <= timezone.now():
+                log_qr_security_event(
+                    restaurant=table.restaurant,
+                    table=table,
+                    event_type=TableQRSecurityLog.EventType.EXPIRED_AUTH,
+                    request=request,
+                    details="Blocked request with expired table location authorization.",
+                )
+                return False, 'expired', None
+            if customer_session and auth_obj.customer_session_id and auth_obj.customer_session_id != customer_session.id:
+                return False, 'session_mismatch', None
             return True, auth_obj.verified_method, auth_obj
 
     return False, 'location_verification_required', None
@@ -1432,6 +1466,7 @@ def create_table_authorization(
     accuracy_meters=None,
     distance_meters=None,
     verified_by=None,
+    customer_session=None,
 ):
     expiry_minutes = max(5, int(getattr(config, 'qr_auth_expiry_minutes', 120) or 120))
     session_key = ''
@@ -1443,6 +1478,8 @@ def create_table_authorization(
     auth_obj = TableAuthorization.objects.create(
         table=table,
         restaurant=table.restaurant,
+        qr_token=table.qr_token or '',
+        customer_session=customer_session,
         auth_token=secrets.token_urlsafe(24),
         session_key=session_key,
         verified_method=method,
@@ -1457,6 +1494,108 @@ def create_table_authorization(
     if hasattr(request, 'session'):
         request.session[f'rms_table_auth_{table.id}'] = auth_obj.auth_token
     return auth_obj
+
+
+class LocationVerificationService:
+    """
+    Reusable backend geofence evaluation service for Smart Table QR Access.
+    Returns controlled outcomes: VERIFIED, OUTSIDE, UNCERTAIN, PERMISSION_DENIED,
+    POSITION_UNAVAILABLE, EXPIRED, INVALID.
+    """
+    VERIFIED = 'VERIFIED'
+    OUTSIDE = 'OUTSIDE'
+    UNCERTAIN = 'UNCERTAIN'
+    PERMISSION_DENIED = 'PERMISSION_DENIED'
+    POSITION_UNAVAILABLE = 'POSITION_UNAVAILABLE'
+    EXPIRED = 'EXPIRED'
+    INVALID = 'INVALID'
+
+    @classmethod
+    def evaluate_gps(cls, table, config, latitude, longitude, accuracy=None, reading_timestamp_ms=None):
+        if not table or not table.is_active or not table.restaurant or not table.restaurant.is_operational:
+            return {'outcome': cls.INVALID, 'http_status': 403, 'message': 'Invalid or inactive table/restaurant.'}
+        if not config or config.latitude is None or config.longitude is None:
+            return {'outcome': cls.INVALID, 'http_status': 400, 'message': 'Restaurant location is not configured.'}
+
+        try:
+            lat = float(latitude)
+            lng = float(longitude)
+            if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+                raise ValueError("Out-of-range coordinates")
+        except (TypeError, ValueError):
+            return {'outcome': cls.INVALID, 'http_status': 400, 'message': 'Valid GPS coordinates are required.'}
+
+        # Freshness check if client reading timestamp provided
+        if reading_timestamp_ms is not None and str(reading_timestamp_ms).strip() != '':
+            try:
+                ts_val = float(reading_timestamp_ms)
+                if ts_val > 1e12:
+                    ts_val = ts_val / 1000.0
+                now_ts = timezone.now().timestamp()
+                freshness_limit = int(getattr(config, 'location_freshness_seconds', 120) or 120)
+                if (now_ts - ts_val) > freshness_limit or (ts_val - now_ts) > 60:
+                    return {
+                        'outcome': cls.EXPIRED,
+                        'http_status': 400,
+                        'message': 'Your location reading has expired. Please check your location again.',
+                    }
+            except (TypeError, ValueError):
+                return {'outcome': cls.INVALID, 'http_status': 400, 'message': 'Invalid location timestamp.'}
+
+        acc_val = None
+        if accuracy is not None and str(accuracy).strip() != '':
+            try:
+                acc_val = float(accuracy)
+                if not math.isfinite(acc_val) or acc_val < 0:
+                    raise ValueError("Invalid accuracy")
+            except (TypeError, ValueError):
+                return {'outcome': cls.INVALID, 'http_status': 400, 'message': 'Invalid GPS accuracy value.'}
+
+        max_acc = float(getattr(config, 'max_gps_accuracy_meters', 100) or 100)
+        if acc_val is not None and acc_val > max_acc:
+            return {
+                'outcome': cls.UNCERTAIN,
+                'http_status': 400,
+                'accuracy': acc_val,
+                'message': "We couldn't accurately verify your location. Please move to an area with a better GPS signal and try again.",
+            }
+
+        distance = haversine_distance_meters(lat, lng, config.latitude, config.longitude)
+        max_radius = float(getattr(config, 'geofence_radius_meters', 80) or 80)
+        margin = float(getattr(config, 'uncertainty_margin_meters', 25) or 25)
+
+        if distance > max_radius:
+            return {
+                'outcome': cls.OUTSIDE,
+                'http_status': 403,
+                'distance': distance,
+                'accuracy': acc_val,
+                'out_of_location': True,
+                'message': (
+                    "Dear Customer, you are currently out of the restaurant location. "
+                    "You must be inside the restaurant to access the Dine-In menu and place an order."
+                ),
+            }
+
+        # Boundary uncertainty check: do not auto-approve if accuracy overlaps boundary beyond margin
+        if acc_val is not None and (distance + acc_val * 0.5) > (max_radius + margin):
+            return {
+                'outcome': cls.UNCERTAIN,
+                'http_status': 400,
+                'distance': distance,
+                'accuracy': acc_val,
+                'message': "We couldn't accurately verify your location near the restaurant boundary. Please move inside and try again.",
+            }
+
+        return {
+            'outcome': cls.VERIFIED,
+            'http_status': 200,
+            'distance': distance,
+            'accuracy': acc_val,
+            'latitude': lat,
+            'longitude': lng,
+            'message': 'Welcome! Your location has been verified. You can now explore our menu and place your order.',
+        }
 
 
 # ============================================================================
