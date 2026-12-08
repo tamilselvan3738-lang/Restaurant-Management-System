@@ -4,9 +4,9 @@ Production-ready, highly secure configuration.
 """
 
 import os
+import secrets as _secrets
 import sys
 from pathlib import Path
-from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 import dj_database_url
 
@@ -17,14 +17,34 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env', override=True)
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get("SECRET_KEY") or os.environ.get("DJANGO_SECRET_KEY", "django-insecure-rms-production-key-change-in-env-please!")
+SECRET_KEY = os.environ.get("SECRET_KEY") or os.environ.get("DJANGO_SECRET_KEY", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = (os.environ.get("DEBUG") or os.environ.get("DJANGO_DEBUG", "False")).lower() in ("true", "1", "yes")
 
-_management_cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-if not DEBUG and SECRET_KEY.startswith("django-insecure-") and _management_cmd not in ("test", "check", "collectstatic", "makemigrations", "migrate"):
-    raise ImproperlyConfigured("SECRET_KEY / DJANGO_SECRET_KEY must be set to a strong secret when DEBUG=False.")
+if not SECRET_KEY or SECRET_KEY.startswith("django-insecure-"):
+    _secret_file = BASE_DIR / "logs" / ".instance_secret_key"
+    if not DEBUG:
+        try:
+            _secret_file.parent.mkdir(parents=True, exist_ok=True)
+            if _secret_file.exists():
+                SECRET_KEY = _secret_file.read_text(encoding="utf-8").strip()
+            if not SECRET_KEY:
+                SECRET_KEY = _secrets.token_urlsafe(64)
+                _secret_file.write_text(SECRET_KEY, encoding="utf-8")
+                try:
+                    os.chmod(_secret_file, 0o600)
+                except Exception:
+                    pass
+            print(
+                "[SECURITY NOTICE] SECRET_KEY / DJANGO_SECRET_KEY env var is not set; "
+                "using auto-generated per-instance secret key. Set DJANGO_SECRET_KEY in your environment for multi-instance persistence.",
+                file=sys.stderr,
+            )
+        except Exception:
+            SECRET_KEY = _secrets.token_urlsafe(64)
+    else:
+        SECRET_KEY = "django-insecure-local-dev-only-change-in-env"
 
 # Hosts Configuration
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
