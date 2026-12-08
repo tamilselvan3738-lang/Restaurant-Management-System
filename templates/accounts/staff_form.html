@@ -5,6 +5,30 @@
 
 {% block extra_css %}
 <style>
+.form-card-section {
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+}
+.form-card-section > .section-badge-header {
+    margin-bottom: 1rem;
+}
+.form-card-section .form-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    margin-bottom: 0.45rem;
+}
+.form-card-section .form-control:not(textarea):not([type="file"]),
+.form-card-section .form-select {
+    min-height: 44px;
+}
+@media (max-width: 576px) {
+    .form-card-section {
+        padding: 1.1rem;
+        margin-bottom: 1.15rem;
+    }
+}
 .input-with-icon {
     position: relative;
 }
@@ -392,6 +416,7 @@
                     </div>
                 </div>
             </div>
+            </div>
 
             <!-- SECTION 4: SECURITY & ACCOUNT PASSWORD -->
             {% if form.password1 or form.password2 %}
@@ -509,7 +534,7 @@
                     <i class="bi bi-x-circle me-1"></i> Cancel
                 </a>
                 <button type="submit" class="btn btn-primary px-4 py-2 rounded-pill fw-semibold shadow-sm d-inline-flex align-items-center justify-content-center gap-2">
-                    <i class="bi bi-check-circle-fill"></i> Save Staff Member
+                    <i class="bi bi-check-circle-fill"></i> {% if is_edit %}Save Staff Member{% else %}Register Staff Member{% endif %}
                 </button>
             </div>
         </form>

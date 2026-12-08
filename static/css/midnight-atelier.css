@@ -722,9 +722,19 @@ a:hover {
 /* ============================================================================
    4. CARDS & PANELS (#342D3B + #49404F BORDER)
    ============================================================================ */
-.card,
-.ma-card,
 .form-card-section {
+    background-color: var(--ma-bg-card) !important;
+    border: 1px solid var(--ma-border) !important;
+    border-radius: var(--ma-radius-lg) !important;
+    color: var(--ma-text-primary) !important;
+    box-shadow: var(--ma-shadow-sm) !important;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.card,
+.ma-card {
     background-color: var(--ma-bg-card) !important;
     border: 1px solid var(--ma-border) !important;
     border-radius: var(--ma-radius-lg) !important;
