@@ -35,6 +35,26 @@ from parcel.services import (
 from superadmin.models import RestaurantConfig
 
 
+def _serialize_parcel_cart_items(totals):
+    """Serialize calculated parcel cart items for menu templates and JSON API."""
+    return [
+        {
+            'cart_item_id': it['cart_item_id'],
+            'menu_item_id': it['menu_item_id'],
+            'combo_id': it.get('combo_id'),
+            'is_combo': bool(it.get('is_combo')),
+            'name': it['name'],
+            'quantity': it['quantity'],
+            'size_name': it['size_name'],
+            'addons': it['addons'],
+            'effective_unit_price': str(it['effective_unit_price']),
+            'line_total': str(it['line_total']),
+            'special_instructions': it['special_instructions'],
+        }
+        for it in totals.get('items', [])
+    ]
+
+
 def parcel_qr_entry(request, qr_token):
     """
     Direct Parcel QR Menu page.
@@ -139,6 +159,7 @@ def parcel_qr_entry(request, qr_token):
         'active_parcel_orders': active_parcel_orders,
         'order_mode': order_mode,
         'cart_totals': totals,
+        'cart_items_json': json.dumps(_serialize_parcel_cart_items(totals)),
         'category_slug': category_slug,
         'search_q': search_q,
         'diet_filter': diet_filter,
@@ -393,20 +414,7 @@ def parcel_cart_api(request, qr_token):
         ParcelCartItem.objects.filter(id=ci_id, cart=cart).delete()
 
     totals = calculate_cart_totals(cart, p_settings)
-    serialized_items = [
-        {
-            'cart_item_id': it['cart_item_id'],
-            'menu_item_id': it['menu_item_id'],
-            'name': it['name'],
-            'quantity': it['quantity'],
-            'size_name': it['size_name'],
-            'addons': it['addons'],
-            'effective_unit_price': str(it['effective_unit_price']),
-            'line_total': str(it['line_total']),
-            'special_instructions': it['special_instructions'],
-        }
-        for it in totals['items']
-    ]
+    serialized_items = _serialize_parcel_cart_items(totals)
     resp = JsonResponse({
         'success': True,
         'total_quantity': totals['total_quantity'],

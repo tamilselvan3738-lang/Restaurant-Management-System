@@ -1,244 +1,727 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en" data-bs-theme="dark" data-atelier-theme="midnight">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ restaurant.name }} • Parcel &amp; Pickup Menu</title>
-    {% include 'includes/atelier_head.html' %}
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>{{ restaurant.name }} &bull; {% if order_mode == 'DELIVERY' %}Delivery{% else %}Parcel{% endif %} Menu | {{ RESTAURANT_NAME }}</title>
     <style>
-        body { background-color: var(--ma-bg-primary); color: var(--ma-text-primary); padding-bottom: 96px; }
-        .parcel-hero {
-            background: linear-gradient(160deg, var(--ma-bg-sidebar) 0%, #243b37 100%);
-            border-bottom: 1px solid rgba(183, 123, 96, 0.35);
-            padding: 16px;
+        :root {
+            --rms-primary: #e65100;
+            --rms-primary-rgb: 230, 81, 0;
+            --rms-gradient-primary: linear-gradient(135deg, #e65100 0%, #ff7043 100%);
+            --customer-header-height: 58px;
         }
-        .parcel-logo {
-            height: 36px; width: auto; max-width: 120px; object-fit: contain;
-            border-radius: 8px; background: rgba(246, 240, 232, 0.94); padding: 2px 6px;
+        body {
+            background-color: #f8fafc;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            padding-bottom: 115px;
         }
-        .cat-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
-        .cat-scroll::-webkit-scrollbar { display: none; }
-        .menu-dish-card {
-            background: var(--ma-bg-card);
-            border: 1px solid var(--ma-border);
-            border-radius: 16px;
-            transition: transform 0.15s ease, border-color 0.15s ease;
-        }
-        .menu-dish-card:hover { border-color: var(--ma-copper); }
-        .dish-img {
-            width: 84px; height: 84px; object-fit: cover; border-radius: 12px;
-            border: 1px solid var(--ma-border); flex-shrink: 0;
-        }
-        .sticky-cart-bar {
-            position: fixed; bottom: 0; left: 0; right: 0; z-index: 1030;
-            background: rgba(25, 21, 32, 0.96);
-            backdrop-filter: blur(12px);
-            border-top: 1px solid rgba(183, 123, 96, 0.45);
+        .customer-header {
+            background: var(--rms-gradient-primary);
+            color: #ffffff;
             padding: 12px 16px;
+            border-bottom-left-radius: 18px;
+            border-bottom-right-radius: 18px;
+            box-shadow: 0 4px 20px rgba(var(--rms-primary-rgb), 0.25);
+            position: sticky;
+            top: 0;
+            z-index: 1040;
+            transition: border-radius 0.2s;
+        }
+        .customer-header .container {
+            padding-left: 0;
+            padding-right: 0;
+        }
+        @media (max-width: 768px) {
+            .customer-header {
+                border-radius: 0 !important;
+                padding: 10px 14px;
+            }
+        }
+        .header-action-btn {
+            background: #ffffff !important;
+            color: #ea580c !important;
+            border: 1px solid rgba(255, 255, 255, 0.95) !important;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+            font-size: 0.76rem !important;
+            font-weight: 700 !important;
+            height: 32px !important;
+            padding: 0 10px !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 5px !important;
+            border-radius: 9999px !important;
+            white-space: nowrap !important;
+            text-decoration: none !important;
+            transition: all 0.15s ease !important;
+            flex-shrink: 0 !important;
+        }
+        .header-action-btn:hover, .header-action-btn:active {
+            background: #fff7ed !important;
+            color: #c2410c !important;
+            transform: translateY(-1px);
+        }
+        .header-action-btn.btn-code {
+            color: #1e293b !important;
+        }
+        .header-action-btn.btn-code i {
+            color: #ea580c !important;
+        }
+        @media (max-width: 420px) {
+            .header-action-btn {
+                padding: 0 8px !important;
+                font-size: 0.72rem !important;
+                height: 30px !important;
+            }
+        }
+        @media (max-width: 360px) {
+            .header-action-btn .btn-text-long {
+                display: none !important;
+            }
+            .header-action-btn .btn-text-short {
+                display: inline !important;
+            }
+        }
+        @media (min-width: 361px) {
+            .header-action-btn .btn-text-short {
+                display: none !important;
+            }
+        }
+        .session-sub-bar {
+            background: #ffffff;
+            border-bottom: 1px solid #e2e8f0;
+            padding: 8px 16px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+        }
+        .cat-scroll-track {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            white-space: nowrap;
+            padding: 8px 16px 12px 16px;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .cat-scroll-track::-webkit-scrollbar {
+            display: none;
+        }
+        .cat-tag {
+            border-radius: 20px;
+            padding: 7px 15px;
+            font-size: 0.84rem;
+            font-weight: 600;
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            color: #334155;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+        .cat-tag.active {
+            background: var(--rms-gradient-primary);
+            color: #ffffff;
+            border-color: transparent;
+            box-shadow: 0 2px 8px rgba(var(--rms-primary-rgb), 0.3);
+        }
+        .dish-card {
+            background: #ffffff;
+            border-radius: 16px;
+            border: 1px solid #f1f5f9;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+            transition: transform 0.2s, box-shadow 0.2s;
+            overflow: hidden;
+        }
+        .dish-card:active {
+            transform: scale(0.99);
+        }
+        /* Multi-Dish Collage Layouts for Combos */
+        .combo-collage-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            overflow: hidden;
+            background: #0f172a;
+        }
+        .combo-collage-grid-4 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+            width: 100%;
+            height: 100%;
+        }
+        .combo-collage-grid-3 {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            width: 100%;
+            height: 100%;
+        }
+        .combo-collage-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            width: 100%;
+            height: 100%;
+        }
+        .collage-cell {
+            position: relative;
+            overflow: hidden;
+            background: #1e293b;
+        }
+        .collage-cell img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            transition: transform 0.35s ease;
+        }
+        .dish-card:hover .collage-cell img {
+            transform: scale(1.08);
+        }
+        .collage-dish-label {
+            position: absolute;
+            bottom: 3px;
+            left: 3px;
+            right: 3px;
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            color: #f8fafc;
+            font-size: 0.6rem;
+            font-weight: 600;
+            padding: 1.5px 4px;
+            border-radius: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            pointer-events: none;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+        }
+        .collage-more-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(3px);
+            -webkit-backdrop-filter: blur(3px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #f8fafc;
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+        }
+        .combo-cell-border-r {
+            border-right: 1.5px solid rgba(255, 255, 255, 0.25);
+        }
+        .combo-cell-border-b {
+            border-bottom: 1.5px solid rgba(255, 255, 255, 0.25);
+        }
+        .combo-dish-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 1px solid rgba(0, 0, 0, 0.15);
+            flex-shrink: 0;
+        }
+        .bottom-order-bar {
+            position: fixed;
+            bottom: 58px;
+            left: 0;
+            right: 0;
+            background: #ffffff;
+            border-top: 1px solid #e2e8f0;
+            padding: 10px 16px;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.08);
+            z-index: 1045;
+        }
+        .search-container {
+            padding: 10px 16px 8px 16px;
+            position: sticky;
+            top: var(--customer-header-height, 58px);
+            z-index: 1030;
+            background: var(--ma-bg-primary);
+            border-bottom: 1px solid var(--ma-border);
+            transition: box-shadow 0.2s ease, background-color 0.2s ease;
+        }
+        .search-box {
+            position: relative;
+        }
+        .search-box input {
+            height: 42px;
+            border-radius: 24px;
+            border: 1px solid var(--ma-border);
+            padding-left: 42px;
+            padding-right: 36px;
+            font-size: 0.88rem;
+            background: var(--ma-bg-input);
+            color: var(--ma-text-primary);
+            transition: all 0.2s;
+        }
+        .search-box input:focus {
+            border-color: var(--ma-copper);
+            box-shadow: 0 0 0 0.2rem rgba(183, 123, 96, 0.2);
+            background: var(--ma-bg-input);
+            color: var(--ma-text-primary);
+        }
+        .search-icon {
+            position: absolute;
+            left: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--ma-text-muted);
+            pointer-events: none;
+            font-size: 0.95rem;
+        }
+        .search-clear {
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--ma-text-muted);
+            cursor: pointer;
+            border: none;
+            background: transparent;
+            padding: 0;
+            font-size: 1rem;
+            line-height: 1;
+        }
+    </style>
+    {% include 'includes/atelier_head.html' %}
+    <script>document.documentElement.setAttribute('data-bs-theme', 'dark');</script>
+    <style>
+        /* Midnight Atelier QR Menu Overrides */
+        body {
+            background-color: var(--ma-bg-primary) !important;
+            color: var(--ma-text-primary) !important;
+        }
+        .customer-header {
+            background: linear-gradient(160deg, var(--ma-bg-sidebar) 0%, #263d39 100%) !important;
+            border-bottom: 1px solid rgba(183, 123, 96, 0.35) !important;
+        }
+        .customer-header h5 {
+            font-family: var(--ma-font-display) !important;
+        }
+        .session-sub-bar {
+            background: var(--ma-bg-secondary) !important;
+            border-color: var(--ma-border) !important;
+        }
+        .cat-scroll-track {
+            background: var(--ma-bg-primary) !important;
+            border-color: var(--ma-border) !important;
+        }
+        .category-pill, .cat-tag {
+            background: var(--ma-bg-secondary) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-secondary) !important;
+        }
+        .category-pill.active, .cat-tag.active {
+            background: var(--ma-teal) !important;
+            border-color: var(--ma-copper) !important;
+            color: var(--ma-porcelain) !important;
+        }
+        .dish-card {
+            background: var(--ma-bg-card) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-primary) !important;
+            box-shadow: var(--ma-shadow-sm) !important;
+        }
+        .dish-card:hover {
+            border-color: var(--ma-copper) !important;
+            box-shadow: var(--ma-shadow-md) !important;
+        }
+        .bottom-order-bar, .bottom-bar {
+            background: var(--ma-bg-sidebar) !important;
+            border-color: var(--ma-border) !important;
+            color: var(--ma-text-primary) !important;
+        }
+        nav.fixed-bottom {
+            background-color: var(--ma-bg-sidebar) !important;
+            border-top-color: var(--ma-border) !important;
         }
     </style>
 </head>
 <body>
-    <header class="parcel-hero sticky-top">
-        <div class="container" style="max-width: 960px;">
-            <div class="d-flex justify-content-between align-items-center gap-2">
-                <div class="d-flex align-items-center gap-2.5 min-w-0">
-                    {% if restaurant.logo_url %}
-                        <img src="{{ restaurant.logo_url }}" alt="{{ restaurant.name }}" class="parcel-logo flex-shrink-0">
-                    {% endif %}
-                    <div class="min-w-0">
-                        <div class="d-flex align-items-center gap-1.5 flex-wrap">
-                            <h5 class="ma-display fw-bold mb-0 text-truncate">{{ restaurant.name }}</h5>
-                            <span class="badge {% if order_mode == 'DELIVERY' %}bg-warning-subtle text-warning border-warning-subtle{% else %}bg-info-subtle text-info border-info-subtle{% endif %} border rounded-pill" style="font-size: 0.68rem;">
-                                {% if order_mode == 'DELIVERY' %}HOME DELIVERY{% else %}PARCEL PICKUP{% endif %}
-                            </span>
-                            {% if rest_config.delivery_enabled %}
-                            <a href="{% url 'parcel:qr_entry' qr_config.token %}?mode={% if order_mode == 'DELIVERY' %}TAKEAWAY{% else %}DELIVERY{% endif %}" class="badge bg-dark border border-secondary text-decoration-none rounded-pill" style="font-size: 0.65rem;">
-                                Switch to {% if order_mode == 'DELIVERY' %}Pickup{% else %}Delivery{% endif %}
-                            </a>
-                            {% endif %}
-                        </div>
-                        {% if rest_config.phone %}
-                        <div class="small text-secondary text-truncate" style="font-size: 0.74rem;">
-                            <i class="bi bi-telephone me-1"></i>{{ rest_config.phone }}{% if rest_config.address %} &bull; {{ rest_config.address|truncatechars:40 }}{% endif %}
-                        </div>
-                        {% endif %}
-                    </div>
+
+    <!-- Header Section -->
+    <header class="customer-header">
+        <div class="container d-flex justify-content-between align-items-center gap-2" style="max-width: 600px;">
+            <div class="min-w-0 flex-grow-1 pe-2">
+                <h5 class="fw-bold mb-0 text-white text-truncate d-flex align-items-center gap-1.5" style="font-size: 1.02rem;">
+                    <i class="bi bi-shop flex-shrink-0"></i>
+                    <span class="text-truncate">{{ restaurant.name }}</span>
+                </h5>
+                <div class="small opacity-75 text-truncate" style="font-size: 0.75rem;">
+                    {% if order_mode == 'DELIVERY' %}Home Delivery{% else %}Parcel &amp; Pickup{% endif %} &bull; Digital Menu
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-warning rounded-pill px-3 flex-shrink-0 position-relative" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer">
-                    <i class="bi bi-bag-check-fill me-1"></i>
-                    <span>Cart</span>
-                    <span class="badge bg-warning ms-1 ma-mono" id="headerCartCount">{{ cart_totals.total_quantity }}</span>
+            </div>
+            <div class="d-flex align-items-center flex-shrink-0" style="gap: 8px;">
+                <button type="button" class="header-action-btn shop-header-btn position-relative" id="topCartBtn" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer" title="View Your Parcel Cart &amp; Summary">
+                    <i class="bi bi-bag-check-fill text-warning"></i>
+                    <span>&#128717; Cart</span>
+                    <span class="badge rounded-pill bg-danger text-white position-absolute top-0 start-100 translate-middle shadow-xs {% if cart_totals.total_quantity == 0 %}d-none{% endif %}" id="headerCartCount" style="font-size: 0.65rem; padding: 2px 6px;">
+                        {{ cart_totals.total_quantity }}
+                    </span>
                 </button>
+                {% if active_parcel_orders %}
+                <a href="{% url 'parcel:customer_track' active_parcel_orders.0.customer_tracking_token %}" class="header-action-btn" title="Track active order status">
+                    <i class="bi bi-clock-history"></i>
+                    <span class="btn-text-long">Track Order</span>
+                    <span class="btn-text-short">Track</span>
+                </a>
+                {% endif %}
+                {% if rest_config.delivery_enabled %}
+                <a href="{% url 'parcel:qr_entry' qr_config.token %}?mode={% if order_mode == 'DELIVERY' %}TAKEAWAY{% else %}DELIVERY{% endif %}" class="header-action-btn btn-code" title="Switch order mode">
+                    <i class="bi {% if order_mode == 'DELIVERY' %}bi-bag-check-fill{% else %}bi-bicycle{% endif %}"></i>
+                    <span>{% if order_mode == 'DELIVERY' %}Pickup{% else %}Delivery{% endif %}</span>
+                </a>
+                {% else %}
+                <span class="badge bg-white text-dark fw-bold rounded-pill px-2.5 py-1.5 d-inline-flex align-items-center gap-1 shadow-xs" style="font-size: 0.74rem; height: 32px;">
+                    <i class="bi bi-bag-fill text-warning"></i>
+                    <span>Parcel QR</span>
+                </span>
+                {% endif %}
             </div>
         </div>
     </header>
 
-    <main class="container my-3" style="max-width: 960px;">
-        {% if messages %}
-        <div class="messages">
-            {% for msg in messages %}
-            <div class="alert alert-{% if msg.tags == 'error' %}danger{% else %}{{ msg.tags|default:'info' }}{% endif %} alert-dismissible fade show py-2 small rounded-3">
-                {{ msg }}
-                <button type="button" class="btn-close py-2" data-bs-dismiss="alert"></button>
+    <!-- Quick Actions Sub-Bar (Matches Table QR Layout) -->
+    <div class="session-sub-bar py-2">
+        <div class="container" style="max-width: 600px;">
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                <div class="d-flex align-items-center gap-1.5 min-w-0 flex-wrap">
+                    <span class="badge {% if order_mode == 'DELIVERY' %}bg-warning text-dark{% else %}bg-primary{% endif %} rounded-pill px-2.5 py-1.5 fw-bold text-truncate shadow-xs">
+                        <i class="bi {% if order_mode == 'DELIVERY' %}bi-bicycle{% else %}bi-bag-check-fill{% endif %} me-1"></i>
+                        {% if order_mode == 'DELIVERY' %}HOME DELIVERY{% else %}PARCEL PICKUP{% endif %}
+                    </span>
+                    {% if rest_config.phone or rest_config.address %}
+                    <span class="small text-muted text-truncate" style="font-size: 0.76rem;">
+                        {% if rest_config.address %}{{ rest_config.address|truncatechars:36 }}{% else %}{{ rest_config.phone }}{% endif %}
+                    </span>
+                    {% endif %}
+                </div>
             </div>
-            {% endfor %}
-        </div>
-        {% endif %}
 
-        {% if active_parcel_orders %}
-        <div class="card border-info-subtle rounded-4 p-3 mb-3 shadow-xs">
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <h6 class="ma-display fw-bold mb-0 small text-uppercase text-info">
-                    <i class="bi bi-bag-check-fill me-1"></i> Your Active Parcel Order{{ active_parcel_orders|length|pluralize }}
-                </h6>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-light border rounded-pill px-3 py-1.5 d-flex align-items-center justify-content-between flex-grow-1 shadow-xs" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer">
+                    <span class="d-inline-flex align-items-center gap-1.5 small fw-semibold text-dark">
+                        <i class="bi bi-cart3 text-primary fs-6"></i>
+                        <span>Parcel Cart (<span id="topCartCount">{{ cart_totals.total_quantity }}</span>)</span>
+                    </span>
+                    <span class="fw-bold text-primary font-monospace fs-6" id="topCartTotal">{{ currency }}{{ cart_totals.subtotal|floatformat:2 }}</span>
+                </button>
+                <a href="{% url 'parcel:checkout' qr_config.token %}" class="btn btn-sm btn-light border rounded-pill px-3 py-1.5 d-flex align-items-center justify-content-between gap-2 shadow-xs text-decoration-none">
+                    <span class="d-inline-flex align-items-center gap-1.5 small fw-semibold text-dark">
+                        <i class="bi bi-receipt text-warning fs-6"></i>
+                        <span>Checkout</span>
+                    </span>
+                    <span class="fw-bold text-success font-monospace fs-6" id="topGrandTotal">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</span>
+                </a>
             </div>
-            <div class="d-flex flex-column gap-2" id="activeParcelBannerList">
-                {% for po in active_parcel_orders %}
-                <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex flex-wrap justify-content-between align-items-center gap-2 small" data-parcel-track-url="{% url 'parcel:customer_track_live' po.customer_tracking_token %}" data-parcel-id="{{ po.id }}">
-                    <div class="min-w-0">
-                        <strong class="ma-mono text-warning">#{{ po.order_number }}</strong>
-                        <span class="badge bg-{{ po.badge_class }} rounded-pill ms-1 parcel-mini-badge">{{ po.get_status_display }}</span>
-                        <div class="text-muted" style="font-size: 0.72rem;">{{ po.total_items }} item{{ po.total_items|pluralize }} &bull; {{ currency }}{{ po.total_amount|floatformat:2 }}</div>
-                    </div>
-                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                        <a href="{% url 'parcel:customer_track' po.customer_tracking_token %}" class="btn btn-sm btn-outline-info rounded-pill px-3">Track Order</a>
-                        <form method="post" action="{% url 'parcel:customer_cancel' po.customer_tracking_token %}" class="m-0 parcel-mini-cancel-wrap {% if not po.can_cancel_order %}d-none{% endif %}" onsubmit="return confirm('Cancel Parcel Order #{{ po.order_number }}?');">
-                            {% csrf_token %}
-                            <input type="hidden" name="reason" value="Cancelled by customer">
-                            <input type="hidden" name="next" value="{{ request.path }}">
-                            <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">Cancel Order</button>
-                        </form>
+        </div>
+    </div>
+
+    <!-- Active Orders Alert Banner -->
+    {% if active_parcel_orders %}
+    <div class="container mt-2" style="max-width: 960px;">
+        <div class="d-flex flex-column gap-1.5" id="activeParcelBannerList">
+            {% for po in active_parcel_orders %}
+            <div class="alert alert-info border-0 shadow-xs d-flex justify-content-between align-items-center py-2 px-3 mb-0" style="border-radius: 12px;" data-keep="true" data-parcel-track-url="{% url 'parcel:customer_track_live' po.customer_tracking_token %}" data-parcel-id="{{ po.id }}">
+                <div class="small d-flex align-items-center gap-2 text-truncate" style="min-width: 0;">
+                    <i class="bi bi-clock-history text-info flex-shrink-0"></i>
+                    <div class="text-truncate">
+                        <span class="fw-semibold">Parcel Order:</span>
+                        <span class="font-monospace fw-bold">#{{ po.order_number }}</span>
+                        <span class="badge bg-{{ po.badge_class }} ms-1 parcel-mini-badge">{{ po.get_status_display }}</span>
+                        <span class="text-muted ms-1 d-none d-sm-inline">{{ po.total_items }} item{{ po.total_items|pluralize }} &bull; {{ currency }}{{ po.total_amount|floatformat:2 }}</span>
                     </div>
                 </div>
-                {% endfor %}
+                <div class="d-flex align-items-center gap-1.5 flex-shrink-0 ms-2">
+                    <a href="{% url 'parcel:customer_track' po.customer_tracking_token %}" class="btn btn-sm btn-info text-white fw-semibold rounded-pill py-1 px-3 text-nowrap" style="font-size: 0.8rem;">
+                        <i class="bi bi-eye me-1"></i> Track Order
+                    </a>
+                    <form method="post" action="{% url 'parcel:customer_cancel' po.customer_tracking_token %}" class="m-0 parcel-mini-cancel-wrap {% if not po.can_cancel_order %}d-none{% endif %}" onsubmit="return confirm('Cancel Parcel Order #{{ po.order_number }}?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="reason" value="Cancelled by customer">
+                        <input type="hidden" name="next" value="{{ request.path }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill py-1 px-2.5 text-nowrap" style="font-size: 0.78rem;">Cancel</button>
+                    </form>
+                </div>
             </div>
-        </div>
-        {% endif %}
-
-        <!-- Search & Diet Filters -->
-        <form method="get" class="row g-2 mb-3">
-            {% if category_slug %}<input type="hidden" name="category" value="{{ category_slug }}">{% endif %}
-            <div class="col-8 col-sm-6">
-                <input type="search" name="q" value="{{ search_q }}" class="form-control form-control-sm rounded-pill px-3" placeholder="Search parcel dishes...">
-            </div>
-            <div class="col-4 col-sm-3">
-                <select name="diet" class="form-select form-select-sm rounded-pill" onchange="this.form.submit()">
-                    <option value="">All Diets</option>
-                    <option value="VEG" {% if diet_filter == 'VEG' %}selected{% endif %}>Veg Only</option>
-                    <option value="NON_VEG" {% if diet_filter == 'NON_VEG' %}selected{% endif %}>Non-Veg</option>
-                    <option value="EGG" {% if diet_filter == 'EGG' %}selected{% endif %}>Egg</option>
-                </select>
-            </div>
-            <div class="col-12 col-sm-3 d-grid">
-                <button type="submit" class="btn btn-sm btn-primary rounded-pill">Search</button>
-            </div>
-        </form>
-
-        <!-- Category Filter Chips -->
-        <div class="cat-scroll mb-3">
-            <a href="{% url 'parcel:qr_entry' qr_config.token %}" class="btn btn-sm rounded-pill text-nowrap {% if not category_slug %}btn-primary{% else %}btn-outline-secondary{% endif %}">
-                All Items
-            </a>
-            {% for cat in categories %}
-            <a href="{% url 'parcel:qr_entry' qr_config.token %}?category={{ cat.slug }}{% if diet_filter %}&diet={{ diet_filter }}{% endif %}" class="btn btn-sm rounded-pill text-nowrap {% if category_slug == cat.slug %}btn-primary{% else %}btn-outline-secondary{% endif %}">
-                {{ cat.name }}
-            </a>
             {% endfor %}
         </div>
+    </div>
+    {% endif %}
 
+    <!-- Flash Messages -->
+    {% if messages %}
+    <div class="container mt-2" style="max-width: 960px;">
+        {% for message in messages %}
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible fade show py-2 px-3 pe-5 small rounded-3 mb-0 shadow-xs" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close py-2" data-bs-dismiss="alert"></button>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Live Search Bar -->
+    <div class="search-container">
+        <div class="search-box">
+            <i class="bi bi-search search-icon"></i>
+            <input type="text" id="dishSearchInput" class="form-control" value="{{ search_q }}" placeholder="Search dishes, drinks, pizzas..." oninput="handleSearch(this.value)">
+            <button type="button" class="search-clear {% if not search_q %}d-none{% endif %}" id="clearSearchBtn" onclick="clearSearch()">
+                <i class="bi bi-x-circle-fill"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Category Filter Track -->
+    <div class="cat-scroll-track" id="categoryScrollTrack">
+        <button type="button" class="cat-tag {% if not category_slug %}active{% endif %}" data-cat="all" onclick="filterCategory('all', this)">
+            <i class="bi bi-grid-fill"></i> All Items
+        </button>
         {% if combos %}
-        <div class="mb-4">
-            <h6 class="ma-display fw-bold mb-2"><i class="bi bi-stars text-warning me-1"></i> Value Combos</h6>
-            <div class="row g-3">
-                {% for cb in combos %}
-                <div class="col-12 col-md-6">
-                    <div class="menu-dish-card p-3 h-100 d-flex justify-content-between align-items-center gap-3">
-                        <div>
-                            <div class="fw-bold">{{ cb.name }}</div>
-                            <div class="small text-muted">{{ cb.description|default:"Curated multi-dish meal box" }}</div>
-                            <div class="ma-mono text-warning fw-bold mt-1">{{ currency }}{{ cb.price|floatformat:2 }}</div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold flex-shrink-0" onclick="cartMutation({action:'add', combo_id:{{ cb.id }}, quantity:1})">
-                            + Add Combo
-                        </button>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </div>
+        <button type="button" class="cat-tag" data-cat="combos" onclick="filterCategory('combos', this)">
+            <i class="bi bi-gift-fill text-warning"></i> Special Combos
+            <span class="badge bg-warning rounded-pill ms-1 ma-mono" style="font-size: 0.65rem;">{{ combos|length }}</span>
+        </button>
         {% endif %}
+        {% for cat in categories %}
+        <button type="button" class="cat-tag {% if category_slug == cat.slug %}active{% endif %}" data-cat="{{ cat.slug }}" onclick="filterCategory('{{ cat.slug }}', this)">
+            <i class="bi {{ cat.icon }}"></i> {{ cat.name }}
+        </button>
+        {% endfor %}
+    </div>
 
-        <!-- Menu Grid -->
-        <div class="row g-3">
-            {% for item in items %}
-            <div class="col-12 col-md-6">
-                <div class="menu-dish-card p-3 h-100 d-flex gap-3 align-items-start">
-                    <img src="{{ item.image_url }}" alt="{{ item.name }}" class="dish-img" onerror="this.onerror=null; this.src='/media/fallback?name={{ item.name|urlencode }}&category={{ item.category.slug|default:'' }}';">
-                    <div class="min-w-0 flex-grow-1 d-flex flex-column h-100">
-                        <div class="d-flex justify-content-between align-items-start gap-2">
-                            <div class="min-w-0">
-                                <div class="d-flex align-items-center gap-1.5 flex-wrap">
-                                    {% if item.diet_type == 'VEG' %}
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size:0.62rem;">VEG</span>
-                                    {% elif item.diet_type == 'NON_VEG' %}
-                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size:0.62rem;">NON-VEG</span>
-                                    {% elif item.diet_type == 'EGG' %}
-                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle" style="font-size:0.62rem;">EGG</span>
+    <!-- Dishes Catalog Grid -->
+    <main class="container">
+        <div class="row g-3" id="dishesGrid">
+            <!-- SPECIAL CUSTOM FOOD COMBOS -->
+            {% for c in combos %}
+            <div class="col-12 col-md-6 col-lg-4 dish-item-col" data-category="combos" data-name="{{ c.name|lower }}" data-description="{{ c.description|default:''|lower }}">
+                <div class="dish-card overflow-hidden shadow-sm h-100 d-flex flex-column border-warning-subtle" style="border: 1.5px solid rgba(183, 123, 96, 0.5);">
+                    <div class="position-relative" style="height: 165px; background: var(--ma-bg-secondary); overflow: hidden;">
+                        {% if c.image %}
+                            <img src="{{ c.image_url }}" alt="{{ c.name }}" class="w-100 h-100" style="object-fit: cover;" onerror="this.onerror=null; this.src='/media/fallback?name={{ c.name|urlencode }}&category={{ c.category.slug|default:'' }}';">
+                        {% elif c.collage_preview.has_images %}
+                            {% with cp=c.collage_preview %}
+                                <div class="combo-collage-container">
+                                    {% if cp.count == 1 %}
+                                        <div class="collage-cell w-100 h-100">
+                                            <img src="{{ cp.first.image_url }}" alt="{{ cp.first.name }}" title="{{ cp.first.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.first.name|urlencode }}';">
+                                            <span class="collage-dish-label">{{ cp.first.name }}</span>
+                                        </div>
+                                    {% elif cp.count == 2 %}
+                                        <div class="combo-collage-grid-2">
+                                            <div class="collage-cell combo-cell-border-r">
+                                                <img src="{{ cp.first.image_url }}" alt="{{ cp.first.name }}" title="{{ cp.first.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.first.name|urlencode }}';">
+                                                <span class="collage-dish-label">{{ cp.first.name }}</span>
+                                            </div>
+                                            <div class="collage-cell">
+                                                <img src="{{ cp.second.image_url }}" alt="{{ cp.second.name }}" title="{{ cp.second.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.second.name|urlencode }}';">
+                                                <span class="collage-dish-label">{{ cp.second.name }}</span>
+                                            </div>
+                                        </div>
+                                    {% elif cp.count == 3 %}
+                                        <div class="combo-collage-grid-3">
+                                            <div class="collage-cell combo-cell-border-r">
+                                                <img src="{{ cp.first.image_url }}" alt="{{ cp.first.name }}" title="{{ cp.first.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.first.name|urlencode }}';">
+                                                <span class="collage-dish-label">{{ cp.first.name }}</span>
+                                            </div>
+                                            <div class="d-flex flex-column h-100">
+                                                <div class="collage-cell combo-cell-border-b h-50">
+                                                    <img src="{{ cp.second.image_url }}" alt="{{ cp.second.name }}" title="{{ cp.second.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.second.name|urlencode }}';">
+                                                    <span class="collage-dish-label">{{ cp.second.name }}</span>
+                                                </div>
+                                                <div class="collage-cell h-50">
+                                                    <img src="{{ cp.third.image_url }}" alt="{{ cp.third.name }}" title="{{ cp.third.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.third.name|urlencode }}';">
+                                                    <span class="collage-dish-label">{{ cp.third.name }}</span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    {% else %}
+                                        <div class="combo-collage-grid-4">
+                                            <div class="collage-cell combo-cell-border-r combo-cell-border-b">
+                                                <img src="{{ cp.first.image_url }}" alt="{{ cp.first.name }}" title="{{ cp.first.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.first.name|urlencode }}';">
+                                                <span class="collage-dish-label">{{ cp.first.name }}</span>
+                                            </div>
+                                            <div class="collage-cell combo-cell-border-b">
+                                                <img src="{{ cp.second.image_url }}" alt="{{ cp.second.name }}" title="{{ cp.second.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.second.name|urlencode }}';">
+                                                <span class="collage-dish-label">{{ cp.second.name }}</span>
+                                            </div>
+                                            <div class="collage-cell combo-cell-border-r">
+                                                <img src="{{ cp.third.image_url }}" alt="{{ cp.third.name }}" title="{{ cp.third.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.third.name|urlencode }}';">
+                                                <span class="collage-dish-label">{{ cp.third.name }}</span>
+                                            </div>
+                                            <div class="collage-cell position-relative">
+                                                <img src="{{ cp.fourth.image_url }}" alt="{{ cp.fourth.name }}" title="{{ cp.fourth.name }}" onerror="this.onerror=null; this.src='/media/fallback?name={{ cp.fourth.name|urlencode }}';">
+                                                {% if cp.extra_count > 0 %}
+                                                    <div class="collage-more-overlay">
+                                                        +{{ cp.extra_count }} more
+                                                    </div>
+                                                {% else %}
+                                                    <span class="collage-dish-label">{{ cp.fourth.name }}</span>
+                                                {% endif %}
+                                            </div>
+                                        </div>
                                     {% endif %}
-                                    <h6 class="fw-bold mb-0 text-truncate">{{ item.name }}</h6>
                                 </div>
-                                <div class="small text-muted" style="font-size:0.74rem;">{{ item.category.name }} &bull; ~{{ item.preparation_time }}m prep</div>
+                            {% endwith %}
+                        {% else %}
+                            <div class="w-100 h-100 d-flex flex-column align-items-center justify-content-center text-white-50">
+                                <i class="bi bi-gift-fill display-5 mb-1 text-warning"></i>
+                                <span class="small font-monospace text-warning fw-semibold">Value Combo Platter</span>
                             </div>
-                            <strong class="ma-mono text-warning text-nowrap">{{ currency }}{{ item.price|floatformat:2 }}</strong>
-                        </div>
-
-                        {% if item.description %}
-                        <p class="small text-secondary mt-1.5 mb-2" style="font-size:0.78rem; line-height:1.35;">{{ item.description|truncatechars:100 }}</p>
                         {% endif %}
 
-                        <div class="mt-auto pt-2 d-flex justify-content-between align-items-center gap-2">
-                            <div class="small text-muted" style="font-size:0.7rem;">
-                                {% if item.customizations.all %}Customizable{% else %}Standard portion{% endif %}
+                        <div class="position-absolute top-0 start-0 m-2" style="z-index: 5;">
+                            <span class="badge bg-warning text-dark shadow-sm fw-bold px-2.5 py-1 rounded-pill">
+                                <i class="bi bi-gift me-1"></i>Special Combo
+                            </span>
+                        </div>
+
+                        {% if c.savings_amount > 0 %}
+                        <div class="position-absolute bottom-0 end-0 m-2" style="z-index: 5;">
+                            <span class="badge bg-success text-white shadow-sm fw-bold px-2.5 py-1 rounded-pill">
+                                Save {{ currency }}{{ c.savings_amount|floatformat:0 }} ({{ c.discount_percentage }}% OFF)
+                            </span>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="p-3 d-flex flex-column flex-grow-1">
+                        <h6 class="fw-bold mb-1 text-body">{{ c.name }}</h6>
+                        <p class="text-muted small mb-2" style="font-size: 0.8rem; line-height: 1.35;">
+                            {{ c.description|default:"Chef's special combo meal bundled with great savings." }}
+                        </p>
+
+                        <div class="mb-3 p-2 rounded-2 bg-light border">
+                            <span class="d-block text-muted small fw-bold text-uppercase mb-1" style="font-size: 0.68rem; letter-spacing: 0.5px;">Includes ({{ c.items.count }} dishes):</span>
+                            <div class="d-flex flex-wrap gap-1">
+                                {% for item in c.items.all %}
+                                <span class="badge bg-white text-dark border small d-inline-flex align-items-center gap-1 py-1 px-1.5 shadow-2xs">
+                                    <img src="{{ item.menu_item.image_url }}" alt="{{ item.menu_item.name }}" class="combo-dish-thumb" onerror="this.onerror=null; this.src='/media/fallback?name={{ item.menu_item.name|urlencode }}&category={{ item.menu_item.category.slug|default:'' }}';">
+                                    <span class="fw-bold">{{ item.quantity }}&times;</span>
+                                    <span>{{ item.menu_item.name }}</span>
+                                </span>
+                                {% endfor %}
                             </div>
-                            <button type="button"
-                                    class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold add-parcel-btn"
-                                    data-item-id="{{ item.id }}"
-                                    data-item-name="{{ item.name|escapejs }}"
-                                    data-item-price="{{ item.price }}"
-                                    data-has-options="{% if item.customizations.all %}1{% else %}0{% endif %}"
-                                    onclick="handleAddClick(this)">
-                                <i class="bi bi-plus-lg me-1"></i>Add
-                            </button>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-auto">
+                            <div>
+                                {% if c.individual_total_price > c.price %}
+                                <div class="text-muted small text-decoration-line-through font-monospace" style="font-size: 0.75rem;">
+                                    Indiv: {{ currency }}{{ c.individual_total_price|floatformat:2 }}
+                                </div>
+                                {% endif %}
+                                <div>
+                                    <span class="small text-muted">Combo: </span>
+                                    <span class="fw-bold fs-5 text-primary">{{ currency }}{{ c.price|floatformat:2 }}</span>
+                                </div>
+                            </div>
+
+                            <div class="combo-action-box" id="combo-action-box-{{ c.id }}">
+                                <button type="button" class="btn btn-sm btn-warning px-3 rounded-pill fw-bold text-dark shadow-xs" onclick="addComboToCart({{ c.id }})">
+                                    <i class="bi bi-plus-lg me-1"></i> Add Combo
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+
+            {% for item in items %}
+            <div class="col-12 col-md-6 col-lg-4 dish-item-col" data-category="{{ item.category.slug }}" data-name="{{ item.name|lower }}" data-description="{{ item.description|default:''|lower }}">
+                <div class="dish-card overflow-hidden shadow-sm h-100 d-flex flex-column">
+                    <div class="position-relative" style="height: 165px; background: var(--ma-bg-secondary); overflow: hidden;">
+                        <img src="{{ item.image_url }}" alt="{{ item.name }}" class="w-100 h-100" style="object-fit: cover;" onerror="this.onerror=null; this.src='/media/fallback?name={{ item.name|urlencode }}&category={{ item.category.slug|default:'' }}';">
+
+                        <div class="position-absolute top-0 start-0 end-0 p-2 d-flex justify-content-between align-items-start pointer-events-none" style="z-index: 2;">
+                            <div class="d-flex flex-column align-items-start gap-1" style="max-width: 60%;">
+                                <span class="badge dish-img-badge badge-cat-{{ item.category.slug|default:'starters' }} shadow-sm text-truncate d-inline-flex align-items-center" style="max-width: 100%;">
+                                    <i class="bi {{ item.category.icon }} flex-shrink-0"></i>
+                                    <span class="text-truncate">{{ item.category.name }}</span>
+                                </span>
+                            </div>
+
+                            {% if item.is_special %}
+                            <div class="d-flex flex-column align-items-end gap-1" style="max-width: 40%;">
+                                <span class="badge badge-special shadow-sm" style="font-size: 0.68rem; padding: 4px 7px;">
+                                    <i class="bi bi-fire me-1"></i>Special
+                                </span>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="p-3 d-flex flex-column flex-grow-1">
+                        <h6 class="fw-bold mb-1 text-body">{{ item.name }}</h6>
+                        <p class="text-muted small mb-2 flex-grow-1" style="font-size: 0.8rem; line-height: 1.35;">
+                            {{ item.description|truncatewords:14 }}
+                        </p>
+
+                        <div class="d-flex justify-content-between align-items-center pt-2 border-top mt-auto">
+                            <div>
+                                <span class="small text-muted">Price: </span>
+                                <span class="fw-bold fs-5 ma-mono ma-tabular">{{ currency }}{{ item.price }}</span>
+                            </div>
+
+                            <div class="item-action-box"
+                                 id="action-box-{{ item.id }}"
+                                 data-item-id="{{ item.id }}"
+                                 data-item-name="{{ item.name|escapejs }}"
+                                 data-has-options="{% if item.customizations.all %}1{% else %}0{% endif %}">
+                                <button type="button" class="btn btn-sm btn-primary px-3 rounded-pill fw-semibold" onclick="handleDishAdd({{ item.id }})">
+                                    <i class="bi bi-plus-lg me-1"></i> Add
+                                </button>
+                            </div>
                             <script type="application/json" id="opts-{{ item.id }}">[{% for opt in item.customizations.all %}{"id":{{ opt.id }},"type":"{{ opt.option_type }}","name":"{{ opt.name|escapejs }}","delta":"{{ opt.price_delta }}"}{% if not forloop.last %},{% endif %}{% endfor %}]</script>
                         </div>
                     </div>
                 </div>
             </div>
             {% empty %}
-            <div class="col-12">
-                <div class="card border-0 rounded-4 p-5 text-center text-muted">
-                    No food items currently available for parcel ordering in this filter.
-                </div>
+            <div class="col-12 text-center py-5 text-muted">
+                <i class="bi bi-journal-x fs-1 d-block mb-2 opacity-50"></i>
+                No dishes currently available for parcel ordering.
             </div>
             {% endfor %}
         </div>
+
+        <div id="noSearchResults" class="text-center py-5 text-muted d-none">
+            <i class="bi bi-search fs-2 d-block mb-2 opacity-50"></i>
+            No matching dishes found.
+        </div>
     </main>
 
-    <!-- Sticky Bottom Cart Summary Bar -->
-    <div class="sticky-cart-bar {% if cart_totals.total_quantity == 0 %}d-none{% endif %}" id="stickyCartBar">
-        <div class="container d-flex justify-content-between align-items-center gap-2" style="max-width: 960px;">
-            <div>
-                <div class="small text-secondary"><span id="barCartQty">{{ cart_totals.total_quantity }}</span> item(s) in Parcel Cart</div>
-                <strong class="ma-mono fs-5 text-warning" id="barCartTotal">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</strong>
+    <!-- Sticky Bottom Place Order Bar (Matches Table QR Layout) -->
+    <div class="bottom-order-bar" id="bottomOrderBar" style="{% if cart_totals.total_quantity == 0 %}display: none;{% endif %}">
+        <div class="container d-flex justify-content-between align-items-center gap-2" style="max-width: 600px;">
+            <div class="min-w-0 flex-grow-1 pe-2">
+                <div class="text-muted small text-truncate" style="font-size: 0.74rem;">
+                    {% if order_mode == 'DELIVERY' %}Delivery{% else %}Parcel{% endif %} Cart
+                </div>
+                <div class="d-flex align-items-baseline gap-1.5 text-nowrap">
+                    <span class="fw-bold text-dark fs-5 font-monospace" id="bottomCartTotal">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</span>
+                    <span class="text-muted small" style="font-size: 0.78rem;">(<span id="bottomCartCount">{{ cart_totals.total_quantity }}</span> items)</span>
+                </div>
             </div>
-            <div class="d-flex gap-2">
-                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer">
-                    Review Cart
+            <div class="d-flex gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer">
+                    Review
                 </button>
-                <a href="{% url 'parcel:checkout' qr_config.token %}" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold d-inline-flex align-items-center">
-                    Checkout <i class="bi bi-arrow-right ms-1"></i>
+                <a href="{% url 'parcel:checkout' qr_config.token %}" class="btn btn-primary fw-bold px-3.5 py-2 rounded-pill d-inline-flex align-items-center justify-content-center gap-1.5 text-nowrap shadow-sm" style="font-size: 0.88rem;">
+                    <span>Checkout</span>
+                    <i class="bi bi-arrow-right"></i>
                 </a>
             </div>
         </div>
@@ -283,9 +766,11 @@
     </div>
 
     <!-- Cart Offcanvas Drawer -->
-    <div class="offcanvas offcanvas-end" tabindex="-1" id="parcelCartDrawer">
+    <div class="offcanvas offcanvas-end rounded-start-4" tabindex="-1" id="parcelCartDrawer">
         <div class="offcanvas-header border-bottom">
-            <h5 class="offcanvas-title ma-display fw-bold">Your Parcel Cart</h5>
+            <h5 class="offcanvas-title fw-bold">
+                <i class="bi bi-cart-check text-primary me-1"></i> Your Parcel Cart
+            </h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
         </div>
         <div class="offcanvas-body d-flex flex-column">
@@ -309,10 +794,10 @@
                 {% endfor %}
             </div>
             <div class="border-top pt-3">
-                <div class="d-flex justify-content-between small text-muted mb-1"><span>Food Subtotal</span><span class="ma-mono" id="drawerSubtotal">{{ currency }}{{ cart_totals.subtotal|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between small text-muted mb-1"><span>Dishes Subtotal</span><span class="ma-mono" id="drawerSubtotal">{{ currency }}{{ cart_totals.subtotal|floatformat:2 }}</span></div>
                 <div class="d-flex justify-content-between small text-muted mb-1"><span>Packaging Fee</span><span class="ma-mono" id="drawerPkg">{{ currency }}{{ cart_totals.packaging_charge|floatformat:2 }}</span></div>
                 <div class="d-flex justify-content-between small text-muted mb-2"><span>Est. Taxes</span><span class="ma-mono" id="drawerTax">{{ currency }}{{ cart_totals.tax_amount|floatformat:2 }}</span></div>
-                <div class="d-flex justify-content-between fw-bold fs-6 mb-3"><span>Total</span><span class="ma-mono text-warning" id="drawerGrand">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</span></div>
+                <div class="d-flex justify-content-between fw-bold fs-6 mb-3"><span>Final Total</span><span class="ma-mono text-warning" id="drawerGrand">{{ currency }}{{ cart_totals.grand_total|floatformat:2 }}</span></div>
                 <div class="d-flex gap-2">
                     <button type="button" class="btn btn-outline-danger btn-sm rounded-pill" onclick="cartMutation({action:'clear'})">Clear</button>
                     <a href="{% url 'parcel:checkout' qr_config.token %}" class="btn btn-primary rounded-pill flex-grow-1 fw-bold">Proceed to Checkout</a>
@@ -321,17 +806,51 @@
         </div>
     </div>
 
+    <!-- MOBILE BOTTOM NAVIGATION (Matches Table QR, without Service option) -->
+    <nav class="fixed-bottom border-top shadow-lg py-1 px-2 d-flex justify-content-around align-items-center" style="z-index: 1030; height: 58px; background-color: var(--ma-bg-sidebar);">
+        <a href="{% url 'parcel:qr_entry' qr_config.token %}" class="d-flex flex-column align-items-center text-decoration-none text-primary fw-bold" style="font-size: 0.72rem;">
+            <i class="bi bi-book-fill fs-5"></i>
+            <span>Menu</span>
+        </a>
+        <button type="button" class="btn p-0 border-0 bg-transparent d-flex flex-column align-items-center text-decoration-none text-muted position-relative" data-bs-toggle="offcanvas" data-bs-target="#parcelCartDrawer" style="font-size: 0.72rem;">
+            <i class="bi bi-bag-check fs-5"></i>
+            <span>Cart</span>
+            <span class="badge rounded-pill bg-danger text-white position-absolute top-0 start-100 translate-middle shadow-xs {% if cart_totals.total_quantity == 0 %}d-none{% endif %}" id="navCartBadge" style="font-size: 0.6rem; padding: 2px 5px;">
+                {{ cart_totals.total_quantity }}
+            </span>
+        </button>
+        {% if active_parcel_orders %}
+        <a href="{% url 'parcel:customer_track' active_parcel_orders.0.customer_tracking_token %}" class="d-flex flex-column align-items-center text-decoration-none text-muted" style="font-size: 0.72rem;">
+            <i class="bi bi-clock-history fs-5"></i>
+            <span>Track</span>
+        </a>
+        {% else %}
+        <a href="{% url 'parcel:checkout' qr_config.token %}" class="d-flex flex-column align-items-center text-decoration-none text-muted" style="font-size: 0.72rem;">
+            <i class="bi bi-receipt fs-5"></i>
+            <span>Checkout</span>
+        </a>
+        {% endif %}
+    </nav>
+
     {% include 'includes/atelier_scripts.html' %}
     <script>
         const cartApiUrl = "{% url 'parcel:cart_api' qr_config.token %}";
         const currencySym = "{{ currency|escapejs }}";
         const csrfToken = "{{ csrf_token }}";
+        let parcelCartItems = JSON.parse("{{ cart_items_json|default:'[]'|escapejs }}");
         let activeItemId = null;
         let modalQty = 1;
+        let currentCategory = "{{ category_slug|default:'all'|escapejs }}" || 'all';
+        let currentQuery = "{{ search_q|default:''|escapejs }}".trim().toLowerCase();
 
-        function handleAddClick(btn) {
-            activeItemId = parseInt(btn.dataset.itemId, 10);
-            const hasOptions = btn.dataset.hasOptions === '1';
+        function escapeHtml(val) {
+            return String(val ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+        }
+
+        function handleDishAdd(itemId) {
+            activeItemId = parseInt(itemId, 10);
+            const box = document.getElementById(`action-box-${activeItemId}`);
+            const hasOptions = box && box.dataset.hasOptions === '1';
             const optsEl = document.getElementById(`opts-${activeItemId}`);
             const opts = optsEl ? JSON.parse(optsEl.textContent) : [];
 
@@ -342,7 +861,7 @@
             modalQty = 1;
             document.getElementById('custQtyVal').textContent = '1';
             document.getElementById('custNotesInput').value = '';
-            document.getElementById('custModalTitle').textContent = btn.dataset.itemName;
+            document.getElementById('custModalTitle').textContent = (box && box.dataset.itemName) || 'Customize Dish';
 
             const sizes = opts.filter(o => o.type === 'SIZE');
             const addons = opts.filter(o => o.type === 'ADDON');
@@ -352,7 +871,7 @@
                 szWrap.classList.remove('d-none');
                 szList.innerHTML = sizes.map((s, idx) => `
                     <label class="d-flex justify-content-between align-items-center p-2 rounded border bg-body-tertiary small">
-                        <span><input type="radio" name="custSizeRadio" value="${s.id}" ${idx===0?'checked':''} class="form-check-input me-2">${s.name}</span>
+                        <span><input type="radio" name="custSizeRadio" value="${s.id}" ${idx===0?'checked':''} class="form-check-input me-2">${escapeHtml(s.name)}</span>
                         <span class="ma-mono">+${currencySym}${parseFloat(s.delta).toFixed(2)}</span>
                     </label>
                 `).join('');
@@ -364,13 +883,31 @@
                 adWrap.classList.remove('d-none');
                 adList.innerHTML = addons.map(a => `
                     <label class="d-flex justify-content-between align-items-center p-2 rounded border bg-body-tertiary small">
-                        <span><input type="checkbox" name="custAddonCb" value="${a.id}" class="form-check-input me-2">${a.name}</span>
+                        <span><input type="checkbox" name="custAddonCb" value="${a.id}" class="form-check-input me-2">${escapeHtml(a.name)}</span>
                         <span class="ma-mono">+${currencySym}${parseFloat(a.delta).toFixed(2)}</span>
                     </label>
                 `).join('');
             } else { adWrap.classList.add('d-none'); adList.innerHTML = ''; }
 
             new bootstrap.Modal(document.getElementById('customizeModal')).show();
+        }
+
+        function addComboToCart(comboId) {
+            cartMutation({ action: 'add', combo_id: comboId, quantity: 1 });
+        }
+
+        function reduceDishFromCart(itemId) {
+            const matches = parcelCartItems.filter(it => !it.is_combo && Number(it.menu_item_id) === Number(itemId));
+            if (!matches.length) return;
+            const last = matches[matches.length - 1];
+            cartMutation({ action: 'update_qty', cart_item_id: last.cart_item_id, quantity: last.quantity - 1 });
+        }
+
+        function reduceComboFromCart(comboId) {
+            const matches = parcelCartItems.filter(it => it.is_combo && Number(it.combo_id) === Number(comboId));
+            if (!matches.length) return;
+            const last = matches[matches.length - 1];
+            cartMutation({ action: 'update_qty', cart_item_id: last.cart_item_id, quantity: last.quantity - 1 });
         }
 
         function adjustModalQty(delta) {
@@ -394,6 +931,66 @@
             if (m) m.hide();
         }
 
+        function syncGridButtons() {
+            const itemCounts = {};
+            const comboCounts = {};
+            parcelCartItems.forEach(it => {
+                if (it.is_combo && it.combo_id) {
+                    comboCounts[it.combo_id] = (comboCounts[it.combo_id] || 0) + Number(it.quantity || 0);
+                } else if (it.menu_item_id) {
+                    itemCounts[it.menu_item_id] = (itemCounts[it.menu_item_id] || 0) + Number(it.quantity || 0);
+                }
+            });
+
+            document.querySelectorAll('.item-action-box').forEach(box => {
+                const itemId = box.dataset.itemId;
+                const qty = itemCounts[itemId] || 0;
+                if (qty > 0) {
+                    box.innerHTML = `
+                        <div class="d-inline-flex align-items-center" style="gap: 8px;">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-xs" style="width: 30px; height: 30px; min-width: 30px; max-height: 30px; border-width: 1.5px; padding: 0 !important; line-height: 1;" onclick="reduceDishFromCart(${itemId})" title="Reduce quantity">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M2 8a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 8z"/></svg>
+                            </button>
+                            <span class="badge bg-primary rounded-pill d-inline-flex align-items-center justify-content-center fw-bold text-white shadow-xs" style="height: 30px; padding: 0 14px; font-size: 0.82rem; line-height: 1; letter-spacing: 0.2px;">${qty} in Cart</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-xs" style="width: 30px; height: 30px; min-width: 30px; max-height: 30px; border-width: 1.5px; padding: 0 !important; line-height: 1;" onclick="handleDishAdd(${itemId})" title="Add another">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2z"/></svg>
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    box.innerHTML = `
+                        <button type="button" class="btn btn-sm btn-primary px-3 rounded-pill fw-semibold shadow-xs" onclick="handleDishAdd(${itemId})">
+                            <i class="bi bi-plus-lg me-1"></i> Add
+                        </button>
+                    `;
+                }
+            });
+
+            document.querySelectorAll('.combo-action-box').forEach(box => {
+                const comboId = box.id.replace('combo-action-box-', '');
+                const qty = comboCounts[comboId] || 0;
+                if (qty > 0) {
+                    box.innerHTML = `
+                        <div class="d-inline-flex align-items-center" style="gap: 8px;">
+                            <button type="button" class="btn btn-sm btn-outline-warning text-dark rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-xs" style="width: 30px; height: 30px; min-width: 30px; max-height: 30px; border-width: 1.5px; padding: 0 !important; line-height: 1;" onclick="reduceComboFromCart(${comboId})" title="Reduce combo">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M2 8a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 8z"/></svg>
+                            </button>
+                            <span class="badge bg-warning text-dark rounded-pill d-inline-flex align-items-center justify-content-center fw-bold shadow-xs" style="height: 30px; padding: 0 14px; font-size: 0.82rem; line-height: 1; letter-spacing: 0.2px;">${qty} in Cart</span>
+                            <button type="button" class="btn btn-sm btn-outline-warning text-dark rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-xs" style="width: 30px; height: 30px; min-width: 30px; max-height: 30px; border-width: 1.5px; padding: 0 !important; line-height: 1;" onclick="addComboToCart(${comboId})" title="Add another combo">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M8 2a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 8 2z"/></svg>
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    box.innerHTML = `
+                        <button type="button" class="btn btn-sm btn-warning px-3 rounded-pill fw-bold text-dark shadow-xs" onclick="addComboToCart(${comboId})">
+                            <i class="bi bi-plus-lg me-1"></i> Add Combo
+                        </button>
+                    `;
+                }
+            });
+        }
+
         async function cartMutation(payload) {
             try {
                 const resp = await fetch(cartApiUrl, {
@@ -406,25 +1003,49 @@
                     alert(data.error || 'Could not update parcel cart.');
                     return;
                 }
-                document.getElementById('headerCartCount').textContent = data.total_quantity;
-                document.getElementById('barCartQty').textContent = data.total_quantity;
-                document.getElementById('barCartTotal').textContent = `${currencySym}${parseFloat(data.grand_total).toFixed(2)}`;
+                parcelCartItems = data.items || [];
+
+                const headerCount = document.getElementById('headerCartCount');
+                if (headerCount) {
+                    headerCount.textContent = data.total_quantity;
+                    headerCount.classList.toggle('d-none', data.total_quantity === 0);
+                }
+                const navBadge = document.getElementById('navCartBadge');
+                if (navBadge) {
+                    navBadge.textContent = data.total_quantity;
+                    navBadge.classList.toggle('d-none', data.total_quantity === 0);
+                }
+                const topCount = document.getElementById('topCartCount');
+                if (topCount) topCount.textContent = data.total_quantity;
+                const topTotal = document.getElementById('topCartTotal');
+                if (topTotal) topTotal.textContent = `${currencySym}${parseFloat(data.subtotal).toFixed(2)}`;
+                const topGrand = document.getElementById('topGrandTotal');
+                if (topGrand) topGrand.textContent = `${currencySym}${parseFloat(data.grand_total).toFixed(2)}`;
+
+                const bottomBar = document.getElementById('bottomOrderBar');
+                if (bottomBar) {
+                    bottomBar.style.display = data.total_quantity > 0 ? 'block' : 'none';
+                }
+                const barQty = document.getElementById('bottomCartCount');
+                if (barQty) barQty.textContent = data.total_quantity;
+                const barTotal = document.getElementById('bottomCartTotal');
+                if (barTotal) barTotal.textContent = `${currencySym}${parseFloat(data.grand_total).toFixed(2)}`;
+
                 document.getElementById('drawerSubtotal').textContent = `${currencySym}${parseFloat(data.subtotal).toFixed(2)}`;
                 document.getElementById('drawerPkg').textContent = `${currencySym}${parseFloat(data.packaging_charge).toFixed(2)}`;
                 document.getElementById('drawerTax').textContent = `${currencySym}${parseFloat(data.tax_amount).toFixed(2)}`;
                 document.getElementById('drawerGrand').textContent = `${currencySym}${parseFloat(data.grand_total).toFixed(2)}`;
-                document.getElementById('stickyCartBar').classList.toggle('d-none', data.total_quantity === 0);
 
                 const list = document.getElementById('drawerItemsList');
-                if (!data.items.length) {
+                if (!parcelCartItems.length) {
                     list.innerHTML = '<div class="text-center text-muted py-5 small">Your parcel cart is empty.</div>';
                 } else {
-                    list.innerHTML = data.items.map(it => `
+                    list.innerHTML = parcelCartItems.map(it => `
                         <div class="p-2.5 rounded-3 bg-body-tertiary border d-flex justify-content-between align-items-center gap-2">
                             <div class="min-w-0">
-                                <div class="fw-semibold small text-truncate">${it.name}</div>
-                                ${it.size_name ? `<div class="text-muted" style="font-size:0.7rem;">Size: ${it.size_name}</div>` : ''}
-                                ${it.special_instructions ? `<div class="text-muted fst-italic" style="font-size:0.7rem;">"${it.special_instructions}"</div>` : ''}
+                                <div class="fw-semibold small text-truncate">${escapeHtml(it.name)}</div>
+                                ${it.size_name ? `<div class="text-muted" style="font-size:0.7rem;">Size: ${escapeHtml(it.size_name)}</div>` : ''}
+                                ${it.special_instructions ? `<div class="text-muted fst-italic" style="font-size:0.7rem;">"${escapeHtml(it.special_instructions)}"</div>` : ''}
                                 <div class="ma-mono text-warning small">${currencySym}${parseFloat(it.line_total).toFixed(2)}</div>
                             </div>
                             <div class="btn-group btn-group-sm flex-shrink-0">
@@ -435,7 +1056,43 @@
                         </div>
                     `).join('');
                 }
+                syncGridButtons();
             } catch (e) { console.error(e); }
+        }
+
+        function applyCatalogFilters() {
+            let visibleCount = 0;
+            document.querySelectorAll('.dish-item-col').forEach(col => {
+                const catMatch = (currentCategory === 'all' || col.getAttribute('data-category') === currentCategory);
+                const name = col.getAttribute('data-name') || '';
+                const desc = col.getAttribute('data-description') || '';
+                const queryMatch = (!currentQuery || name.includes(currentQuery) || desc.includes(currentQuery));
+                const show = catMatch && queryMatch;
+                col.style.display = show ? '' : 'none';
+                if (show) visibleCount++;
+            });
+            const noRes = document.getElementById('noSearchResults');
+            if (noRes) noRes.classList.toggle('d-none', visibleCount > 0);
+        }
+
+        function filterCategory(cat, el) {
+            currentCategory = cat || 'all';
+            document.querySelectorAll('.cat-tag').forEach(b => b.classList.remove('active'));
+            if (el) el.classList.add('active');
+            applyCatalogFilters();
+        }
+
+        function handleSearch(val) {
+            currentQuery = (val || '').trim().toLowerCase();
+            const clearBtn = document.getElementById('clearSearchBtn');
+            if (clearBtn) clearBtn.classList.toggle('d-none', currentQuery === '');
+            applyCatalogFilters();
+        }
+
+        function clearSearch() {
+            const input = document.getElementById('dishSearchInput');
+            if (input) input.value = '';
+            handleSearch('');
         }
 
         async function refreshActiveParcelBanners() {
@@ -448,18 +1105,43 @@
                     const badge = row.querySelector('.parcel-mini-badge');
                     if (badge && data.status_display) {
                         badge.textContent = data.status_display;
-                        if (data.badge_class) badge.className = `badge bg-${data.badge_class} rounded-pill ms-1 parcel-mini-badge`;
                     }
                     const cancelWrap = row.querySelector('.parcel-mini-cancel-wrap');
-                    if (cancelWrap) {
-                        cancelWrap.classList.toggle('d-none', !data.can_cancel);
+                    if (cancelWrap && typeof data.can_cancel_order === 'boolean') {
+                        cancelWrap.classList.toggle('d-none', !data.can_cancel_order);
+                    }
+                    if (['COMPLETED', 'CANCELLED', 'REJECTED'].includes(data.status)) {
+                        row.classList.add('opacity-50');
                     }
                 } catch (e) {}
             }
         }
-        if (document.querySelector('#activeParcelBannerList [data-parcel-track-url]')) {
-            setInterval(refreshActiveParcelBanners, 4000);
+
+        function autoDismissAlerts() {
+            const alerts = document.querySelectorAll('.alert.alert-dismissible, [role="alert"].alert-dismissible, .alert:has(.btn-close)');
+            alerts.forEach(function(alert) {
+                if (alert.dataset.autoDismissAttached) return;
+                alert.dataset.autoDismissAttached = "true";
+                setTimeout(function() {
+                    if (alert && alert.parentNode) {
+                        alert.classList.remove('show');
+                        alert.classList.add('fade');
+                        setTimeout(function() {
+                            if (alert && alert.parentNode) alert.parentNode.removeChild(alert);
+                        }, 350);
+                    }
+                }, 1000);
+            });
         }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            syncGridButtons();
+            applyCatalogFilters();
+            autoDismissAlerts();
+            if (document.querySelectorAll('#activeParcelBannerList [data-parcel-track-url]').length) {
+                setInterval(refreshActiveParcelBanners, 8000);
+            }
+        });
     </script>
 </body>
 </html>

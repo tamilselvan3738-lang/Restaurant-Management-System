@@ -140,6 +140,12 @@ class ParcelQRSystemTests(TestCase):
         self.assertNotContains(resp, "Saffron Kheer")  # Parcel disabled item hidden cleanly
         self.assertNotContains(resp, "B Tomato Soup")  # Other restaurant item hidden
         self.assertNotContains(resp, "Select Your Table")
+        # Uses Table QR menu styling/layout without the Dine-In Service assistance option
+        self.assertContains(resp, "customer-header")
+        self.assertContains(resp, "cat-scroll-track")
+        self.assertContains(resp, "dish-card")
+        self.assertNotContains(resp, "serviceAssistanceModal")
+        self.assertNotContains(resp, "navServiceBtn")
 
         # Invalid token rejected
         self.assertEqual(self.client.get(reverse('parcel:qr_entry', args=['invalid-token-999'])).status_code, 404)
