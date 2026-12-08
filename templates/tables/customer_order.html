@@ -15,7 +15,13 @@
         body {
             background-color: #f8fafc;
             font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-            padding-bottom: 95px;
+            padding-bottom: 130px;
+        }
+        .dish-img-badge {
+            background-color: rgba(25, 21, 32, 0.88) !important;
+            color: #F6F0E8 !important;
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.18);
         }
         .customer-header {
             background: var(--rms-gradient-primary);
@@ -560,11 +566,11 @@
     </div>
 
     <!-- Dishes Catalog Grid -->
-    <main class="container">
-        <div class="row g-3" id="dishesGrid">
+    <main class="container pb-4">
+        <div class="row g-3 align-items-stretch" id="dishesGrid">
             <!-- SPECIAL CUSTOM FOOD COMBOS -->
             {% for c in combos %}
-            <div class="col-12 col-md-6 col-lg-4 dish-item-col" data-category="combos" data-name="{{ c.name|lower }}" data-description="{{ c.description|default:''|lower }}">
+            <div class="col-12 col-sm-6 col-lg-4 col-xl-3 dish-item-col" data-category="combos" data-name="{{ c.name|lower }}" data-description="{{ c.description|default:''|lower }}">
                 <div class="dish-card overflow-hidden shadow-sm h-100 d-flex flex-column border-warning-subtle" style="border: 1.5px solid rgba(183, 123, 96, 0.5);">
                     <!-- Picture / Graphic -->
                     <div class="position-relative" style="height: 165px; background: var(--ma-bg-secondary); overflow: hidden;">
@@ -704,7 +710,7 @@
             {% endfor %}
 
             {% for item in items %}
-            <div class="col-12 col-md-6 col-lg-4 dish-item-col" data-category="{{ item.category.slug }}" data-name="{{ item.name|lower }}" data-description="{{ item.description|default:''|lower }}">
+            <div class="col-12 col-sm-6 col-lg-4 col-xl-3 dish-item-col" data-category="{{ item.category.slug }}" data-name="{{ item.name|lower }}" data-description="{{ item.description|default:''|lower }}">
                 <div class="dish-card overflow-hidden shadow-sm h-100 d-flex flex-column">
                     <!-- Food Picture with Overlaid Badges -->
                     <div class="position-relative" style="height: 165px; background: var(--ma-bg-secondary); overflow: hidden;">
@@ -1088,27 +1094,29 @@
 
     
     <!-- MOBILE BOTTOM NAVIGATION -->
-    <nav class="fixed-bottom border-top shadow-lg py-1 px-2 d-flex justify-content-around align-items-center" style="z-index: 1030; height: 58px; background-color: var(--ma-bg-sidebar);">
-        <a href="{% url 'tables:customer_order' table.table_number %}" class="d-flex flex-column align-items-center text-decoration-none text-primary fw-bold" style="font-size: 0.72rem;">
-            <i class="bi bi-book-fill fs-5"></i>
-            <span>Menu</span>
-        </a>
-        <button type="button" class="btn p-0 border-0 bg-transparent d-flex flex-column align-items-center text-decoration-none text-muted position-relative" data-bs-toggle="modal" data-bs-target="#serviceAssistanceModal" style="font-size: 0.72rem;" title="Request Water, Plates, Tissues, Cutlery, Call Waiter" id="navServiceBtn">
-            <i class="bi bi-bell-fill fs-5 text-warning"></i>
-            <span class="text-dark fw-semibold">Service</span>
-            <span class="badge rounded-pill bg-danger text-white position-absolute top-0 start-100 translate-middle shadow-xs d-none font-monospace" id="navServiceBadge" style="font-size: 0.6rem; padding: 2px 5px; display: none;">0</span>
-        </button>
-        <a href="{% url 'tables:customer_shop' table.table_number %}" class="d-flex flex-column align-items-center text-decoration-none text-muted position-relative" style="font-size: 0.72rem;">
-            <i class="bi bi-bag-check fs-5"></i>
-            <span>Shop</span>
-            <span class="badge rounded-pill bg-danger text-white position-absolute top-0 start-100 translate-middle shadow-xs" id="navShopBadge" style="font-size: 0.6rem; padding: 2px 5px; {% if not session_orders %}display: none;{% endif %}">
-                {{ session_orders.count }}
-            </span>
-        </a>
-        <a href="{% url 'tables:customer_shop' table.table_number %}#myBillCard" class="d-flex flex-column align-items-center text-decoration-none text-muted" style="font-size: 0.72rem;">
-            <i class="bi bi-receipt fs-5"></i>
-            <span>My Bill</span>
-        </a>
+    <nav class="fixed-bottom border-top shadow-lg py-1 px-3" style="z-index: 1030; height: 60px; background-color: var(--ma-bg-sidebar);">
+        <div class="d-flex justify-content-around align-items-center h-100 mx-auto" style="max-width: 720px;">
+            <a href="{% url 'tables:customer_order' table.table_number %}" class="d-flex flex-column align-items-center text-decoration-none text-primary fw-bold" style="font-size: 0.72rem;">
+                <i class="bi bi-book-fill fs-5"></i>
+                <span>Menu</span>
+            </a>
+            <button type="button" class="btn p-0 border-0 bg-transparent d-flex flex-column align-items-center text-decoration-none text-light position-relative" data-bs-toggle="modal" data-bs-target="#serviceAssistanceModal" style="font-size: 0.72rem;" title="Request Water, Plates, Tissues, Cutlery, Call Waiter" id="navServiceBtn">
+                <i class="bi bi-bell-fill fs-5 text-warning"></i>
+                <span class="text-light fw-semibold">Service</span>
+                <span class="badge rounded-pill bg-danger text-white position-absolute top-0 start-100 translate-middle shadow-xs d-none font-monospace" id="navServiceBadge" style="font-size: 0.6rem; padding: 2px 5px; display: none;">0</span>
+            </button>
+            <a href="{% url 'tables:customer_shop' table.table_number %}" class="d-flex flex-column align-items-center text-decoration-none text-muted position-relative" style="font-size: 0.72rem;">
+                <i class="bi bi-bag-check fs-5"></i>
+                <span>Shop</span>
+                <span class="badge rounded-pill bg-danger text-white position-absolute top-0 start-100 translate-middle shadow-xs" id="navShopBadge" style="font-size: 0.6rem; padding: 2px 5px; {% if not session_orders %}display: none;{% endif %}">
+                    {{ session_orders.count }}
+                </span>
+            </a>
+            <a href="{% url 'tables:customer_shop' table.table_number %}#myBillCard" class="d-flex flex-column align-items-center text-decoration-none text-muted" style="font-size: 0.72rem;">
+                <i class="bi bi-receipt fs-5"></i>
+                <span>My Bill</span>
+            </a>
+        </div>
     </nav>
 
 
