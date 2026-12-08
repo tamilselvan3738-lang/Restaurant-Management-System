@@ -1537,6 +1537,7 @@ class TableWaitingQueue(models.Model):
 
     @classmethod
     def generate_next_token(cls, restaurant=None):
+        import secrets
         prefix = f"Q-{restaurant.id}-" if restaurant and restaurant.id else "Q-"
         candidate = f"{prefix}{secrets.token_hex(3).upper()}"
         while cls.objects.filter(queue_token=candidate).exists():

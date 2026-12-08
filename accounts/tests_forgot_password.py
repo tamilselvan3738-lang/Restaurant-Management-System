@@ -4,6 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -16,6 +17,7 @@ User = get_user_model()
 
 class ForgotPasswordIntegrationTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = Client()
         self.restaurant = Restaurant.objects.create(name="Grand Test Bistro")
         
@@ -112,8 +114,9 @@ class ForgotPasswordIntegrationTests(TestCase):
         self.assertIsNotNone(otp_rec)
 
         # Submit deliberately wrong OTP
+        n_digits = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
         response = self.client.post(reverse('accounts:forgot_password_verify'), {
-            'otp': '999999',
+            'otp': '9' * n_digits,
         }, follow=True)
 
         otp_rec.refresh_from_db()
@@ -133,8 +136,9 @@ class ForgotPasswordIntegrationTests(TestCase):
         otp_rec.expires_at = timezone.now() - timedelta(minutes=10)
         otp_rec.save()
 
+        n_digits = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
         response = self.client.post(reverse('accounts:forgot_password_verify'), {
-            'otp': '123456',
+            'otp': ('1234567890')[:n_digits],
         }, follow=True)
 
         self.assertContains(response, "expired")
@@ -184,14 +188,15 @@ class ForgotPasswordIntegrationTests(TestCase):
         })
         otp_rec = PasswordResetOTP.objects.filter(user=self.admin_user).first()
 
+        n_digits = int(getattr(settings, 'OTP_DIGITS_COUNT', 6))
         for attempt in range(5):
-            self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '000000'})
+            self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '0' * n_digits})
 
         otp_rec.refresh_from_db()
         self.assertEqual(otp_rec.attempts, 5)
 
         # 6th attempt is blocked
-        response = self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '000000'}, follow=True)
+        response = self.client.post(reverse('accounts:forgot_password_verify'), {'otp': '0' * n_digits}, follow=True)
         self.assertContains(response, "Maximum verification attempts exceeded")
 
     # 9. New and confirm passwords must match
@@ -485,6 +490,7 @@ class SMSProviderIntegrationTests(TestCase):
 
 class UsernameVerificationBeforeChannelTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = Client()
         self.restaurant = Restaurant.objects.create(name="Grand Test Bistro")
         self.user = User.objects.create_user(

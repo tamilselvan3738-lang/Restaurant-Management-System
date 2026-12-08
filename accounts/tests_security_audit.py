@@ -321,7 +321,7 @@ class ComprehensiveSecurityAuditTests(TestCase):
         assignment = DeliveryAssignment.objects.create(
             restaurant=self.rest_a,
             order=deliv_order,
-            delivery_partner=self.delivery_a,
+            delivery_person=self.delivery_a,
             status=DeliveryAssignment.Status.OUT_FOR_DELIVERY,
         )
         assignment.set_otp('9182')

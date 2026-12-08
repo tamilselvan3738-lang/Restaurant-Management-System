@@ -2828,7 +2828,7 @@ def customer_pay_bill(request, table_number, session_token):
                 )
             )
         )
-        if payment_method in [Payment.PaymentMethod.CASH, Payment.PaymentMethod.CARD] and not is_staff_actor:
+        if payment_method == Payment.PaymentMethod.CASH and not is_staff_actor:
             messages.error(request, "Cash and counter card payments must be recorded by restaurant staff.")
             return redirect('tables:customer_pay_bill', table_number=table.table_number, session_token=session.session_token)
 

@@ -182,7 +182,7 @@ def forgot_password_channel(request):
                     })
 
             ip_addr = get_client_ip(request)
-            ip_ok, _ = check_and_increment_rate_limit(f"otp_req_ip:{ip_addr}", limit=8, window_seconds=900)
+            ip_ok, _ = check_and_increment_rate_limit(f"otp_req_ip:{ip_addr}", limit=15, window_seconds=900)
             dest_key = f"otp_req_dest:{destination.strip().lower()}"
             dest_ok, _ = check_and_increment_rate_limit(dest_key, limit=5, window_seconds=900)
             if not ip_ok or not dest_ok:

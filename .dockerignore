@@ -1,0 +1,30 @@
+# Python / Virtualenvs
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Environment & Local Secrets (never bake local .env into image)
+.env
+.env.*
+!.env.example
+
+# Local SQLite DBs & runtime folders
+db.sqlite3
+db.sqlite3-journal
+backups/
+logs/
+media/
+staticfiles/
+
+# Git & IDE metadata
+.git/
+.gitignore
+.vscode/
+.idea/
+*.log
+*.tmp
+widget_render_lines.txt
