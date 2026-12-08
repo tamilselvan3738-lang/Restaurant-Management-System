@@ -4295,51 +4295,10 @@ def table_verify_location(request, table_number):
     msg = ''
 
     if method == 'staff':
-        if not config.allow_staff_assisted_verification:
-            return JsonResponse({'status': 'error', 'message': 'Staff-assisted verification is disabled.'}, status=403)
-        pin = (data.get('staff_pin') or data.get('pin') or '').strip()
-        if not pin:
-            return JsonResponse({'status': 'error', 'message': 'Please enter a staff verification PIN.'}, status=400)
-        staff_qs = User.objects.filter(
-            restaurant=table.restaurant,
-            is_active=True,
-            is_suspended=False,
-        ).exclude(role=User.Role.CUSTOMER)
-        matched_staff = None
-        for st in staff_qs:
-            if st.check_pin(pin):
-                matched_staff = st
-                break
-        if not matched_staff:
-            try:
-                dj_cache.add(staff_rl_key, 0, timeout=900)
-                dj_cache.incr(staff_rl_key)
-            except Exception:
-                dj_cache.set(staff_rl_key, staff_fail_count + 1, timeout=900)
-            log_qr_security_event(
-                restaurant=table.restaurant,
-                table=table,
-                event_type=TableQRSecurityLog.EventType.GPS_FAIL,
-                request=request,
-                details="Invalid staff PIN attempt for table verification.",
-            )
-            return JsonResponse({'status': 'error', 'message': 'Invalid staff verification PIN.'}, status=403)
-
-        auth_obj = create_table_authorization(
-            request=request,
-            table=table,
-            config=config,
-            method=TableAuthorization.Method.STAFF,
-            verified_by=matched_staff,
-        )
-        log_qr_security_event(
-            restaurant=table.restaurant,
-            table=table,
-            event_type=TableQRSecurityLog.EventType.STAFF_VERIFY,
-            request=request,
-            details=f"Verified by staff {matched_staff.username}",
-        )
-        msg = f"Table verified by staff ({matched_staff.get_full_name() or matched_staff.username})."
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Staff-assisted PIN verification is disabled. Please verify your location directly.',
+        }, status=403)
 
     elif method == 'nfc':
         if not config.allow_nfc_verification:

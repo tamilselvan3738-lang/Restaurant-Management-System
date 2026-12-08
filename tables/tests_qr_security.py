@@ -182,21 +182,20 @@ class StageCQRSecurityAndDineInTests(TestCase):
         self.assertEqual(limit_resp.status_code, 429)
         self.assertTrue(TableQRSecurityLog.objects.filter(table=self.table_a1, event_type=TableQRSecurityLog.EventType.RATE_LIMIT).exists())
 
-        # 4. Staff PIN verification unlocks table
+        # 4. Staff PIN verification is disabled (returns 403)
         staff_resp = self.client.post(verify_url, {'method': 'staff', 'staff_pin': '7391'})
-        self.assertEqual(staff_resp.status_code, 200)
-        self.assertIn(f'rms_table_auth_{self.table_a1.id}', staff_resp.cookies)
-
-        # Now table ordering menu loads normally
-        menu_resp = self.client.get(order_url)
-        self.assertEqual(menu_resp.status_code, 200)
-        self.assertNotContains(menu_resp, "Confirm You Are at the Restaurant")
+        self.assertEqual(staff_resp.status_code, 403)
 
         # 5. Fresh client verifies via valid close GPS coordinates
         gps_client = Client()
         ok_gps = gps_client.post(verify_url, {'method': 'gps', 'latitude': '12.971610', 'longitude': '77.594580', 'accuracy': '12'})
         self.assertEqual(ok_gps.status_code, 200)
         self.assertIn(f'rms_table_auth_{self.table_a1.id}', ok_gps.cookies)
+
+        # Now table ordering menu loads normally for verified GPS client
+        menu_resp = gps_client.get(order_url)
+        self.assertEqual(menu_resp.status_code, 200)
+        self.assertNotContains(menu_resp, "Confirm You Are at the Restaurant")
 
         # 6. Fresh client verifies via NFC tag UID
         nfc_client = Client()

@@ -88,7 +88,7 @@ class TenantRestaurantSettingsForm(forms.ModelForm):
             'uncertainty_margin_meters', 'location_verification_timeout_seconds',
             'location_freshness_seconds', 'qr_auth_expiry_minutes',
             'max_verification_attempts', 'require_fresh_location_on_order',
-            'allow_staff_assisted_verification', 'allow_nfc_verification',
+            'allow_nfc_verification',
             'qr_domain',
         ]
         widgets = {
@@ -130,7 +130,6 @@ class TenantRestaurantSettingsForm(forms.ModelForm):
             'qr_auth_expiry_minutes': forms.NumberInput(attrs={'class': 'form-control', 'min': '5', 'max': '1440'}),
             'max_verification_attempts': forms.NumberInput(attrs={'class': 'form-control', 'min': '1', 'max': '25'}),
             'require_fresh_location_on_order': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
-            'allow_staff_assisted_verification': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'allow_nfc_verification': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'qr_domain': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'e.g. https://growwpark.com'}),
         }

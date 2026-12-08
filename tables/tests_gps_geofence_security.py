@@ -253,13 +253,10 @@ class SmartGPSGeofenceSecurityTests(TestCase):
         self.assertEqual(gate_b.status_code, 200)
         self.assertContains(gate_b, "Confirm You Are at the Restaurant")
 
-    def test_19_staff_assisted_pin_verification_and_audit(self):
+    def test_19_staff_assisted_pin_verification_disabled(self):
         c = Client()
-        bad = c.post(self._verify_url(self.table_a1), {'method': 'staff', 'staff_pin': '0000'})
-        self.assertEqual(bad.status_code, 403)
-        ok = c.post(self._verify_url(self.table_a1), {'method': 'staff', 'staff_pin': '4829'})
-        self.assertEqual(ok.status_code, 200)
-        self.assertTrue(TableQRSecurityLog.objects.filter(table=self.table_a1, event_type=TableQRSecurityLog.EventType.STAFF_VERIFY).exists())
+        resp = c.post(self._verify_url(self.table_a1), {'method': 'staff', 'staff_pin': '4829'})
+        self.assertEqual(resp.status_code, 403)
 
     def test_20_21_22_parcel_and_general_qr_separation(self):
         ParcelSettings.get_for_restaurant(self.rest_a)
