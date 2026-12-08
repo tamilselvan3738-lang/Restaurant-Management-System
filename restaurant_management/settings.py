@@ -22,9 +22,10 @@ SECRET_KEY = os.environ.get("SECRET_KEY") or os.environ.get("DJANGO_SECRET_KEY",
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = (os.environ.get("DEBUG") or os.environ.get("DJANGO_DEBUG", "False")).lower() in ("true", "1", "yes")
 
+_management_cmd = sys.argv[1] if len(sys.argv) > 1 else ""
 if not SECRET_KEY or SECRET_KEY.startswith("django-insecure-"):
-    _secret_file = BASE_DIR / "logs" / ".instance_secret_key"
-    if not DEBUG:
+    if not DEBUG and _management_cmd not in ("collectstatic", "makemigrations", "check", "test"):
+        _secret_file = BASE_DIR / "logs" / ".instance_secret_key"
         try:
             _secret_file.parent.mkdir(parents=True, exist_ok=True)
             if _secret_file.exists():
@@ -44,7 +45,7 @@ if not SECRET_KEY or SECRET_KEY.startswith("django-insecure-"):
         except Exception:
             SECRET_KEY = _secrets.token_urlsafe(64)
     else:
-        SECRET_KEY = "django-insecure-local-dev-only-change-in-env"
+        SECRET_KEY = _secrets.token_urlsafe(48) if not DEBUG else "django-insecure-local-dev-only-change-in-env"
 
 # Hosts Configuration
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]

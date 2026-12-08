@@ -1524,7 +1524,7 @@ def transition_delivery_status(order_id, to_status, actor, otp_code='', reason='
             )
     except _InvalidDeliveryOTP as exc:
         DeliveryAssignment.objects.filter(id=exc.assignment_id).update(
-            failed_attempts=models.F('failed_attempts') + 1,
+            failed_attempts=F('failed_attempts') + 1,
             updated_at=timezone.now(),
         )
         raise OrderTransitionError("Invalid customer delivery OTP code.", code='invalid_delivery_otp', http_status=400)

@@ -15,7 +15,7 @@ from billing.models import Invoice, Payment
 from menu.models import Category, MenuItem
 from orders.models import Order, OrderItem
 from parcel.models import DeliveryAssignment
-from parcel.services import transition_delivery_status
+from parcel.services import OrderTransitionError, transition_delivery_status
 from restaurant_management.file_security import validate_image_file
 from superadmin.models import SecurityAuditLog
 from tables.models import CustomerSession, DiningTable, GroupMember, TableWaitingQueue
@@ -328,12 +328,12 @@ class ComprehensiveSecurityAuditTests(TestCase):
         wrong_otp = '9999' if real_otp != '9999' else '0000'
 
         for _ in range(5):
-            with self.assertRaises(Exception):
+            with self.assertRaises(OrderTransitionError):
                 transition_delivery_status(deliv_order.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code=wrong_otp)
 
         assignment.refresh_from_db()
         self.assertEqual(assignment.failed_attempts, 5)
         # Even the right OTP is now locked out!
-        with self.assertRaises(Exception) as ctx:
+        with self.assertRaises(OrderTransitionError) as ctx:
             transition_delivery_status(deliv_order.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code=real_otp)
         self.assertEqual(getattr(ctx.exception, 'code', ''), 'delivery_otp_locked')

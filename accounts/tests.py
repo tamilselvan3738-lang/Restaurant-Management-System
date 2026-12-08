@@ -34,12 +34,17 @@ class MidnightAtelierDarkModeTests(TestCase):
 class EmployeeManagementAndAuthTests(TestCase):
     def setUp(self):
         self.client = Client()
+        self.restaurant = Restaurant.objects.create(
+            name="Test Bistro",
+            status=Restaurant.RestaurantStatus.ACTIVE
+        )
         self.admin = User.objects.create_user(
             username='admin_boss',
             email='admin@restaurant.com',
             phone_number='+919876543210',
             password='AdminPassword123!',
-            role=User.Role.ADMIN
+            role=User.Role.ADMIN,
+            restaurant=self.restaurant
         )
 
         self.staff = User.objects.create_user(
@@ -47,7 +52,8 @@ class EmployeeManagementAndAuthTests(TestCase):
             email='chef@restaurant.com',
             phone_number='+919876543211',
             password='ChefPassword123!',
-            role=User.Role.KITCHEN
+            role=User.Role.KITCHEN,
+            restaurant=self.restaurant
         )
 
     def test_employee_id_auto_generation(self):
@@ -299,13 +305,17 @@ class UserProfileUpdateFunctionalityTests(TestCase):
         self.assertNotContains(res, 'restLogoInput')
 
     def test_admin_can_update_restaurant_logo_and_brand_icon_on_profile(self):
+        import io
+        from PIL import Image
         from django.core.files.uploadedfile import SimpleUploadedFile
         rest = Restaurant.objects.create(name='Logo Test Bistro', logo_icon='bi-fire')
         self.admin.restaurant = rest
         self.admin.save()
 
-        svg_content = b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="orange"/></svg>'
-        logo_file = SimpleUploadedFile("bistro_logo.svg", svg_content, content_type="image/svg+xml")
+        img_buf = io.BytesIO()
+        Image.new("RGBA", size=(50, 50), color=(255, 128, 0)).save(img_buf, 'PNG')
+        img_buf.seek(0)
+        logo_file = SimpleUploadedFile("bistro_logo.png", img_buf.read(), content_type="image/png")
 
         self.client.force_login(self.admin)
         res = self.client.post(reverse('accounts:profile'), {
@@ -323,7 +333,7 @@ class UserProfileUpdateFunctionalityTests(TestCase):
         rest.refresh_from_db()
         self.assertEqual(rest.logo_icon, 'bi-shop')
         self.assertTrue(bool(rest.logo_base64))
-        self.assertTrue(rest.logo_base64.startswith('data:image/svg+xml;base64,'))
+        self.assertTrue(rest.logo_base64.startswith('data:image/png;base64,'))
 
     def test_admin_can_remove_restaurant_logo_on_profile(self):
         rest = Restaurant.objects.create(name='Logo Remove Bistro', logo_icon='bi-cup-hot', logo_base64='data:image/png;base64,abc')
