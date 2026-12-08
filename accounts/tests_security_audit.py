@@ -324,16 +324,16 @@ class ComprehensiveSecurityAuditTests(TestCase):
             delivery_person=self.delivery_a,
             status=DeliveryAssignment.Status.OUT_FOR_DELIVERY,
         )
-        assignment.set_otp('9182')
-        assignment.save()
+        real_otp = assignment.generate_otp()
+        wrong_otp = '9999' if real_otp != '9999' else '0000'
 
         for _ in range(5):
             with self.assertRaises(Exception):
-                transition_delivery_status(assignment.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code='0000')
+                transition_delivery_status(deliv_order.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code=wrong_otp)
 
         assignment.refresh_from_db()
         self.assertEqual(assignment.failed_attempts, 5)
         # Even the right OTP is now locked out!
         with self.assertRaises(Exception) as ctx:
-            transition_delivery_status(assignment.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code='9182')
+            transition_delivery_status(deliv_order.id, DeliveryAssignment.Status.DELIVERED, self.delivery_a, otp_code=real_otp)
         self.assertEqual(getattr(ctx.exception, 'code', ''), 'delivery_otp_locked')

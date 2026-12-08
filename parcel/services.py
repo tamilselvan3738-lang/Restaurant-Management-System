@@ -1435,92 +1435,99 @@ def transition_delivery_status(order_id, to_status, actor, otp_code='', reason='
     if actor.role not in [User.Role.DELIVERY, User.Role.ADMIN, User.Role.MANAGER] and not actor.is_superuser:
         raise UnauthorizedOrderAccess("Not authorized to update delivery status.")
 
-    with transaction.atomic():
-        order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.DELIVERY).first()
-        if not order:
-            raise OrderTransitionError("Delivery order not found.", code='not_found', http_status=404)
-        verify_parcel_tenant(order, actor)
+    class _InvalidDeliveryOTP(Exception):
+        def __init__(self, assignment_id):
+            self.assignment_id = assignment_id
 
-        assignment = DeliveryAssignment.objects.select_for_update().filter(order=order).first()
-        if not assignment:
-            raise OrderTransitionError("Delivery assignment not found.", code='no_assignment', http_status=400)
-        if actor.role == User.Role.DELIVERY and assignment.delivery_person_id != actor.id:
-            raise UnauthorizedOrderAccess("You may only update deliveries assigned to you.")
+    try:
+        with transaction.atomic():
+            order = Order.objects.select_for_update().filter(id=order_id, order_type=Order.OrderType.DELIVERY).first()
+            if not order:
+                raise OrderTransitionError("Delivery order not found.", code='not_found', http_status=404)
+            verify_parcel_tenant(order, actor)
 
-        from superadmin.models import RestaurantConfig
-        rest_cfg = RestaurantConfig.get_config(order.restaurant)
-        prev_assign_status = assignment.status
-        prev_order_status = order.status
-        now = timezone.now()
+            assignment = DeliveryAssignment.objects.select_for_update().filter(order=order).first()
+            if not assignment:
+                raise OrderTransitionError("Delivery assignment not found.", code='no_assignment', http_status=400)
+            if actor.role == User.Role.DELIVERY and assignment.delivery_person_id != actor.id:
+                raise UnauthorizedOrderAccess("You may only update deliveries assigned to you.")
 
-        if to_status == DeliveryAssignment.Status.COLLECTED:
-            assignment.status = DeliveryAssignment.Status.COLLECTED
-            assignment.collected_at = now
-        elif to_status == DeliveryAssignment.Status.OUT_FOR_DELIVERY:
-            assignment.status = DeliveryAssignment.Status.OUT_FOR_DELIVERY
-            assignment.collected_at = assignment.collected_at or now
-            assignment.dispatched_at = now
-            order.status = Order.Status.OUT_FOR_DELIVERY
-            order.out_for_delivery_at = now
-        elif to_status == DeliveryAssignment.Status.DELIVERED:
-            if rest_cfg.require_delivery_otp and assignment.delivery_otp_hash:
-                if assignment.failed_attempts >= 5:
-                    raise OrderTransitionError(
-                        "Maximum delivery OTP attempts exceeded. Please ask a manager to verify delivery.",
-                        code='delivery_otp_locked',
-                        http_status=429,
-                    )
-                if not assignment.verify_otp(otp_code):
-                    DeliveryAssignment.objects.filter(id=assignment.id).update(
-                        failed_attempts=models.F('failed_attempts') + 1,
-                        updated_at=now,
-                    )
-                    raise OrderTransitionError("Invalid customer delivery OTP code.", code='invalid_delivery_otp', http_status=400)
-            assignment.status = DeliveryAssignment.Status.DELIVERED
-            assignment.otp_verified_at = now
-            assignment.delivered_at = now
-            assignment.proof_notes = (proof_notes or '').strip()
-            order.delivered_at = now
-            order.handed_over_at = order.handed_over_at or now
-            inv = order.invoices.first()
-            order.status = Order.Status.COMPLETED if (inv and inv.status == Invoice.Status.PAID) else Order.Status.DELIVERED
-        elif to_status == DeliveryAssignment.Status.FAILED:
-            if not (reason or '').strip():
-                raise OrderTransitionError("A reason is required when marking delivery failed.", code='reason_required', http_status=400)
-            assignment.status = DeliveryAssignment.Status.FAILED
-            assignment.failed_at = now
-            assignment.failure_reason = reason.strip()[:255]
-            order.status = Order.Status.DELIVERY_FAILED
-        elif to_status == DeliveryAssignment.Status.RETURNED:
-            if not (reason or '').strip():
-                raise OrderTransitionError("A reason is required when returning order to restaurant.", code='reason_required', http_status=400)
-            assignment.status = DeliveryAssignment.Status.RETURNED
-            assignment.returned_at = now
-            assignment.return_reason = reason.strip()[:255]
-            order.status = Order.Status.RETURNED
-        else:
-            raise OrderTransitionError(f"Unsupported delivery transition '{to_status}'.", code='invalid_status', http_status=400)
+            from superadmin.models import RestaurantConfig
+            rest_cfg = RestaurantConfig.get_config(order.restaurant)
+            prev_assign_status = assignment.status
+            prev_order_status = order.status
+            now = timezone.now()
 
-        assignment.save()
-        order.save()
+            if to_status == DeliveryAssignment.Status.COLLECTED:
+                assignment.status = DeliveryAssignment.Status.COLLECTED
+                assignment.collected_at = now
+            elif to_status == DeliveryAssignment.Status.OUT_FOR_DELIVERY:
+                assignment.status = DeliveryAssignment.Status.OUT_FOR_DELIVERY
+                assignment.collected_at = assignment.collected_at or now
+                assignment.dispatched_at = now
+                order.status = Order.Status.OUT_FOR_DELIVERY
+                order.out_for_delivery_at = now
+            elif to_status == DeliveryAssignment.Status.DELIVERED:
+                if rest_cfg.require_delivery_otp and assignment.delivery_otp_hash:
+                    if assignment.failed_attempts >= 5:
+                        raise OrderTransitionError(
+                            "Maximum delivery OTP attempts exceeded. Please ask a manager to verify delivery.",
+                            code='delivery_otp_locked',
+                            http_status=429,
+                        )
+                    if not assignment.verify_otp(otp_code):
+                        raise _InvalidDeliveryOTP(assignment.id)
+                assignment.status = DeliveryAssignment.Status.DELIVERED
+                assignment.otp_verified_at = now
+                assignment.delivered_at = now
+                assignment.proof_notes = (proof_notes or '').strip()
+                order.delivered_at = now
+                order.handed_over_at = order.handed_over_at or now
+                inv = order.invoices.first()
+                order.status = Order.Status.COMPLETED if (inv and inv.status == Invoice.Status.PAID) else Order.Status.DELIVERED
+            elif to_status == DeliveryAssignment.Status.FAILED:
+                if not (reason or '').strip():
+                    raise OrderTransitionError("A reason is required when marking delivery failed.", code='reason_required', http_status=400)
+                assignment.status = DeliveryAssignment.Status.FAILED
+                assignment.failed_at = now
+                assignment.failure_reason = reason.strip()[:255]
+                order.status = Order.Status.DELIVERY_FAILED
+            elif to_status == DeliveryAssignment.Status.RETURNED:
+                if not (reason or '').strip():
+                    raise OrderTransitionError("A reason is required when returning order to restaurant.", code='reason_required', http_status=400)
+                assignment.status = DeliveryAssignment.Status.RETURNED
+                assignment.returned_at = now
+                assignment.return_reason = reason.strip()[:255]
+                order.status = Order.Status.RETURNED
+            else:
+                raise OrderTransitionError(f"Unsupported delivery transition '{to_status}'.", code='invalid_status', http_status=400)
 
-        DeliveryStatusHistory.objects.create(
-            assignment=assignment,
-            from_status=prev_assign_status,
-            to_status=assignment.status,
-            changed_by=actor,
-            notes=(reason or proof_notes or f"Delivery transitioned to {assignment.status}")[:255],
+            assignment.save()
+            order.save()
+
+            DeliveryStatusHistory.objects.create(
+                assignment=assignment,
+                from_status=prev_assign_status,
+                to_status=assignment.status,
+                changed_by=actor,
+                notes=(reason or proof_notes or f"Delivery transitioned to {assignment.status}")[:255],
+            )
+            OrderStatusHistory.objects.create(
+                order=order,
+                restaurant=order.restaurant,
+                from_status=prev_order_status,
+                to_status=order.status,
+                changed_by=actor,
+                actor_role=get_actor_role(actor),
+                reason=(reason or '').strip(),
+                notes=(proof_notes or reason or f"Delivery status: {assignment.status}")[:255],
+            )
+    except _InvalidDeliveryOTP as exc:
+        DeliveryAssignment.objects.filter(id=exc.assignment_id).update(
+            failed_attempts=models.F('failed_attempts') + 1,
+            updated_at=timezone.now(),
         )
-        OrderStatusHistory.objects.create(
-            order=order,
-            restaurant=order.restaurant,
-            from_status=prev_order_status,
-            to_status=order.status,
-            changed_by=actor,
-            actor_role=get_actor_role(actor),
-            reason=(reason or '').strip(),
-            notes=(proof_notes or reason or f"Delivery status: {assignment.status}")[:255],
-        )
+        raise OrderTransitionError("Invalid customer delivery OTP code.", code='invalid_delivery_otp', http_status=400)
     broadcast_parcel_event(order, event_type=f"delivery_{to_status.lower()}")
     return order, assignment
 
