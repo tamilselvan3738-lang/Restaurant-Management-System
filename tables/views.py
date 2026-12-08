@@ -1212,6 +1212,23 @@ def customer_table_order(request, table_number):
 
             with transaction.atomic():
                 locked_table = DiningTable.objects.select_for_update().get(id=table.id)
+                # Auto-expire abandoned empty pre-order sessions (>10m old, 0 orders, 0 allocated seats)
+                stale_cutoff = timezone.now() - datetime.timedelta(minutes=10)
+                for old_s in locked_table.sessions.filter(status=CustomerSession.Status.ACTIVE, created_at__lt=stale_cutoff):
+                    if not old_s.orders.exists() and not old_s.seat_allocations.filter(status='ACTIVE').exists():
+                        old_s.status = CustomerSession.Status.CANCELLED
+                        old_s.closed_at = timezone.now()
+                        old_s.save(update_fields=['status', 'closed_at'])
+
+                # If this browser already holds an empty pre-order session on this table, close it before creating a new one
+                prev_tok = request.session.get(f'table_{locked_table.id}_session_token') or request.COOKIES.get(session_cookie_key)
+                if prev_tok:
+                    prev_s = locked_table.sessions.filter(session_token=prev_tok, status=CustomerSession.Status.ACTIVE).first()
+                    if prev_s and not prev_s.orders.exists() and not prev_s.seat_allocations.filter(status='ACTIVE').exists():
+                        prev_s.status = CustomerSession.Status.CANCELLED
+                        prev_s.closed_at = timezone.now()
+                        prev_s.save(update_fields=['status', 'closed_at'])
+
                 occupied_guests = locked_table.total_active_guests()
                 remaining_seats = max(0, locked_table.capacity - occupied_guests)
                 if guest_count > locked_table.capacity:

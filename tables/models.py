@@ -221,7 +221,14 @@ class DiningTable(models.Model):
         return self.sessions.filter(status=CustomerSession.Status.ACTIVE)
 
     def total_active_guests(self):
-        return sum(s.guest_count for s in self.active_sessions())
+        cutoff = timezone.now() - timezone.timedelta(minutes=10)
+        total = 0
+        for s in self.active_sessions().prefetch_related('seat_allocations', 'orders'):
+            has_alloc = any(a.status == 'ACTIVE' for a in s.seat_allocations.all())
+            has_orders = s.orders.exists()
+            if has_alloc or has_orders or s.created_at >= cutoff:
+                total += s.guest_count
+        return total
 
     def can_release(self):
         return not self.active_sessions().exists() and self.occupied_seats_count == 0
