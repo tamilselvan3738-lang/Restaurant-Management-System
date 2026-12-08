@@ -49,8 +49,8 @@ class BillRequestManagementTests(TestCase):
         self.naan = MenuItem.objects.create(category=self.category, name="Butter Naan", price=Decimal('50.00'))
 
         # Tables
-        self.table_1 = DiningTable.objects.create(table_number='T05', capacity=6)
-        self.table_2 = DiningTable.objects.create(table_number='T06', capacity=4)
+        self.table_1 = DiningTable.objects.create(table_number='T05', capacity=6, restaurant=self.restaurant_a)
+        self.table_2 = DiningTable.objects.create(table_number='T06', capacity=4, restaurant=self.restaurant_a)
 
         # Customer Sessions at Table T05 (Multiple independent groups at same table)
         self.session_a = CustomerSession.objects.create(

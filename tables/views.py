@@ -33,6 +33,7 @@ from accounts.tenant_utils import (
 )
 from .services import (
     get_dining_table_or_404,
+    get_client_ip,
     haversine_distance_meters,
     log_qr_security_event,
     verify_table_authorization,
@@ -1917,7 +1918,7 @@ def api_group_cart_add(request, table_number):
     if is_combo or combo_id:
         combo_qs = FoodCombo.objects.filter(id=combo_id, is_available=True)
         if table.restaurant:
-            combo_qs = combo_qs.filter(restaurant=table.restaurant)
+            combo_qs = combo_qs.filter(Q(restaurant=table.restaurant) | Q(restaurant__isnull=True))
         combo = get_object_or_404(combo_qs)
         with transaction.atomic():
             cart_item = cart.items.select_for_update().filter(
@@ -1959,7 +1960,7 @@ def api_group_cart_add(request, table_number):
 
     item_qs = MenuItem.objects.filter(id=menu_item_id, is_available=True)
     if table.restaurant:
-        item_qs = item_qs.filter(restaurant=table.restaurant)
+        item_qs = item_qs.filter(Q(restaurant=table.restaurant) | Q(restaurant__isnull=True))
     menu_item = get_object_or_404(item_qs)
 
     with transaction.atomic():
@@ -2660,10 +2661,8 @@ def customer_request_bill(request, table_number, session_token):
         getattr(table, 'restaurant', None)
         or getattr(session, 'restaurant', None)
         or (first_ord.server.restaurant if (first_ord and first_ord.server and first_ord.server.restaurant) else None)
+        or Restaurant.objects.filter(status=Restaurant.RestaurantStatus.ACTIVE).first()
     )
-    if not restaurant:
-        messages.error(request, "Unable to determine restaurant for this session.")
-        return redirect('tables:customer_order', table_number=table.table_number)
     if restaurant:
         if getattr(table, 'restaurant', None) is None:
             table.restaurant = restaurant
@@ -3073,6 +3072,8 @@ def customer_shop(request, table_number):
 
     resp = render(request, 'tables/customer_shop.html', context)
     resp.set_cookie(session_cookie_key, current_session.session_token, max_age=86400)
+    if current_member:
+        resp.set_cookie(member_cookie_key, current_member.member_token, max_age=86400)
     return resp
 
 
@@ -3846,10 +3847,27 @@ def table_verify_location(request, table_number):
         ts for ts in (request.session.get(sess_key, []) if hasattr(request, 'session') else [])
         if ts >= window_cutoff_ts
     ]
-    client_ip = get_client_ip(request)
+    from accounts.security_utils import get_trusted_client_ip
+    client_ip = get_trusted_client_ip(request)
     ip_rl_key = f"qr_verify_fail:{table.id}:{client_ip}"
     ip_fail_count = int(dj_cache.get(ip_rl_key, 0))
-    if len(fail_timestamps) >= max_attempts or ip_fail_count >= (max_attempts * 2):
+    staff_rl_key = f"qr_staff_pin_fail:{table.id}:{client_ip}"
+    staff_fail_count = int(dj_cache.get(staff_rl_key, 0))
+
+    if method == 'staff':
+        if staff_fail_count >= 5:
+            log_qr_security_event(
+                restaurant=table.restaurant,
+                table=table,
+                event_type=TableQRSecurityLog.EventType.RATE_LIMIT,
+                request=request,
+                details="Exceeded 5 failed staff PIN verification attempts in 15m.",
+            )
+            return JsonResponse({
+                'status': 'error',
+                'message': 'Too many invalid staff PIN attempts. Please wait 15 minutes and try again.',
+            }, status=429)
+    elif len(fail_timestamps) >= max_attempts or ip_fail_count >= (max_attempts * 2):
         log_qr_security_event(
             restaurant=table.restaurant,
             table=table,
@@ -3892,7 +3910,11 @@ def table_verify_location(request, table_number):
                 matched_staff = st
                 break
         if not matched_staff:
-            _record_session_fail()
+            try:
+                dj_cache.add(staff_rl_key, 0, timeout=900)
+                dj_cache.incr(staff_rl_key)
+            except Exception:
+                dj_cache.set(staff_rl_key, staff_fail_count + 1, timeout=900)
             log_qr_security_event(
                 restaurant=table.restaurant,
                 table=table,

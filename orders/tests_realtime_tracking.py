@@ -770,6 +770,7 @@ class RealTimeWebSocketTests(TransactionTestCase):
             comm_ok = WebsocketCommunicator(
                 application,
                 f"/ws/tracking/order/{self.table.table_number}/{self.session.session_token}/",
+                headers=[(b"origin", b"http://localhost")],
             )
             connected, _ = await comm_ok.connect()
             self.assertTrue(connected)
@@ -779,6 +780,7 @@ class RealTimeWebSocketTests(TransactionTestCase):
             comm_bad = WebsocketCommunicator(
                 application,
                 f"/ws/tracking/order/{self.table.table_number}/wrongtoken999/",
+                headers=[(b"origin", b"http://localhost")],
             )
             connected_bad, code = await comm_bad.connect()
             self.assertFalse(connected_bad)
@@ -788,18 +790,30 @@ class RealTimeWebSocketTests(TransactionTestCase):
     def test_ws_staff_tracking_requires_authorized_staff_for_tenant(self):
         async def run():
             # Anonymous refused
-            comm_anon = WebsocketCommunicator(application, f"/ws/tracking/staff/{self.restaurant.id}/")
+            comm_anon = WebsocketCommunicator(
+                application,
+                f"/ws/tracking/staff/{self.restaurant.id}/",
+                headers=[(b"origin", b"http://localhost")],
+            )
             ok_anon, _ = await comm_anon.connect()
             self.assertFalse(ok_anon)
 
             # Customer role refused
-            comm_cust = WebsocketCommunicator(application, f"/ws/tracking/staff/{self.restaurant.id}/")
+            comm_cust = WebsocketCommunicator(
+                application,
+                f"/ws/tracking/staff/{self.restaurant.id}/",
+                headers=[(b"origin", b"http://localhost")],
+            )
             comm_cust.scope['user'] = self.customer_user
             ok_cust, _ = await comm_cust.connect()
             self.assertFalse(ok_cust)
 
             # Valid Waiter for same restaurant allowed
-            comm_staff = WebsocketCommunicator(application, f"/ws/tracking/staff/{self.restaurant.id}/")
+            comm_staff = WebsocketCommunicator(
+                application,
+                f"/ws/tracking/staff/{self.restaurant.id}/",
+                headers=[(b"origin", b"http://localhost")],
+            )
             comm_staff.scope['user'] = self.waiter
             ok_staff, _ = await comm_staff.connect()
             self.assertTrue(ok_staff)

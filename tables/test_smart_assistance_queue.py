@@ -889,6 +889,8 @@ class LiveTableQueueManagementTests(TestCase):
             guest_count=2,
             status=TableWaitingQueue.Status.WAITING
         )
+        self.client.cookies['rms_queue_token'] = entry.queue_token
+        self.client.cookies['rms_queue_token'] = entry.queue_token
         cancel_url = reverse('tables:queue_cancel', kwargs={'queue_token': entry.queue_token})
         res = self.client.post(cancel_url)
         self.assertEqual(res.status_code, 302)

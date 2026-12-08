@@ -186,10 +186,22 @@ def get_dining_table_or_404(request, table_number, is_active=None):
                 session[f'active_table_{cleaned_number}_id'] = tenant_match.id
             return tenant_match
 
-    # 6. Only allow fallback when unambiguously a single matching table exists
+    # 6. Deterministic multi-tenant fallback (never raise MultipleObjectsReturned)
     candidate_count = candidates.count()
     if candidate_count == 1:
         table = candidates.first()
+        if session is not None:
+            session[f'active_table_{cleaned_number}_id'] = table.id
+        return table
+    elif candidate_count > 1:
+        active_sess_table = candidates.filter(
+            sessions__status__in=[CustomerSession.Status.ACTIVE, CustomerSession.Status.BILL_REQUESTED]
+        ).first()
+        table = active_sess_table or candidates.order_by(
+            models.F('restaurant').desc(nulls_last=True),
+            '-is_active',
+            'id'
+        ).first()
         if session is not None:
             session[f'active_table_{cleaned_number}_id'] = table.id
         return table

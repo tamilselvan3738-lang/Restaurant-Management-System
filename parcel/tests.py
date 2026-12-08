@@ -524,12 +524,20 @@ class ParcelConcurrencyAndWebSocketTests(TransactionTestCase):
         )
 
         async def run():
-            comm_ok = WebsocketCommunicator(application, f"/ws/parcel/tracking/{order.customer_tracking_token}/")
+            comm_ok = WebsocketCommunicator(
+                application,
+                f"/ws/parcel/tracking/{order.customer_tracking_token}/",
+                headers=[(b"origin", b"http://localhost")],
+            )
             ok, _ = await comm_ok.connect()
             self.assertTrue(ok)
             await comm_ok.disconnect()
 
-            comm_bad = WebsocketCommunicator(application, "/ws/parcel/tracking/fake-tracking-token/")
+            comm_bad = WebsocketCommunicator(
+                application,
+                "/ws/parcel/tracking/fake-tracking-token/",
+                headers=[(b"origin", b"http://localhost")],
+            )
             bad, _ = await comm_bad.connect()
             self.assertFalse(bad)
 
